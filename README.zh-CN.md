@@ -114,3 +114,6 @@ git clone --depth 1 --single-branch https://github.com/FaceSDKPro/HelloFace.git
     </td>
   </tr>
 </table>
+
+如果HelloFace 能帮到你, 请你尊贵的手点点赞加个 ⭐. 谢谢!
+
