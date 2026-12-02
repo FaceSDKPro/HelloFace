@@ -22,6 +22,7 @@ struct FlowOptions {
     bool silent_liveness = true, allow_multiple = false;
     float threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
     std::string reference;
+    bool recordVideo = false;
 };
 struct DetailedFace {
     HiFaceFaceV1 face{}; // mesh pointer always null; owned points are below / mesh 指针始终为空，独占的关键点保存在下方。
@@ -33,10 +34,10 @@ struct ImageFaceCapture {
     HiFaceStatus status = HIFACE_STATUS_INVALID_STATE;
     std::optional<CaptureResult> capture;
 };
-/** 单次流程可选的结果加密，由接入方后台提供公钥。 */
 struct FaceResultEncryption {
     std::string sessionId;
-    std::string publicKey;
+    std::string encryptionKey;
+    std::string site;
 };
 
 struct FlowResult {
@@ -47,6 +48,7 @@ struct FlowResult {
     // 识别流程的完整正向结束帧；Core 无图时为空。
     Image frame;
     std::optional<std::string> resultEnvelope;
+    std::vector<uint8_t> frameJpeg, videoMP4;
 };
 HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* reference = nullptr);
 struct FrameUpdate {

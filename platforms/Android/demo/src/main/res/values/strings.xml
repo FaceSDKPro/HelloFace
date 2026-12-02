@@ -311,4 +311,5 @@
     <string name="recognition_result_frame">Final camera frame</string>
     <string name="recognition_invalid_options">Invalid detection options. Return and select them again.</string>
     <string name="enroll_single_photo">Choose a photo with exactly one face.</string>
+    <string name="recognition_video_save_failed">The video could not be saved.</string>
 </resources>

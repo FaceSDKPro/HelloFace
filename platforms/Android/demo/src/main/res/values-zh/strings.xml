@@ -311,4 +311,5 @@
     <string name="recognition_result_frame">检测结束时的相机画面</string>
     <string name="recognition_invalid_options">检测参数无效，请返回重新选择。</string>
     <string name="enroll_single_photo">请选择只有一张人脸的照片。</string>
+    <string name="recognition_video_save_failed">视频保存失败。</string>
 </resources>

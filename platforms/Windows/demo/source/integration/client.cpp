@@ -227,11 +227,10 @@ void Client::beginFlow(const FlowOptions& options, const std::optional<FaceResul
     }
     check(hiface_session_search_stop_v1(session_), "stop search for flow");
     const auto now = nowMilliseconds();
-    const auto status = encryption
-        ? hiface_session_face_flow_start_with_envelope_v1(session_, &config, now,
-            encryption->sessionId.data(), encryption->sessionId.size(),
-            encryption->publicKey.data(), encryption->publicKey.size())
-        : hiface_session_face_flow_start_v1(session_, &config, now);
+    const auto status = hiface_session_face_flow_start_with_media_v1(session_, &config, now,
+        encryption ? encryption->sessionId.data() : nullptr, encryption ? encryption->sessionId.size() : 0,
+        encryption ? encryption->encryptionKey.data() : nullptr, encryption ? encryption->encryptionKey.size() : 0,
+        encryption ? encryption->site.data() : nullptr, encryption ? encryption->site.size() : 0, options.recordVideo);
     if (status != HIFACE_STATUS_OK) { startSearch(); check(status, "start camera flow"); }
     flow_mode_ = config.mode; flow_active_ = true;
 }
@@ -284,9 +283,11 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     ClearFeature clear{feature};
     completed.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, std::vector<uint8_t>(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
     std::array<char, HIFACE_RESULT_ENVELOPE_BUFFER_BYTES> envelope{};
-    const auto status = hiface_session_face_flow_copy_result_with_envelope_v1(
+    HiFaceFlowMediaV1 media{};
+    auto release = std::unique_ptr<HiFaceFlowMediaV1, decltype(&hiface_flow_media_release_v1)>(&media, hiface_flow_media_release_v1);
+    const auto status = hiface_session_face_flow_copy_result_with_media_v1(
         session_, &completed.metadata, feature.data(), feature.size(),
-        completed.preview.rgba.data(), completed.preview.rgba.size(), envelope.data(), envelope.size());
+        completed.preview.rgba.data(), completed.preview.rgba.size(), envelope.data(), envelope.size(), &media);
     const auto mode = flow_mode_;
     if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE && (!current || current()))
         completed.frame = copyFlowFrame(session_);
@@ -296,6 +297,8 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     update.flow_active = false;
     if (current && !current()) { update.cancelled = true; return; }
     if (envelope[0] != '\0') completed.resultEnvelope.emplace(envelope.data());
+    if (media.jpeg_size) completed.frameJpeg.assign(media.jpeg, media.jpeg + media.jpeg_size);
+    if (media.video_size) completed.videoMP4.assign(media.video_mp4, media.video_mp4 + media.video_size);
     const auto flags = completed.metadata.flags;
     if (!(flags & HIFACE_FLOW_RESULT_HAS_PREVIEW)) completed.preview = {};
     if (flags & HIFACE_FLOW_RESULT_HAS_FEATURE) {
