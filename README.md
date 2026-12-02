@@ -114,3 +114,7 @@ Email: [FaceAISDK.Service@gmail.com](mailto:FaceAISDK.Service@gmail.com)
     </td>
   </tr>
 </table>
+
+If HelloFace helps you, please consider giving the project a ⭐. Thank you!
+
+
