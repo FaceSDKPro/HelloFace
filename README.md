@@ -88,7 +88,7 @@ Support for other platforms is being improved. If you encounter a problem, pleas
 
 Email: [FaceAISDK.Service@gmail.com](mailto:FaceAISDK.Service@gmail.com)
 
-**If HelloFace helps you, please consider giving the project a ⭐. Thank you!**
+**If HelloFace was helpful to you, please give it a thumbs up ⭐. Thank you!**
 
 <table>
   <tr>
