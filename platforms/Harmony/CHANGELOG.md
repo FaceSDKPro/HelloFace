@@ -3,7 +3,6 @@
 ## [0.8.18]
 
 - 五平台统一相机录入照片。同一帧可返回原画面 JPEG 和对齐图，原画面 JPEG 长边上限为 720 像素。
-- 内置厂商签名试用证书自北京时间 2026-12-02 00:00 生效，至 2027-12-02 00:00 到期。
 
 ## [0.8.17]
 
@@ -15,11 +14,11 @@
 
 ## [0.8.15]
 
-- Embed a trial certificate valid from 2026-11-22 00:00 to 2027-11-22 00:00 (UTC+08:00).
+- Release SDK 0.8.15 for all five platforms.
 
 ## [0.8.14]
 
-- Release SDK 0.8.14 with the current public API and unchanged trial-certificate validity.
+- Release SDK 0.8.14 with the current public API.
 - Artifact, sensitive-content and hardening checks completed; functional and main-flow acceptance was not repeated.
 
 ## [0.8.13]
@@ -33,7 +32,7 @@
 
 ## [0.8.11]
 
-- 已有使用 20261110.hftrial 的七 Core 私有候选；合并构建与加固配置后须重建，完整验收及发布批准待完成。
+- 已有七 Core 私有候选；合并构建与加固配置后须重建，完整验收及发布批准待完成。
 
 ## [0.8.9]
 
