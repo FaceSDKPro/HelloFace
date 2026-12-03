@@ -15,11 +15,19 @@ enum CameraPreviewLayout {
     }
 }
 
+/// UIKit view backed by AVCaptureVideoPreviewLayer, exposing the layer while leaving session ownership in
+/// CameraPipeline.
+///
+/// 以 AVCaptureVideoPreviewLayer 为底层的 UIKit 视图，仅暴露图层，会话由 CameraPipeline 持有。
 final class CameraPreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
 }
 
+/// SwiftUI bridge attaching an existing capture session to its preview layer and applying display
+/// mirroring. It never submits SDK analysis frames.
+///
+/// 将既有采集会话连接到预览层并应用显示镜像的 SwiftUI 桥接；不提交 SDK 分析帧。
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     let mirrored: Bool
@@ -62,6 +70,10 @@ struct CameraPreview: UIViewRepresentable {
     }
 }
 
+/// Fit a preview and caller-supplied overlay into one clipped frame using shared geometry, preserving
+/// coordinate agreement.
+///
+/// 使用共用几何将预览与调用方叠加层适配到同一裁剪区域，保持坐标一致。
 struct LiveCameraViewfinder<Overlay: View>: View {
     let session: AVCaptureSession
     let mirrored: Bool

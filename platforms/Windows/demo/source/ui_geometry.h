@@ -15,9 +15,16 @@ struct UiRect {
     int height() const { return std::max(0, bottom - top); }
     bool contains(int x, int y) const { return x >= left && x < right && y >= top && y < bottom; }
 };
-// Recognition uses logical pixels for Win32 controls and painted text alike.
+// Action-selection state controlling recognition-card challenge rows and helper text; geometry uses
+// logical pixels before DPI scaling.
+//
+// 控制识别卡片动作行及说明文字的动作选择状态，几何在 DPI 缩放前使用逻辑像素。
 enum class RecognitionActions { Disabled, Selected, Empty };
 
+// Logical rectangles for one verification/liveness options card, including reference strip and action
+// controls.
+//
+// 单张验证/活体选项卡的逻辑矩形，含基准列表及动作控件。
 struct RecognitionCardLayout {
     static constexpr int tile_width = 104, tile_step = 112;
     UiRect bounds, title, passive, action_toggle, choices[4], hint;
@@ -63,6 +70,10 @@ struct RecognitionCardLayout {
     }
 };
 
+// Scrollable recognition-page geometry combining verification, liveness, and optional inline-result
+// cards.
+//
+// 组合验证、活体及可选行内结果卡片的可滚动识别页几何。
 struct RecognitionLayout {
     UiRect viewport, scrollbar, result, result_summary, result_frame;
     RecognitionCardLayout verification{0, 0, 240, true, RecognitionActions::Disabled};
@@ -119,6 +130,10 @@ struct RecognitionLayout {
     }
 };
 
+// Reference-strip gesture state distinguishing horizontal drags from taps and computing the next visible
+// offset.
+//
+// 区分基准条水平拖动与点击并计算下一显示偏移的手势状态。
 struct ReferenceSwipe {
     int x, y, offset;
     bool moved = false, horizontal = false;
@@ -135,10 +150,16 @@ struct ReferenceSwipe {
     }
 };
 
+// Fitted image rectangle and scale shared by photo drawing and hit testing.
+//
+// 照片绘制与命中测试共用的适配后图像矩形及缩放值。
 struct ImageFit {
     int x = 0, y = 0, width = 0, height = 0;
     double scale = 0;
 };
+// DPI-aware two-photo slot/error geometry with hit testing for the selected slot.
+//
+// 适配 DPI 的双图片槽位/错误区域几何，提供槽位命中测试。
 struct ComparisonLayout {
     UiRect slots[2], errors[2];
     ComparisonLayout(const UiRect& area, int dpi = 96) {
@@ -167,6 +188,9 @@ inline UiRect cameraViewfinder(UiRect stage, int inset, int width, int height) {
         {stage.left + inset, stage.top + inset, stage.right - inset, stage.bottom - inset});
     return {fit.x, fit.y, fit.x + fit.width, fit.y + fit.height};
 }
+// Responsive photo-search layout choosing sidebar or stacked details and thumbnail-strip regions.
+//
+// 按尺寸选择侧栏或纵向资料/缩略图区域的响应式图片搜索布局。
 struct PhotoLayout {
     UiRect client, photo, details, strip;
     int dpi = 96;
@@ -209,6 +233,9 @@ struct PhotoLayout {
         return clampScroll(scroll,count);
     }
 };
+// Home-card grid geometry and bounded scroll offsets derived from client size and feature count.
+//
+// 根据客户区大小及功能数量生成的首页卡片网格几何及受限滚动偏移。
 struct HomeLayout {
     UiRect viewport;
     int count,columns,rows,card_height,step;
@@ -226,6 +253,9 @@ struct HomeLayout {
     UiRect visible(int index,int scroll)const{auto r=card(index,scroll);r.top=std::max(r.top,viewport.top);r.bottom=std::max(r.top,std::min(r.bottom,viewport.bottom));return r;}
     int reveal(int index,int scroll)const{const auto r=card(index,0);if(r.top-scroll<viewport.top)scroll=r.top-viewport.top;else if(r.bottom-scroll>viewport.bottom)scroll=r.bottom-viewport.bottom;return clampScroll(scroll);}
 };
+// Width/height result used when normalizing available display size to landscape layout.
+//
+// 将可用显示大小归一到横向布局时使用的宽/高结果。
 struct LandscapeSize{int width,height;};
 inline LandscapeSize landscapeSize(int width,int height,int available_width,int available_height){
     const int max_width=std::max(1,available_width),max_height=std::max(1,available_height);

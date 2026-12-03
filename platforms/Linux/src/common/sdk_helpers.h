@@ -16,6 +16,10 @@
 namespace hiface_linux_demo {
 using Feature = std::array<float, HIFACE_FACE_FEATURE_DIMENSION>;
 using FeatureText = std::array<char, HIFACE_FEATURE_TEXT_BUFFER_SIZE>;
+// Demo error text with an optional known SDK status. sdk_status_known distinguishes SDK failures from
+// local parsing/filesystem errors.
+//
+// 附带可选已知 SDK 状态的 Demo 错误文字；sdk_status_known 区分 SDK 失败与本地解析/文件系统错误。
 struct DemoError {
     std::string message;
     HiFaceStatus status = HIFACE_STATUS_INTERNAL_ERROR;
@@ -101,6 +105,10 @@ inline const char* cameraSearchStatus(const HiFaceSearchCameraResultV1& result) 
     }
 }
 
+// Optional identity/liveness values for one search display or feedback update. Missing scores stay
+// absent; SDK result state remains authoritative for acceptance.
+//
+// 一次搜索展示或反馈更新的可选身份/活体分数；缺失分数保持为空，通过判断仍以 SDK 结果状态为准。
 struct CameraSearchScores {
     std::optional<float> similarity, liveness;
     std::string face_id;
@@ -188,6 +196,9 @@ inline void loadModels(Session& session, const std::string&, bool liveness = tru
                 && report.silent_liveness_m_backend == HIFACE_MODEL_BACKEND_CPU)), "Expected CPU models");
 }
 
+// Owned RGBA image dimensions and bytes used for SDK input and Demo display copies.
+//
+// 供 SDK 输入及 Demo 展示副本使用的独立 RGBA 图像尺寸和字节。
 struct Image {
     int width = 0, height = 0;
     std::vector<uint8_t> rgba;

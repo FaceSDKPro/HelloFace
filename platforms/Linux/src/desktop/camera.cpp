@@ -32,7 +32,14 @@ void cameraCheck(bool okay, std::string_view operation) {
 //
 // 从 Rockchip Apache-2.0 im2d 头文件保留的最小 ABI 声明；仅供 Demo 动态加载板载 librga，不给可移植 Linux SDK 增加构建依赖。
 struct RgaColorKey { int max, min; };
+// Native RGA normalization-parameter layout embedded in the dynamically loaded buffer ABI.
+//
+// 动态加载缓冲 ABI 内嵌的原生 RGA 归一化参数布局。
 struct RgaNn { int scale_r, scale_g, scale_b, offset_r, offset_g, offset_b; };
+// Layout mirror of the dynamically loaded RGA buffer descriptor. Field order and padding are ABI
+// constraints, not freely reorderable Demo state.
+//
+// 动态加载 RGA 缓冲描述符的布局镜像，字段顺序及填充受 ABI 约束，不能当普通 Demo 状态随意调整。
 struct RgaBuffer {
     void* virtual_address;
     void* physical_address;
@@ -47,6 +54,9 @@ struct RgaBuffer {
     int rop_code;
     uint32_t handle;
 };
+// Native RGA conversion rectangle in pixel coordinates.
+//
+// 采用像素坐标的原生 RGA 转换矩形。
 struct RgaRect { int x, y, width, height; };
 static_assert(sizeof(RgaBuffer) == 96, "Unexpected 64-bit Rockchip RGA buffer ABI");
 
@@ -61,8 +71,15 @@ constexpr int kRgaBt601Limited = 1 << 0;
 constexpr int kRgaBt601Full = 2 << 0;
 constexpr int kRgaBt709Limited = 3 << 0;
 
+// Tag preview-conversion failures separately from camera-stream and SDK errors.
+//
+// 用于将预览转换失败与相机流、SDK 错误分开的错误类型。
 struct RgaConversionError : DemoError { using DemoError::DemoError; };
 
+// Optional dynamically loaded Rockchip preview converter owning its library/buffers. Convert to
+// display-ready pixels while SDK analysis continues through its independent frame path.
+//
+// 持有加载库及缓冲的可选 Rockchip 预览转换器，生成可展示像素，SDK 分析仍走独立帧路径。
 class RgaPreview {
 public:
     RgaPreview() {

@@ -2,6 +2,9 @@
 #include "rgbir/page.h"
 #include <string_view>
 namespace hiface_linux_demo {
+// Navigation route metadata and optional camera-mode key, separate from active SDK/session ownership.
+//
+// 导航路由资料及可选相机模式键，独立于活动 SDK/会话持有关系。
 struct DemoPage {
     const char* route;
     const char* title;

@@ -9,6 +9,9 @@ namespace {
 constexpr int64_t active_interval_ms = 100; // Same admission interval as the Core camera search.
 constexpr int64_t report_interval_ms = 2000;
 
+// Bounded numeric latency ring computing a percentile from a copy without retaining camera samples.
+//
+// 通过副本计算分位数的有界数值耗时环，不保留相机采样。
 struct TimingWindow {
     std::array<int64_t, 120> values{};
     size_t samples = 0, cursor = 0;
@@ -24,6 +27,10 @@ struct TimingWindow {
         return std::to_string(sorted[(samples * 95 + 99) / 100 - 1]);
     }
 };
+// Per-run numeric RGB/IR admission, freshness, decode, SDK, and scoring diagnostics; do not retain
+// image/feature history here.
+//
+// 单轮 RGB/IR 接纳、时效、解码、SDK 及评分数值诊断，不在此保留图像/特征历史。
 struct SearchStats {
     uint64_t accepted = 0, skipped = 0, decode_errors = 0, stale_after_decode = 0;
     uint64_t ir_passed = 0, ir_rejected = 0, ir_stale = 0;

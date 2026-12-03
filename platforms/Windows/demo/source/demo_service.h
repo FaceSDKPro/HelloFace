@@ -7,8 +7,10 @@ inline int64_t flowClockMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-// Core reports progress only when it changes. Keep the prompt and one deadline for
-// the whole action sequence, including temporary face loss between actions.
+// Hold the last changed Core prompt and one monotonic deadline for the full action sequence, including
+// temporary face loss between steps. This countdown is presentation only.
+//
+// 保留最近变化的 Core 提示及整个动作序列共用的单调截止时间，包含步骤间短暂丢脸；倒计时仅用于展示。
 struct GuidedFlowProgress {
     HiFaceFlowEventV1 last{};
     // steady_clock milliseconds; zero means no action-sequence countdown is active.
@@ -24,6 +26,10 @@ struct GuidedFlowProgress {
     }
 };
 
+// SDK frame-update value extended with localized guidance and its visual action deadline for the Demo
+// worker/UI boundary.
+//
+// 在 SDK 帧更新值上补充本地化引导及展示动作截止时间，供 Demo 工作线程/UI 边界传递。
 struct Update : hiface::FrameUpdate {
     std::string message;
     int64_t action_deadline_ms = 0;
@@ -46,7 +52,7 @@ public:
     // page work.
     //
     // 在工作线程启动配置好的 SDK 采集/活体/验证流程，并重置展示进度；相机就绪及旧页面任务取消仍由 App 管理。
-    void beginFlow(const FlowOptions& options);
+    void startFlow(const FlowOptions& options);
     // Cancel the current SDK flow and clear its cached visual countdown. This does not confirm or persist
     // an enrollment draft; the App owns that separate lifetime.
     //

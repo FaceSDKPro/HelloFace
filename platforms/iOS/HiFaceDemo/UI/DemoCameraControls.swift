@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// Open this app's system settings when camera permission needs user action.
+///
+/// 相机权限需要用户处理时，打开当前应用的系统设置。
 struct CameraSettingsLink: View {
     var body: some View {
         if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -8,6 +11,10 @@ struct CameraSettingsLink: View {
     }
 }
 
+/// Shared camera toolbar dispatching close, lens switch, and optional search-settings actions while
+/// displaying model-reported camera metadata.
+///
+/// 共用相机工具栏，分派退出、切镜头及可选搜索设置操作，并展示模型报告的相机资料。
 struct DemoCameraControls: View {
     @ObservedObject var model: CameraDemoModel
     let onClose: () -> Void

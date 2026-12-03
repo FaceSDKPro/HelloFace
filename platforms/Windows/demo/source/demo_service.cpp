@@ -120,7 +120,7 @@ CaptureResult DemoService::captureEnrollmentImage(const Image& image) {
 }
 DemoService::DemoService(const std::filesystem::path& database)
     : client_(database), database_(database) {}
-void DemoService::beginFlow(const FlowOptions& options) {
+void DemoService::startFlow(const FlowOptions& options) {
     client_.beginFlow(options);
     progress_ = {};
     flow_kind_ = options.kind;

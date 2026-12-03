@@ -58,6 +58,9 @@ namespace {
 //
 // 交换格式采用 Android 的 JSON 外层结构，无额外运行时依赖；严格处理边界、Unicode 转义、重复键和尾部输入，避免损坏的导入静默改变身份元数据。
 struct Json {
+    // JSON node categories consumed by the bounded interchange parser.
+    //
+    // 有界交换格式解析器使用的 JSON 节点类别。
     enum Kind { Object, Array, String, Number, Other } kind = Other;
     std::string text;
     std::map<std::string, Json> object;
@@ -78,6 +81,10 @@ struct Json {
         return value;
     }
 };
+// Bounded JSON interchange parser validating syntax, UTF-8, escapes, nesting, duplicate keys, and
+// trailing input before dataset import.
+//
+// 导入数据集前校验语法、UTF-8、转义、嵌套、重复键及尾部输入的有界 JSON 交换格式解析器。
 class JsonReader {
 public:
     explicit JsonReader(std::string text) : text_(std::move(text)) {}
@@ -236,6 +243,10 @@ ImportProgress importDataset(Gallery& database, const std::filesystem::path& fil
 }
 size_t exportDataset(const Gallery& database, const std::filesystem::path& file, const std::string& group, const std::string& tag) {
     auto temporary = file; temporary += ".tmp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    // Remove the sibling temporary export file if writing or final destination replacement does not
+    // consume it.
+    //
+    // 若写入或最终目标替换未消耗临时文件，清理同目录导出临时文件。
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::error_code ignored; std::filesystem::remove(path, ignored); } } cleanup{temporary};
     const auto total = database.count(group, tag);
     std::ofstream output(temporary, std::ios::binary);

@@ -3,14 +3,19 @@ package com.hiface.sdk.demo.recognition;
 import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.VideoView;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -38,11 +43,18 @@ import com.hiface.sdk.demo.verification.FaceFeatureStore;
 import com.hiface.sdk.demo.verification.FaceVerificationActivity;
 import com.hiface.sdk.demo.verification.ReferenceConfirmation;
 import com.hiface.sdk.flow.FaceAction;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Configure the next camera request, choose a confirmed reference, and display returned results. */
+/**
+ * Recognition-menu UI holding separate verification/liveness option drafts, confirmed references, and
+ * inline results. Launch camera flows in child Activities; album extraction stages a sample for explicit
+ * confirmation.
+ *
+ * 识别主页，保存独立的验证/活体选项草稿、已确认基准及行内结果；相机流程交给子 Activity，相册提取仅暂存样本供明确确认。
+ */
 public final class FaceRecognitionActivity extends AppCompatActivity {
     // Independent drafts for 1:1 verification and standalone liveness.
     private Options verification, liveness;
@@ -53,6 +65,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
     private FaceRequest photoRequest;
     // The shared confirmation holds the album sample until the user saves or dismisses it.
     private Dialog photoConfirmation;
+    private AlertDialog videoDialog;
     private RecyclerView references;
     private TextView referenceHint;
     private FaceReferenceAdapter referenceAdapter;
@@ -88,7 +101,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         referenceHint = findViewById(R.id.referenceHint);
         references.setLayoutManager(new LinearLayoutManager(this, RecyclerView.HORIZONTAL, false));
         referenceAdapter = new FaceReferenceAdapter(id -> launchCameraFlow(
-                new Intent(this, FaceVerificationActivity.class).putExtra(RecognitionFlowContract.FACE_ID, id),
+                new Intent(this, FaceVerificationActivity.class).putExtra(FaceFlowContract.FACE_ID, id),
                 verification), this::confirmDeleteReference);
         references.setAdapter(referenceAdapter);
         findViewById(R.id.addReference).setOnClickListener(
@@ -196,6 +209,9 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
+        if (videoDialog != null) {
+            videoDialog.dismiss();
+        }
         if (photoRequest != null) {
             photoRequest.cancel();
             photoRequest = null;
@@ -207,9 +223,9 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
     /**
      * Validate the selected draft before clearing the old result, then snapshot actions/silent-liveness
      * options into the camera Intent. The launched child owns its camera request and returns through
-     * RecognitionFlowContract.
+     * FaceFlowContract.
      *
-     * 先校验所选草稿，再清除旧结果，将动作/静默活体选项固定到相机 Intent；子页持有相机请求，并经 RecognitionFlowContract 返回。
+     * 先校验所选草稿，再清除旧结果，将动作/静默活体选项固定到相机 Intent；子页持有相机请求，并经 FaceFlowContract 返回。
      */
     private void launchCameraFlow(Intent intent, Options options) {
         List<FaceAction> actions = options.actionsForLaunch();
@@ -219,7 +235,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         resultMessage = resultStatus = null;
         resultPreview.bitmap = null;
         renderResult();
-        cameraFlow.launch(RecognitionFlowContract.configure(intent, actions, options.silentEnabled()));
+        cameraFlow.launch(FaceFlowContract.configure(intent, actions, options.silentEnabled()));
     }
 
     /**
@@ -231,13 +247,21 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
      */
     private void onCameraResult(ActivityResult result) {
         Intent data = result.getData();
+        String savedVideoPath = null;
         if (result.getResultCode() == RESULT_OK && data != null) {
-            resultMessage = data.getStringExtra(RecognitionFlowContract.MESSAGE);
-            resultStatus = data.getStringExtra(RecognitionFlowContract.STATUS);
-            resultPreview.bitmap = RecognitionFlowContract.readPreview(data, resultFrameMaxWidth, resultFrameMaxHeight);
+            resultMessage = data.getStringExtra(FaceFlowContract.MESSAGE);
+            resultStatus = data.getStringExtra(FaceFlowContract.STATUS);
+            resultPreview.bitmap = FaceFlowContract.readPreview(data, resultFrameMaxWidth, resultFrameMaxHeight);
+            String videoStatus = data.getStringExtra(FaceFlowContract.VIDEO_SAVE_STATUS);
+            if (FaceFlowContract.VIDEO_SAVED.equals(videoStatus)) {
+                // The host can open this file for an upload as soon as the result arrives.
+                savedVideoPath = data.getStringExtra(FaceFlowContract.VIDEO_PATH);
+            } else if (FaceFlowContract.VIDEO_SAVE_FAILED.equals(videoStatus)) {
+                Toast.makeText(this, R.string.recognition_video_save_failed, Toast.LENGTH_SHORT).show();
+            }
         } else {
             resultMessage = getString(R.string.recognition_canceled);
-            resultStatus = RecognitionFlowContract.CANCELED;
+            resultStatus = FaceFlowContract.CANCELED;
             resultPreview.bitmap = null;
         }
         renderResult();
@@ -249,6 +273,55 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
                 scroll.smoothScrollTo(0, resultCard.getTop());
             }
         });
+        if (savedVideoPath != null) {
+            askToPreviewVideo(savedVideoPath);
+        }
+    }
+
+    private void askToPreviewVideo(String path) {
+        AlertDialog prompt = new AlertDialog.Builder(this)
+                .setMessage(R.string.recognition_video_saved_prompt)
+                .setNegativeButton(R.string.recognition_video_skip, null)
+                .setPositiveButton(R.string.recognition_video_preview, (dialog, which) -> previewVideo(path))
+                .create();
+        prompt.setOnDismissListener(dialog -> {
+            if (videoDialog == prompt) videoDialog = null;
+        });
+        videoDialog = prompt;
+        prompt.show();
+    }
+
+    private void previewVideo(String path) {
+        if (!new File(path).isFile()) {
+            Toast.makeText(this, R.string.recognition_video_preview_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(Color.BLACK);
+        VideoView player = new VideoView(this);
+        int heightDp = Math.min(300, getResources().getConfiguration().screenHeightDp / 2);
+        int height = Math.round(heightDp * getResources().getDisplayMetrics().density);
+        container.addView(player, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                height, Gravity.CENTER));
+
+        AlertDialog preview = new AlertDialog.Builder(this)
+                .setTitle(R.string.recognition_video_preview)
+                .setView(container)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        preview.setOnDismissListener(dialog -> {
+            player.stopPlayback();
+            if (videoDialog == preview) videoDialog = null;
+        });
+        player.setOnErrorListener((media, what, extra) -> {
+            Toast.makeText(this, R.string.recognition_video_preview_failed, Toast.LENGTH_SHORT).show();
+            preview.dismiss();
+            return true;
+        });
+        videoDialog = preview;
+        preview.show();
+        player.setVideoPath(path);
+        player.start();
     }
 
     private void confirmDeleteReference(String faceId) {
@@ -284,8 +357,8 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
             return;
         }
         TextView summary = findViewById(R.id.resultSummary);
-        boolean passed = RecognitionFlowContract.PASSED.equals(resultStatus);
-        boolean canceled = RecognitionFlowContract.CANCELED.equals(resultStatus);
+        boolean passed = FaceFlowContract.PASSED.equals(resultStatus);
+        boolean canceled = FaceFlowContract.CANCELED.equals(resultStatus);
         summary.setTextColor(ContextCompat.getColor(this, passed ? R.color.content_accent
                 : canceled ? R.color.content_text_secondary : R.color.content_error));
         summary.setText(resultMessage);
@@ -312,7 +385,12 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    /** Hold the decoded preview in memory across Activity recreation. */
+    /**
+     * Retain a decoded terminal-frame preview in memory across Activity recreation without putting its
+     * Bitmap into saved-state Bundles.
+     *
+     * Activity 重建期间仅在内存保留解码后的结束帧预览，不将 Bitmap 写入状态 Bundle。
+     */
     public static final class ResultPreview extends ViewModel {
         private Bitmap bitmap;
     }
@@ -321,6 +399,12 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
             FaceAction.BLINK, FaceAction.MOUTH_OPEN, FaceAction.SHAKE_HEAD, FaceAction.NOD_HEAD
     };
 
+    /**
+     * One mode's editable action/silent-liveness controls and saved draft prefix. Validate actions
+     * before creating the immutable next-run Intent payload.
+     *
+     * 单个模式的动作/静默活体控件及状态草稿前缀；先校验动作，再创建固定的下一轮 Intent 参数。
+     */
     private final class Options {
         final SwitchCompat silent, enabled;
         final CheckBox[] choices;

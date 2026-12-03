@@ -27,8 +27,10 @@ bool writeValue(const std::string& file, int value) noexcept {
     return written == length;
 }
 
-// Successful transitions are cached. Failed writes retry at a bounded rate,
-// and an off request can interrupt a failed attempt to turn on.
+// Cache successful lamp transitions, retry failed writes at a bounded rate, and allow off requests to
+// interrupt a failed turn-on attempt.
+//
+// 缓存成功灯状态切换，有界重试失败写入，允许关闭请求中断失败的开灯尝试。
 class LampState {
 public:
     bool isApplied(int value) const { return applied_ == value; }
@@ -54,6 +56,10 @@ private:
 };
 }
 
+// T92P PWM visible-light backend with cached/retried transitions; initialize off and force an off
+// attempt during destruction.
+//
+// T92P PWM 可见补光后端，缓存并重试切换，初始化关闭，析构时强制尝试关闭。
 struct CameraLighting::Board {
     Board(const std::string& pwm, const char* camera)
         : duty(pwm + "/duty_cycle"), enable(pwm + "/enable"), camera_path(camera) {
@@ -104,6 +110,10 @@ bool CameraLighting::setActive(bool active) noexcept {
     return !board_ || board_->setActive(active && board_->camera_selected);
 }
 
+// T92P IR GPIO backend owning its control path and transition state; initialize safely off and attempt
+// off during teardown.
+//
+// 持有控制路径及切换状态的 T92P IR GPIO 后端，安全初始化为关闭，并在清理时尝试关闭。
 struct InfraredLighting::Board {
     explicit Board(const char* path) : value_path(path) {
         if (!setActive(false)) throw std::runtime_error("Cannot initialize the infrared light GPIO");
@@ -147,6 +157,10 @@ bool InfraredLighting::setActive(bool active) noexcept {
     return board_ && board_->setActive(active);
 }
 
+// T92P RGB status-lamp backend with explicit off cleanup and bounded retry state; do not mix these pins
+// with door/relay control.
+//
+// 显式关闭清理并有界重试的 T92P RGB 状态灯后端，不将这些引脚混用于门控/继电器。
 struct SearchStatusLighting::Board {
     Board(const char* red, const char* green, const char* blue) : paths{red, green, blue} {}
     ~Board() { setColor(SearchLightColor::off, true); }

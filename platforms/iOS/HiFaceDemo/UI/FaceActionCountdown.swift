@@ -1,9 +1,9 @@
 import Foundation
 
-/// Match Android: one countdown spans the full action sequence without restarting on action changes or
-/// brief face loss.
+/// UI-only action-sequence countdown driven by caller-supplied time. Retain one deadline across action
+/// changes and brief face loss; SDK decides the actual timeout/outcome.
 ///
-/// 与 Android 一致：整个动作序列共用一条倒计时，换动作或短暂丢脸不会重置。
+/// 由调用方时间驱动、仅用于 UI 的动作序列倒计时；换动作或短暂丢脸保留同一截止时间，真实超时/终态仍由 SDK 判定。
 struct FaceActionCountdown {
     private(set) var deadline: TimeInterval?
     private(set) var duration: TimeInterval = 0

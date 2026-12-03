@@ -65,6 +65,9 @@ CameraPreferences loadCameraPreferences(const std::filesystem::path& file) {
 void saveCameraPreferences(const std::filesystem::path& file, const CameraPreferences& p) {
     if (!valid(p)) throw std::runtime_error("Invalid camera preferences");
     auto temporary = file; temporary += ".tmp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    // Scope guard removing an uncommitted temporary camera-preferences file on exit.
+    //
+    // 作用域退出时清理未提交的相机偏好临时文件的守卫。
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::error_code ignored; std::filesystem::remove(path, ignored); } } cleanup{temporary};
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
     const bool has_device = !p.default_camera_link.empty();

@@ -36,6 +36,10 @@ bool chineseUi() {
 std::wstring aboutTitle() {
     return std::wstring(chineseUi() ? L"关于 HelloFace SDK " : L"About HelloFace SDK ") + widen(HIFACE_DEMO_SDK_VERSION);
 }
+// Win32 control/message identifiers routed by the UI thread; values are not SDK operation or result
+// codes.
+//
+// UI 线程分派的 Win32 控件/消息标识，数值不是 SDK 操作或结果码。
 enum Control {
     Device = 100, RefreshDevices, Open, Close, Resolution, Rotation, Mirror, Apply, Logs, Help,
     PersonId, Group, Tag, MaxFaces, Details, SearchMode, Silent, Threshold, Interval, Timeout,
@@ -75,12 +79,20 @@ LandscapeSize landscapeWindow(HWND window,int width,int height){
 //
 // UI 线程持有控件、草稿、弹窗及展示快照；App 是异步工作线程边界，窗口事件提交值命令并读取当前快照，不直接执行 SDK/数据库任务。
 struct Ui {
+    // Per-page editable form values retained independently of the last settings snapshot accepted by the
+    // worker.
+    //
+    // 按页面保留的可编辑表单值，独立于工作线程最后接纳的设置快照。
     struct Draft {
         std::wstring max_faces = L"3", threshold = L"0.80", actions = L"2,1,0", interval = L"0", timeout = L"3000";
         std::wstring id = L"person-001", group, tag;
         int action_preset = 1, search_mode = 0;
         bool silent = true, multiple = true, detailed = true;
     };
+    // Pointer-gesture context preserving the pressed Face ID, view generation, and horizontal-swipe
+    // state until release.
+    //
+    // 保留按下时 Face ID、页面代次及水平滑动状态直到释放的指针手势上下文。
     struct ReferencePress {
         HWND tile;
         std::string id;
@@ -364,6 +376,10 @@ void prefetchGallery(Ui& ui) {
 }
 void galleryMenu(Ui& ui, POINT position) {
     const auto menu=CreatePopupMenu(); if (!menu) throw std::runtime_error("Cannot create library menu");
+    // Scope guard destroying the temporary native popup menu even if menu handling exits through an
+    // exception.
+    //
+    // 即使菜单处理异常退出也销毁临时原生弹出菜单的作用域守卫。
     struct Cleanup { HMENU value; ~Cleanup(){DestroyMenu(value);} } cleanup{menu};
     const bool selected=selectedPerson(ui).has_value();
     const UINT flags=MF_STRING | (selected?MF_ENABLED:MF_GRAYED);
@@ -377,6 +393,10 @@ void galleryMenu(Ui& ui, POINT position) {
     const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,position.x,position.y,0,ui.app.window,nullptr);
     if(command)PostMessageW(ui.app.window,WM_COMMAND,MAKEWPARAM(command,BN_CLICKED),0);
 }
+// Dialog context holding the selected person draft and the admitted save sequence awaiting worker
+// acknowledgment.
+//
+// 持有所选人员草稿及等待工作线程确认的已接纳保存序号的弹窗上下文。
 struct MetadataEditor { Ui* ui; Person person; uint64_t saving=0; };
 INT_PTR CALLBACK metadataProcedure(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam) {
     auto* editor=reinterpret_cast<MetadataEditor*>(GetWindowLongPtrW(dialog,DWLP_USER));
@@ -424,6 +444,10 @@ INT_PTR CALLBACK metadataProcedure(HWND dialog, UINT message, WPARAM wparam, LPA
 }
 void editMetadata(Ui& ui,const Person& person){
     ui.metadata_editor_open=true;
+    // Restore the UI editor-open flag when the metadata-dialog scope ends, including early/exceptional
+    // exits.
+    //
+    // 资料弹窗作用域结束时恢复 UI 编辑器打开标志，覆盖提前或异常退出。
     struct EditorScope{Ui& ui;~EditorScope(){ui.metadata_editor_open=false;}} scope{ui};
     std::vector<WORD> storage(128,0);auto* form=reinterpret_cast<DLGTEMPLATE*>(storage.data());
     form->style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME;form->cx=300;form->cy=180;
@@ -943,6 +967,9 @@ void update(Ui& ui) {
     }
     InvalidateRect(window, nullptr, FALSE);
 }
+// Fitted image position, dimensions, and scale used by native preview drawing.
+//
+// 原生预览绘制使用的适配后图像位置、尺寸及缩放值。
 struct Fit { int x = 0, y = 0, width = 0, height = 0; double scale = 0; };
 Fit bitmap(HDC dc, const Image& image, const RECT& area) {
     Fit fit; if (image.width <= 0 || image.height <= 0 || image.rgba.empty()) return fit;
@@ -1443,7 +1470,10 @@ void create(Ui& ui) {
     try { refreshDevices(ui, true); } catch (const std::exception& error) { writeLog(error.what()); setText(window, Status, widen(demoErrorMessage(std::current_exception()))); }
     ui.app.start();
 }
-bool prepareRecognitionDraft(Ui& ui,bool verification){
+// Validate and snapshot the selected liveness/verification controls without starting an SDK request.
+//
+// 校验并固定所选活体/验证控件草稿，此处不启动 SDK 请求。
+bool configureFlowDraft(Ui& ui,bool verification){
     const auto window=ui.app.window;
     std::wstring selected;
     static constexpr int order[]={HIFACE_ACTION_BLINK,HIFACE_ACTION_MOUTH_OPEN,HIFACE_ACTION_SHAKE_HEAD,HIFACE_ACTION_NOD_HEAD};
@@ -1463,7 +1493,10 @@ bool prepareRecognitionDraft(Ui& ui,bool verification){
 }
 
 void action(Ui& ui, int id, int notification);
-void showRecognitionResult(Ui& ui, DemoFlowOutcome outcome, std::wstring message,
+// Return a liveness/verification outcome to the menu and reveal its inline result card.
+//
+// 将活体/验证终态返回主页，并滚动显示行内结果卡片。
+void showFaceFlowResult(Ui& ui, DemoFlowOutcome outcome, std::wstring message,
     std::shared_ptr<const Image> frame = {}) {
     ui.recognition_result_message = std::move(message);
     ui.recognition_outcome = outcome;
@@ -1494,9 +1527,9 @@ void action(Ui& ui, int id, int notification) {
         if (id == RecognitionAdd) id = NavBase + static_cast<int>(Page::Reference);
         if(id>=RecognitionReferenceBase&&id<RecognitionReferenceBase+ui.recognition_visible){
             const int index=ui.recognition_offset+id-RecognitionReferenceBase;
-            if(index<0||index>=int(ui.rendered_reference_ids.size())||!prepareRecognitionDraft(ui,true))return;
+            if(index<0||index>=int(ui.rendered_reference_ids.size())||!configureFlowDraft(ui,true))return;
             recognition_reference=ui.rendered_reference_ids[index];id=NavBase+static_cast<int>(Page::Verification);
-        } else if(id==RecognitionStart){if(!prepareRecognitionDraft(ui,false))return;id=NavBase+static_cast<int>(Page::Liveness);}
+        } else if(id==RecognitionStart){if(!configureFlowDraft(ui,false))return;id=NavBase+static_cast<int>(Page::Liveness);}
     }
     if (id == HomePrevious || id == HomeNext) {
         scrollHome(ui, ui.home_scroll + (id == HomePrevious ? -1 : 1) * std::max(96, homeGeometry(ui).viewport.height() - 20)); return;
@@ -1511,13 +1544,13 @@ void action(Ui& ui, int id, int notification) {
         if ((ui.return_after_save || ui.return_after_reference) && ui.pending_command) return;
         if (ui.app.current()->importing && MessageBoxW(window, L"停止导入并返回上一级？已保存的批次会保留。", L"停止导入并返回", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
         if (isFaceFlowPage(ui.page)) {
-            showRecognitionResult(ui,DemoFlowOutcome::Canceled,L"本次检测已取消。");
+            showFaceFlowResult(ui,DemoFlowOutcome::Canceled,L"本次检测已取消。");
             return;
         }
         id = NavBase + static_cast<int>(ui.history.parent(ui.page));
     }
     if (id == Cancel && isFaceFlowPage(ui.page)) {
-        showRecognitionResult(ui,DemoFlowOutcome::Canceled,L"本次检测已取消。");
+        showFaceFlowResult(ui,DemoFlowOutcome::Canceled,L"本次检测已取消。");
         return;
     }
     if (ui.page == Page::Home && id >= HomeBase && id < HomeBase + kFeatureCount)
@@ -1658,7 +1691,7 @@ void action(Ui& ui, int id, int notification) {
             ui.handled_flow_completion = state->flow_completion;
             const auto outcome = state->error || state->fatal ? DemoFlowOutcome::Error
                 : state->flow_passed ? DemoFlowOutcome::Passed : DemoFlowOutcome::Rejected;
-            showRecognitionResult(ui, outcome, widen(state->flow_summary.empty() ? state->update.message : state->flow_summary),
+            showFaceFlowResult(ui, outcome, widen(state->flow_summary.empty() ? state->update.message : state->flow_summary),
                 outcome == DemoFlowOutcome::Error ? nullptr : state->flow_frame);
             break;
         }
@@ -2064,6 +2097,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         Ui ui; ui.app.database = FacePhotoStore::databasePath(FacePhotoStore::Library::Search);
         int argc = 0; wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
         if (!argv) throw std::runtime_error("Cannot parse command line");
+        // Own the parsed command-line argument allocation and release it with LocalFree at scope exit.
+        //
+        // 持有解析后的命令行参数分配，在作用域退出时通过 LocalFree 释放。
         struct Arguments { wchar_t** values; ~Arguments() { LocalFree(values); } } arguments{argv};
         for (int i = 1; i < argc; ++i) {
             const std::wstring option = argv[i];

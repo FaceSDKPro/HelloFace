@@ -103,6 +103,7 @@ if(HIFACE_BUILD_LINUX_DESKTOP)
     hiface_harden_demo(hiface_desktop)
     target_link_options(hiface_desktop PRIVATE "$<$<CONFIG:Release>:-s>")
     # Install before signing/deployment: build-tree binaries may reference host SDK paths.
+    #
     # 签名和部署使用安装后的文件；构建目录中的程序可能仍引用主机 SDK 路径。
     set_target_properties(hiface_desktop PROPERTIES INSTALL_RPATH "$ORIGIN/../sdk/lib")
     install(TARGETS hiface_desktop RUNTIME DESTINATION bin COMPONENT Demo)

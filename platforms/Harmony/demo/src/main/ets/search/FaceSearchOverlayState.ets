@@ -6,6 +6,12 @@ const STALE_FRAME_MILLIS: number = 1200;
 const SCORE_HOLD_MILLIS: number = 1000;
 const MAX_ASSOCIATION_GAP_MILLIS: number = 300;
 
+/**
+ * Immutable search-box colors/text detached from SDK operation ownership, shared by frame and terminal
+ * display updates.
+ *
+ * 与 SDK 操作持有关系分离的不可变搜索框颜色/文字，由帧与终态展示更新共用。
+ */
 export class FaceSearchOverlayVisual {
   readonly color: string;
   readonly label: string;
@@ -22,6 +28,12 @@ export class FaceSearchOverlayVisual {
 
 const UNSCORED_VISUAL: FaceSearchOverlayVisual = new FaceSearchOverlayVisual('#A4B4C9', '', '');
 
+/**
+ * Time-limited display score tied to a source frame/face and finality/liveness flags; it does not
+ * authorize identity reuse across frames.
+ *
+ * 与来源帧/人脸及终态/活体标志绑定的限时展示分数，不能作为跨帧身份复用的放行依据。
+ */
 class HeldSearchScore {
   readonly face: FaceSearchFace;
   readonly frameId: number;

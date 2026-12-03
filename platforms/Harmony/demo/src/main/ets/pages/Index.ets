@@ -23,7 +23,12 @@ import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { image } from '@kit.ImageKit';
 
-// 导航只保存页面，不包装 SDK；各功能页直接调用 hiface 的公开 API。
+/**
+ * Demo navigation destinations only. Each feature page calls public SDK APIs directly rather than
+ * encoding SDK state in the navigation enum.
+ *
+ * 仅表示 Demo 导航目标，各功能页直接调用 SDK 公开 API，不将 SDK 状态编码进导航枚举。
+ */
 enum DemoPage {
   HOME, DETECTION, ENROLLMENT, VERIFICATION, LIVENESS, SEARCH,
   IMAGE_SEARCH, COMPARISON, CAMERA_SETTINGS, SEARCH_LIBRARY, SEARCH_ENROLLMENT, RECOGNITION

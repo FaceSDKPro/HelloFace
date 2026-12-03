@@ -1,5 +1,9 @@
 import Foundation
 
+/// Camera capability selection plus localized navigation labels/icons; this enum does not represent a
+/// running SDK result.
+///
+/// 相机能力选择及本地化导航文案/图标，不表示运行中的 SDK 结果。
 enum CameraDemoMode: String, CaseIterable, Identifiable {
     case detection = "实时人脸检测"
     case capture = "人脸采集"

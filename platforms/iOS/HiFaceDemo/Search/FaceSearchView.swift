@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// 1:N/M:N search example: the screen owns session state while the shared coordinator owns frame
-/// delivery and camera lifecycle.
+/// Camera-search presentation using an injected CameraDemoModel for SDK session ownership, frame
+/// delivery, and lifecycle. This view composes controls, current overlays, result details, and
+/// configuration drafts without owning a second search session.
 ///
-/// 1:N/M:N 搜索接入示例：页面持有会话状态，送帧和相机生命周期由共享协调器负责。
+/// 使用注入 CameraDemoModel 持有 SDK 会话、送帧及生命周期的相机搜索展示页；本 View 组合控件、当前叠加层、结果详情和配置草稿，不另持有搜索会话。
 struct FaceSearchView: View {
     @ObservedObject var model: CameraDemoModel
     let onClose: () -> Void

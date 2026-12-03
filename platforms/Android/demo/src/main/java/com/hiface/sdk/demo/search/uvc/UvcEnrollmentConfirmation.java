@@ -11,8 +11,19 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.hiface.sdk.demo.R;
 
-/** Confirms one capture; owns only the preview bitmap, released on dismiss. 中文：写库交给页面处理。 */
+/**
+ * Confirm one capture while owning only its preview Bitmap, released on dismiss. Delegate persistence,
+ * retake, and cancellation to the page listener.
+ *
+ * 确认一份采集，仅持有在关闭时释放的预览 Bitmap；保存、重拍与取消交由页面监听器处理。
+ */
 final class UvcEnrollmentConfirmation {
+    /**
+     * Explicit confirmation actions forwarded to the enrollment page; save supplies edited metadata
+     * without transferring preview ownership.
+     *
+     * 向录入页转交明确确认操作；save 仅提供编辑后的资料，不转移预览所有权。
+     */
     interface Listener {
         void save(String faceId, String group);
 

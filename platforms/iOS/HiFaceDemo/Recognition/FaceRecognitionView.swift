@@ -280,6 +280,10 @@ struct FaceRecognitionView: View {
 ///
 /// 活体或验证流程的 Demo 展示结果，也包含技术错误与取消状态。
 struct FaceFlowInlineResult {
+    /// Inline Demo result status, including errors and cancellation in addition to SDK pass/reject
+    /// outcomes.
+    ///
+    /// Demo 行内结果状态，除 SDK 通过/拒绝外还包含错误和取消。
     enum Outcome {
         case passed, rejected, error, canceled
 
@@ -305,6 +309,10 @@ struct FaceFlowInlineResult {
     }
 }
 
+/// Identifiable Face ID captured by the delete-confirmation alert so later list changes do not change its
+/// target.
+///
+/// 删除确认弹窗固定的可标识 Face ID，避免后续列表变化改变删除目标。
 private struct ReferenceDeletion: Identifiable {
     let faceID: String
     var id: String { faceID }
@@ -331,6 +339,10 @@ private struct FaceFlowOptions {
     var valid: Bool { !enabled || selected.contains(true) }
 }
 
+/// Shared editor for independent liveness and verification drafts. Standalone liveness keeps passive
+/// liveness enabled while the selected actions remain editable.
+///
+/// 独立活体与验证草稿共用的编辑器；独立活体始终启用静默活体，同时允许编辑所选动作。
 private struct FaceFlowOptionsEditor: View {
     @Binding var options: FaceFlowOptions
     let standalone: Bool

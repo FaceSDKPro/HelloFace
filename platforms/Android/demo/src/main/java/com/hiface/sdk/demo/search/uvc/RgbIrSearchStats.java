@@ -3,8 +3,19 @@ package com.hiface.sdk.demo.search.uvc;
 import com.hiface.sdk.search.InfraredSearchInfo;
 import java.util.Arrays;
 
-/** UVC-pairs records delivery; main adds IR results and reads bounded snapshots. 中文：只保存数值统计。 */
+/**
+ * Bounded numeric RGB/IR statistics: UVC-pairs records delivery, and main-thread processing adds IR
+ * results and reads snapshots. No camera image history is retained.
+ *
+ * 有界 RGB/IR 数值统计；UVC-pairs 记录交付，主线程补充 IR 结果并读取快照，不保存相机图像历史。
+ */
 final class RgbIrSearchStats {
+    /**
+     * Input-admission outcome used for diagnostic counters, distinct from SDK identity or liveness
+     * outcomes.
+     *
+     * 用于诊断计数的输入接纳结果，与 SDK 身份或活体终态不同。
+     */
     enum Outcome {ACCEPTED, SKIPPED, ERROR, IDLE_SKIPPED}
 
     static final int WINDOW = 120;
@@ -91,6 +102,11 @@ final class RgbIrSearchStats {
                 skew.snapshot(), age.snapshot(), sdkDuration.snapshot(), latest);
     }
 
+    /**
+     * Owned counter/rate/timing summaries and the latest IR information for one diagnostic refresh.
+     *
+     * 一次诊断刷新独立持有的计数、速率、耗时汇总及最新 IR 信息。
+     */
     static final class Snapshot {
         final long pairs, accepted, skipped, errors, idleSkipped, scored, unavailable;
         final double pairsPerSecond;
@@ -114,6 +130,11 @@ final class RgbIrSearchStats {
         }
     }
 
+    /**
+     * Count, mean, 95th percentile, and maximum of a timing sample window.
+     *
+     * 耗时样本窗口的数量、均值、95 分位和最大值。
+     */
     static final class Summary {
         final int count;
         final double mean, p95, max;
@@ -126,6 +147,12 @@ final class RgbIrSearchStats {
         }
     }
 
+    /**
+     * Bounded timing ring; calculate summaries from a sorted copy without changing the running sample
+     * order.
+     *
+     * 有界耗时环形缓冲，通过排序副本计算汇总，不改变运行中的采样顺序。
+     */
     private static final class Samples {
         private final double[] values = new double[WINDOW];
         private int count, next;

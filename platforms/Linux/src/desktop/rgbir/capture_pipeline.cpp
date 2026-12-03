@@ -120,7 +120,7 @@ Capture::Capture(Camera& rgb, Camera& ir, LatestPair& latest, Preview preview, L
                 // Preview borrows the raw frames before publish swaps out their buffers.
                 // Its cadence is independent of inference.
                 if (preview && now >= next_preview) {
-                    next_preview = now + (idle_.load(std::memory_order_relaxed)
+                    next_preview = advanceSearchDeadline(next_preview, now, idle_.load(std::memory_order_relaxed)
                         ? kSearchIdlePreviewIntervalMs : preview_interval_ms);
                     preview(pending.rgb.frame, pending.ir.frame);
                 }

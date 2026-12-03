@@ -21,6 +21,10 @@ void writeImage(const std::filesystem::path& path, const Image& image);
 std::string readFeatureFile(const std::filesystem::path& path);
 void writeFeatureFile(const std::filesystem::path& path, const std::string& text);
 void testWindowsImageDecoder();
+// Thread-scoped COM initialization guard; destroy on the same thread after dependent native camera/UI
+// resources.
+//
+// 线程作用域内的 COM 初始化守卫，在同一线程、依赖的原生相机/UI 资源之后析构。
 class ComApartment {
 public:
     explicit ComApartment(bool sta = false);

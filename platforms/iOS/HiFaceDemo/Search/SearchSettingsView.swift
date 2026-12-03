@@ -1,6 +1,10 @@
 import HiFace
 import SwiftUI
 
+/// Demo default search policy shared by pages and models. Immediate next-round timing applies after
+/// successful search; SDK configuration validation still owns supported ranges.
+///
+/// 页面与模型共用的 Demo 默认搜索策略；匹配成功后默认立即开始下一轮，参数支持范围仍由 SDK 配置校验。
 enum DemoFaceSearchConfiguration {
     /// Start a new round immediately after a match by default; this affects only the next successful search
     /// round.
@@ -12,6 +16,10 @@ enum DemoFaceSearchConfiguration {
     )) ?? .default
 }
 
+/// Editable search-configuration draft validated only when the user applies it. Deliver a new SDK
+/// configuration to the owning page without mutating a running session from individual controls.
+///
+/// 仅在用户应用时校验的搜索配置草稿；向持有页面交付新 SDK 配置，不由单个控件直接修改运行中会话。
 struct SearchSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .body) private var parameterTitleSize: CGFloat = 18
@@ -28,6 +36,9 @@ struct SearchSettingsView: View {
     @State private var errorMessage: String?
     @FocusState private var focusedField: InputField?
 
+    /// Search-form focus identity for group/tag inputs and keyboard-aware scrolling.
+    ///
+    /// 搜索表单分组/标签输入的焦点标识，供键盘避让滚动使用。
     private enum InputField: String, Hashable { case group, tag }
 
     init(

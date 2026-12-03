@@ -12,7 +12,13 @@ import { PixelMapResource } from '../ui/PixelMapResource';
 export class FacePhotoPicker {
   static readonly IMAGE_SEARCH_MAX_SIDE: number = RgbaImage.MAX_SIDE_PIXELS;
 
-  /** Load one authorized photo. Cancelling returns undefined without opening a file. */
+  /**
+   * Select one authorized photo and decode upright RGBA within the requested side limit. Cancellation
+   * returns undefined before opening a file; close the source/descriptor before returning pixels so UI
+   * never reuses the temporary picker URI.
+   *
+   * 选择一张获授权照片并在边长限制内解码为归正 RGBA；取消在开文件前返回 undefined，返回像素前关闭图像源/描述符，UI 不复用临时选图 URI。
+   */
   static async select(maximumSide: number = 1080): Promise<RgbaImage | undefined> {
     try {
       const options = new photoAccessHelper.PhotoSelectOptions();

@@ -10,7 +10,12 @@ import com.hiface.sdk.search.FaceSearchFace;
 import com.hiface.sdk.search.InfraredSearchDiagnostics;
 import com.hiface.sdk.search.InfraredSearchInfo;
 
-/** Main-thread overlay for the latest IR sample, with expiry and no identity tracking. 中文：短暂显示 IR 框。 */
+/**
+ * Main-thread diagnostic overlay for the latest IR sample. Expire old boxes without retaining
+ * cross-frame identity state.
+ *
+ * 主线程上展示最新 IR 样本的诊断叠加层；过期后清除旧框，不保留跨帧身份状态。
+ */
 public final class InfraredDebugOverlayView extends View {
     private static final long SAMPLE_HOLD_MS = 300;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);

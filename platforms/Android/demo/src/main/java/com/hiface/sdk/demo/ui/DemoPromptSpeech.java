@@ -12,7 +12,12 @@ import androidx.annotation.Nullable;
 import java.util.Locale;
 import java.util.Set;
 
-/** Speaks the latest prompt for one screen using an installed voice for its text locale. */
+/**
+ * Screen-owned text-to-speech prompts using an installed voice matching the text locale. Keep the latest
+ * prompt, suppress redundant playback, and release the engine when the screen closes.
+ *
+ * 页面持有的文字转语音提示器，使用匹配文案语言的已安装声音；保留最新提示、避免重复播放，并在页面结束时释放引擎。
+ */
 @MainThread
 public final class DemoPromptSpeech {
     private static DemoPromptSpeech finishingPrompt;

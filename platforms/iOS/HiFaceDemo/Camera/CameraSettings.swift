@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Persist Demo camera preferences such as analysis tier, coordinate correction, and display zoom.
+/// Controls edit camera/display policy; SDK face decisions are unaffected.
+///
+/// 保存分析档位、坐标修正及显示倍率等 Demo 相机偏好；控件编辑相机/显示策略，不参与 SDK 人脸判定。
 struct CameraSettingsView: View {
     // An empty value shows no selected tier and leaves the default to the current camera feature.
     @AppStorage(DemoCameraSettings.resolutionKey)

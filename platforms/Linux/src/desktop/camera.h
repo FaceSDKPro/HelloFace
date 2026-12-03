@@ -3,9 +3,16 @@
 #include <string>
 #include <vector>
 namespace hiface_linux_demo {
+// Enumerated camera identity, display name, and openable device path.
+//
+// 枚举得到的相机标识、展示名及可打开设备路径。
 struct CameraDevice {
     std::string id, name, path;
 };
+// Owned decoded pixels and color/timestamp metadata for one frame. SDK views borrow its vectors only for
+// synchronous calls; gray pixels exist only for explicitly opened IR streams.
+//
+// 单帧独立持有的解码像素及颜色/时间资料；SDK 视图仅在同步调用期间借用向量，灰度像素仅来自明确打开的 IR 流。
 struct CameraFrame {
     int width = 0, height = 0;
     std::vector<uint8_t> rgba, i420;
@@ -26,7 +33,10 @@ struct CameraFrame {
     HiFaceYuv420FrameV1 view() const;
     void expandInfraredRgba();
 };
-// Owns a copy of one V4L2 payload. It stays valid after the MMAP buffer is requeued.
+// Owned copy of one V4L2 payload, valid after the driver MMAP buffer is requeued and suitable for later
+// analysis/preview decoding.
+//
+// 独立复制的一份 V4L2 负载，驱动 MMAP 缓冲归还后仍有效，可稍后解码分析/预览。
 struct RawCameraFrame {
     std::vector<uint8_t> bytes;
     int width = 0, height = 0, stride = 0, rotation = 0;
@@ -51,6 +61,10 @@ void rotateFrameClockwise(CameraFrame& frame);
 void rotateFrame180(CameraFrame& frame);
 void infraredFrame(const uint8_t* bytes, size_t size, int width, int height, int stride,
                    bool yuyv, int rotation, CameraFrame& frame);
+// Explicit sensor role selecting RGB or infrared capture handling, independent of device enumeration
+// order.
+//
+// 明确选择 RGB 或红外采集处理的传感器角色，独立于设备枚举顺序。
 enum class RgbIrCameraRole { rgb, infrared };
 // Owner of one V4L2 stream and its MMAP buffers, used by the capture thread. Expose owned raw/decoded
 // frames for downstream work; preview conversion and SDK analysis stay separate. Clear imaging is
@@ -95,7 +109,14 @@ public:
     bool ready() const { return streaming_; }
     bool requestFrameRate(int fps); // Best effort, without restarting the stream.
 private:
+    // Supported decoded-frame rotations expressed in clockwise degrees.
+    //
+    // 以顺时针角度表示的受支持解码帧旋转方向。
     enum class Rotation { none = 0, clockwise = 90, half = 180, counter_clockwise = 270 };
+    // Camera-owned mapped driver buffer with size and optional DMA descriptor; invalid after camera
+    // teardown.
+    //
+    // 相机持有的驱动映射缓冲，含大小及可选 DMA 描述符，相机清理后失效。
     struct Buffer { void* data; size_t size; int dma_fd = -1; };
     int fd_ = -1, width_ = 0, height_ = 0, stride_ = 0, type_ = 0;
     uint32_t format_ = 0;

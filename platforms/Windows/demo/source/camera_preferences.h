@@ -3,6 +3,9 @@
 #include <filesystem>
 #include <string>
 namespace hiface_demo {
+// Requested camera width/height pair, distinct from negotiated capture dimensions.
+//
+// 请求的相机宽/高对，与实际协商采集尺寸分离。
 struct CameraSize { unsigned width, height; };
 inline constexpr std::array<CameraSize, 3> camera_presets{{{640, 480}, {1280, 960}, {1440, 1080}}};
 int cameraPresetIndex(unsigned width, unsigned height);
@@ -13,6 +16,10 @@ inline CameraSize cameraSizeForSelection(int preset, bool searching) {
     return camera_presets[searching ? 2 : 0];
 }
 
+// Persisted Demo camera choices. Resolution applies across features only after an explicit user
+// override; saved device links still require availability checks.
+//
+// 持久化的 Demo 相机选择；仅用户明确覆盖后分辨率才跨功能沿用，保存的设备链接仍须检查可用性。
 struct CameraPreferences {
     unsigned width = camera_presets.front().width, height = camera_presets.front().height;
     int rotation = 0;

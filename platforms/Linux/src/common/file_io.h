@@ -19,6 +19,9 @@ inline constexpr size_t maxInputFileBytes = 64u * 1024 * 1024;
 // Open before inspecting the type so even a named pipe with no writer returns promptly.
 inline std::string readInputFile(const char* path, const std::string& kind) {
     require(path && *path, "Missing " + kind + " path");
+    // Scope guard closing the operation's owned file descriptor, including exceptional exits.
+    //
+    // 关闭当前操作持有文件描述符的作用域守卫，覆盖异常退出。
     struct File {
         int fd;
         ~File() { if (fd >= 0) ::close(fd); }

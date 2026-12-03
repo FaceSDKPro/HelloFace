@@ -15,8 +15,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
-/** Demo-owned confirmed face photos, in internal no-backup storage. No shared URI or disk history. */
+/**
+ * Demo-owned confirmed portraits stored in internal no-backup storage, separate for references and the
+ * search library. Expose no shared URI or image-history cache.
+ *
+ * Demo 持有的已确认头像，存于内部不备份目录，参考库与搜索库分离；不提供共享 URI 或图像历史缓存。
+ */
 public final class FacePhotoStore {
+    /**
+     * Receives a loaded portrait Bitmap or null when unavailable; a delivered Bitmap belongs to the
+     * recipient.
+     *
+     * 接收加载后的头像 Bitmap，不可用时为 null；交付的 Bitmap 由接收方持有。
+     */
     public interface Callback {
         void onLoaded(@Nullable Bitmap bitmap);
     }
@@ -73,6 +84,13 @@ public final class FacePhotoStore {
         }
     }
 
+    /**
+     * Synchronously persist a borrowed Bitmap through a temporary JPEG file without recycling the caller
+     * image. On failure remove the previous portrait so a newly committed feature cannot display an old
+     * face; feature persistence is a separate operation.
+     *
+     * 同步经临时 JPEG 保存借用 Bitmap，不回收调用方图像；失败时删除旧头像，防止新特征显示旧人脸，特征持久化是独立操作。
+     */
     public boolean save(Context context, String id, Bitmap bitmap) {
         synchronized (LOCK) {
             File temporary = null;
@@ -101,7 +119,12 @@ public final class FacePhotoStore {
         }
     }
 
-    /** A missing/corrupt photo is optional. Decode only a thumbnail, with no process-wide bitmap cache. */
+    /**
+     * Decode a bounded thumbnail or return null for a missing/corrupt optional portrait. The caller owns
+     * a returned Bitmap; no process-wide image cache extends its lifetime.
+     *
+     * 解码受限缩略图，缺失/损坏的可选头像返回 null；返回 Bitmap 由调用方持有，不通过进程级图像缓存延长寿命。
+     */
     @Nullable
     public Bitmap load(Context context, String id) {
         synchronized (LOCK) {
@@ -125,6 +148,12 @@ public final class FacePhotoStore {
         }
     }
 
+    /**
+     * Cancellable portrait-load delivery. Clear the completion on cancel and recycle any Bitmap that
+     * finishes after its recipient has gone away.
+     *
+     * 可取消的头像加载交付；取消时清除完成回调，接收方已退出后才加载完成的 Bitmap 会被回收。
+     */
     public static final class Request {
         private Callback completion;
 
@@ -132,6 +161,12 @@ public final class FacePhotoStore {
             this.completion = completion;
         }
 
+        /**
+         * Cancel delivery and release the callback recipient. An already running disk read may finish;
+         * its Bitmap is discarded rather than delivered afterward.
+         *
+         * 取消交付并释放回调接收方，已开始的磁盘读取可自然完成，之后图像会被丢弃而非继续交付。
+         */
         public synchronized void cancel() {
             completion = null;
         }
@@ -151,6 +186,13 @@ public final class FacePhotoStore {
         }
     }
 
+    /**
+     * Load on the photo IO queue using application Context, then transfer Bitmap ownership through a
+     * main-thread callback. Cancel the returned Request when rebinding/leaving; an undeliverable image
+     * is recycled.
+     *
+     * 以 Application Context 在头像 IO 队列加载，再经主线程回调转交 Bitmap；重绑/离页时取消返回的 Request，无法交付的图像会回收。
+     */
     public Request loadAsync(Context context, String id, Callback completion) {
         Context app = context.getApplicationContext();
         Request request = new Request(completion);

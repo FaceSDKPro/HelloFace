@@ -129,7 +129,7 @@ Face Recognition starts with action challenges enabled for verification and stan
 1:N search can use silent liveness; M:N omits it. Spoof rejection takes priority over a matching ID/score.
 
 The full-screen search page requests up to 20 FPS for capture and preview, capped by the configured camera FPS. Recognition consumes only the newest
-available frame on a separate worker and is capped at 8 FPS, so slow inference does not stall preview. The overlay
+available frame on a separate worker and is capped at 20 FPS, so slow inference does not stall preview. The overlay
 reports actual Preview FPS, Recognition FPS and last inference time separately.
 The absence countdown uses capture timestamps, matching the Windows desktop policy. Stale results, SDK-skipped
 frames and stream interruptions do not establish absence. Three seconds without a new completed detection,

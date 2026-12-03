@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Two-photo comparison screen owning its model and picker selection. Layout adapts to accessibility text
+/// size; extraction and comparison lifetimes remain in StaticFaceComparisonModel.
+///
+/// 持有模型和选图状态的双图片对比页面；布局适配辅助文字大小，提取和比对生命周期由 StaticFaceComparisonModel 管理。
 struct StaticFaceComparisonView: View {
     @StateObject private var model = StaticFaceComparisonModel()
     @State private var pickingSide: ComparisonSide?
@@ -306,6 +310,9 @@ struct StaticFaceComparisonView: View {
     }
 }
 
+/// Photo-slot press feedback respecting Reduce Motion and leaving image ownership in the screen model.
+///
+/// 遵守“减弱动态效果”的照片槽位按压反馈，图像仍由页面模型持有。
 private struct ComparisonPhotoButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

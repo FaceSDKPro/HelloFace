@@ -16,13 +16,26 @@ struct DisplayTransform {
     std::array<int, 9> inverseMatrix() const;
     std::pair<int, int> logicalPoint(int x, int y) const;
 };
+// Logical scene rectangle shared by layout, clipping, and pointer hit testing.
+//
+// 布局、裁剪及指针命中测试共用的逻辑场景矩形。
 struct Rect {
     int x = 0, y = 0, w = 0, h = 0;
     bool contains(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; }
     Rect intersect(Rect other) const;
 };
+// Semantic scene font roles mapped to native font resources by the window backend.
+//
+// 由窗口后端映射到原生字体资源的场景字体语义角色。
 enum class Font { Body, Small, Title, Large, Caption, Result, LargeBold, Tiny };
+// One ordered scene command with paint/clip state. Image pixels are borrowed from the owning snapshot
+// until the backend completes drawing.
+//
+// 一条携带绘制/裁剪状态的有序场景命令；图像像素借用持有快照，后端绘制结束前须保持有效。
 struct Draw {
+    // Supported scene drawing primitives interpreted by native or SVG backends.
+    //
+    // 原生或 SVG 后端解释的场景绘图原语类别。
     enum Kind { Box, Text, Image, Line, Dot } kind = Box;
     Rect bounds, clip;
     uint32_t color = 0;
@@ -45,6 +58,10 @@ struct MouseCursorBitmap {
     std::array<uint8_t, stride * height> source{}, mask{};
 };
 const MouseCursorBitmap& mouseCursorBitmap(int clockwise_rotation = 0);
+// Ordered, clipped drawing-command list built from one UI snapshot. Text is owned by commands; image
+// buffers remain borrowed for synchronous rendering/export.
+//
+// 根据一次 UI 快照构建的有序裁剪绘图列表；命令持有文字，图像缓冲在同步绘制/导出期间仍为借用。
 struct Scene {
     int width = 0, height = 0;
     Rect clip;

@@ -4,7 +4,12 @@ import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { PixelMapResource } from '../ui/PixelMapResource';
 
-/** An owned copy of the confirmation crop; never borrows a page's PixelMap across await. */
+/**
+ * Owned confirmation-crop pixel copy safe to retain across await after the page replaces/releases its
+ * PixelMap.
+ *
+ * 确认裁剪的独立像素副本；页面替换/释放 PixelMap 后仍可跨 await 保留。
+ */
 export class FacePhoto {
   readonly rgba: ArrayBuffer;
   readonly width: number;
@@ -14,14 +19,30 @@ export class FacePhoto {
   }
 }
 
-/** Demo-private, confirmed crops only. Backup is disabled by the Demo's backup profile. */
+/**
+ * Separate Demo-private namespaces for confirmed search/reference portraits; the Demo backup profile
+ * disables backup of this data.
+ *
+ * 已确认搜索/参考头像的独立 Demo 私有命名空间，由 Demo 备份配置禁用此数据备份。
+ */
 export enum FacePhotoLibrary { SEARCH = 'search', REFERENCE = 'reference' }
 
+/**
+ * Serialized confirmed-portrait storage using owned pixel copies and temporary-file replacement.
+ * Coordinate writes/deletes through one queue and leave native PixelMap ownership with the caller.
+ *
+ * 使用独立像素副本及临时文件替换的串行确认头像存储；写入/删除经同一队列协调，原生 PixelMap 仍由调用方持有。
+ */
 export class FacePhotoStore {
   // Shared queue protects each crop's temporary-file replacement from overlapping writes/deletes.
   private static operations: Promise<void> = Promise.resolve();
 
-  // Copy pixels synchronously before the confirmation page can replace or release its PixelMap.
+  /**
+   * Synchronously snapshot a valid confirmation PixelMap before the page can replace/release it. Return
+   * undefined on unusable input; the original native image remains caller-owned.
+   *
+   * 在页面可能替换/释放前同步复制有效确认 PixelMap，不可用输入返回 undefined，原生图像仍由调用方持有。
+   */
   static capture(pixelMap: image.PixelMap | undefined): FacePhoto | undefined {
     if (pixelMap === undefined) return undefined;
     try {
@@ -58,6 +79,13 @@ export class FacePhotoStore {
     return result;
   }
 
+  /**
+   * Serialize optional portrait replacement after feature persistence. This operation consumes and wipes
+   * photo.rgba and temporary JPEG bytes; do not reuse that snapshot for another concurrent save.
+   * Missing/failed images remove the previous portrait without undoing the feature.
+   *
+   * 特征持久化后串行替换可选头像；操作会消耗并清零 photo.rgba 及临时 JPEG，不能并发复用该快照；缺图/失败时删除旧头像，不撤销特征。
+   */
   static save(context: common.UIAbilityContext, id: string, photo: FacePhoto | undefined,
     library: FacePhotoLibrary = FacePhotoLibrary.SEARCH): Promise<void> {
     if (photo === undefined) return FacePhotoStore.remove(context, id, library);
@@ -112,6 +140,12 @@ export class FacePhotoStore {
     });
   }
 
+  /**
+   * Load a bounded private thumbnail through the serialized photo queue. A successful PixelMap belongs
+   * to the caller and must be released on replacement/exit.
+   *
+   * 经串行头像队列加载受限私有缩略图，成功返回的 PixelMap 由调用方持有，在替换/离页时释放。
+   */
   static thumbnail(context: common.UIAbilityContext, id: string, library: FacePhotoLibrary = FacePhotoLibrary.SEARCH): Promise<image.PixelMap | undefined> {
     return FacePhotoStore.enqueue<image.PixelMap | undefined>(async (): Promise<image.PixelMap | undefined> => {
       let source: image.ImageSource | undefined = undefined;
@@ -129,6 +163,12 @@ export class FacePhotoStore {
   }
 }
 
+/**
+ * Visible portrait component owning its loaded PixelMap. Generation checks reject old loads after
+ * rebinding or exit and release their native images.
+ *
+ * 持有已加载 PixelMap 的可见头像组件；重绑或离页后通过代次拒绝旧加载并释放原生图像。
+ */
 @Component
 export struct FacePhotoThumbnail {
   @Prop @Watch('reload') faceId: string = '';

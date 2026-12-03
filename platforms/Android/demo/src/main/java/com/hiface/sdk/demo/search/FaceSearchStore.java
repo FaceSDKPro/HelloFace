@@ -76,24 +76,53 @@ public final class FaceSearchStore implements AutoCloseable {
     private static final int MAX_IMAGE_DIMENSION = 1_080;
     private static final String TAG = "FaceSearchImport";
 
+    /**
+     * Completion receiver for an asynchronous store operation. Delivery belongs to its request lifetime
+     * and uses the store dispatcher.
+     *
+     * 异步库操作的完成接收器；交付归属对应请求生命周期，并通过库调度器执行。
+     */
     public interface Callback<T> {
         void onResult(HiFaceResult<T> result);
     }
 
+    /**
+     * Receives import progress counters for presentation without transferring image or feature payloads.
+     *
+     * 接收导入进度计数供展示，不传递图像或特征负载。
+     */
     interface ProgressCallback {
         void onProgress(ImportProgress progress);
     }
 
+    /**
+     * Token-scoped callback posting/removal boundary. Cancellation removes pending deliveries without
+     * coupling store operations to a concrete UI dispatcher.
+     *
+     * 按标记投递/移除回调的边界；取消时移除待交付任务，使库操作不依赖具体 UI 调度器。
+     */
     interface Dispatcher {
         boolean post(Object token, Runnable action);
 
         void remove(Object token);
     }
 
+    /**
+     * Connection-opening dependency returning either an owned SDK database connection or its explicit
+     * error.
+     *
+     * 开库依赖，返回由调用方持有的 SDK 数据库连接或明确错误。
+     */
     interface Opener {
         HiFaceResult<FaceSearchDatabase> open();
     }
 
+    /**
+     * Store operation executed with the worker-owned database and its cancellation-aware request
+     * context.
+     *
+     * 使用工作线程持有的数据库及可感知取消的请求上下文执行的库操作。
+     */
     private interface Task<T> {
         HiFaceResult<T> run(FaceSearchDatabase database, Request<?> request);
     }
@@ -322,6 +351,12 @@ public final class FaceSearchStore implements AutoCloseable {
         }
     }
 
+    /**
+     * Owned management-page metadata plus the whole-library count, detached from SDK result-buffer
+     * lifetime.
+     *
+     * 独立持有的管理页资料及全库计数，不依赖 SDK 结果缓冲的寿命。
+     */
     static final class Page {
         final long total;
         final List<Person> people;
@@ -333,9 +368,10 @@ public final class FaceSearchStore implements AutoCloseable {
     }
 
     /**
-     * Bulk import reports only processed counts to the screen; skip failed images and continue.
+     * Immutable import counters separating processed inputs, declared total, committed entries, and
+     * failures; progress never carries images or features to the screen.
      *
-     * 批量导入只向页面报告已处理数量；图片失败会跳过并继续。
+     * 不可变导入计数，区分已处理输入、声明总数、已提交条目及失败；进度不向页面传递图像或特征。
      */
     static final class ImportProgress {
         final int processed;
@@ -352,9 +388,10 @@ public final class FaceSearchStore implements AutoCloseable {
     }
 
     /**
-     * At import completion, distinguish saved images from download, detection, or extraction failures.
+     * Import completion counts and cooperative-stop status. Distinguish committed entries from
+     * download/detection/extraction failures; stopping preserves completed writes.
      *
-     * 导入结束时区分成功写入与下载、检测或提取失败的图片。
+     * 导入完成计数及协作式停止状态，区分已提交条目与下载/检测/提取失败，停止保留已完成写入。
      */
     static final class ImportSummary {
         final int imported;
@@ -372,6 +409,12 @@ public final class FaceSearchStore implements AutoCloseable {
         }
     }
 
+    /**
+     * Image-import manifest record containing source URL, identity metadata, and optional update time
+     * before download/extraction.
+     *
+     * 图片导入清单记录，下载/提取前保存来源 URL、身份资料及可选更新时间。
+     */
     private static final class ImageEntry {
         String faceId;
         String imageUrl;
@@ -380,6 +423,11 @@ public final class FaceSearchStore implements AutoCloseable {
         long updateTimeMillis;
     }
 
+    /**
+     * One download outcome pairing the manifest record with encoded bytes or a download error.
+     *
+     * 将清单记录与编码字节或下载错误配对的一次下载结果。
+     */
     private static final class DownloadedImage {
         final ImageEntry entry;
         final byte[] encoded;

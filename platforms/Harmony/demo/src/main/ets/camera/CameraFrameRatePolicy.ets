@@ -1,3 +1,8 @@
+/**
+ * Inclusive camera-advertised frame-rate bounds used by cadence selection.
+ *
+ * 节奏选择使用的相机声明闭区间帧率范围。
+ */
 export interface CameraFrameRateRange {
   readonly min: number;
   readonly max: number;

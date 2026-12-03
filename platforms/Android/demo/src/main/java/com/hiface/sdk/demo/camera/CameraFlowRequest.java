@@ -11,9 +11,11 @@ import java.util.Objects;
  */
 public final class CameraFlowRequest {
     /**
-     * The Demo supports API 23 and does not depend on java.util.function.Supplier, introduced in API 24.
+     * Return one SDK request handle to the main-thread owner; completion may occur synchronously during
+     * start(). This custom callback retains API 23 support without java.util.function.Supplier from API
+     * 24.
      *
-     * Demo 支持 API 23，不依赖 API 24 才提供的 java.util.function.Supplier。
+     * 向主线程持有者返回一份 SDK 请求句柄，start() 内可能同步完成；自定义回调不依赖 API 24 的 java.util.function.Supplier，保留 API 23 支持。
      */
     @FunctionalInterface
     public interface Starter {

@@ -4,7 +4,12 @@ import { textToSpeech } from '@kit.CoreSpeechKit';
 
 const PREEMPTIVE_PLAYBACK: Record<string, Object> = { 'queueMode': 1 };
 
-/** Plays the latest prompt using the matching offline voice. */
+/**
+ * Screen-owned speech prompts using the matching offline voice. Keep the latest guidance and release
+ * speech resources when the page closes.
+ *
+ * 使用匹配离线声音的页面语音提示器，保留最新引导并在页面退出时释放语音资源。
+ */
 export class DemoPromptSpeech {
   private static finishingPrompt: DemoPromptSpeech | undefined = undefined;
   private engine: textToSpeech.TextToSpeechEngine | undefined = undefined;

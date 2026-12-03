@@ -1,9 +1,11 @@
 import { FaceAction, FaceLivenessConfig } from 'hiface';
 
 /**
- * Random-action and passive-liveness policy matching Android FaceLivenessActivity.
+ * Build standalone-liveness configuration from the caller-selected action list and expose the Demo
+ * default challenge count. Random challenge generation belongs to the calling page, not this
+ * configuration helper.
  *
- * Android FaceLivenessActivity 的随机动作和静默活体策略。
+ * 根据调用方所选动作列表创建独立活体配置，并提供 Demo 默认挑战数量；随机挑战由调用页面生成，不由本配置助手生成。
  */
 export class FaceLivenessFlow {
   static readonly LIVENESS_ACTION_COUNT: number = 3;

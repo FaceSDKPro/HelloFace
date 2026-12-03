@@ -41,6 +41,9 @@ struct CaptureConfirmation: View {
     @FocusState private var focusedField: InputField?
     private let capturedFacePreviewSize: CGFloat = 144 * 1.1
 
+    /// Confirmation-form focus targets used to scroll Face ID/group inputs clear of the keyboard.
+    ///
+    /// 确认表单的焦点目标，用于将 Face ID/分组输入滚动到键盘上方。
     private enum InputField: String, Hashable { case faceID, group }
 
     var body: some View {

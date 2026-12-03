@@ -1,10 +1,18 @@
+/**
+ * Fitted preview dimensions shared by the Surface viewfinder and coordinate layout.
+ *
+ * Surface 取景框及坐标布局共用的适配后预览尺寸。
+ */
 export interface CameraPreviewBounds {
   readonly width: number;
   readonly height: number;
 }
 
 /**
- * Preserve the negotiated frame aspect ratio inside the available viewfinder.
+ * Fit the negotiated frame aspect ratio inside the available viewfinder so preview and overlays use
+ * consistent geometry.
+ *
+ * 在可用取景框内保持协商帧宽高比，使预览和叠加层使用一致几何。
  */
 export class CameraPreviewLayout {
   static centeredBounds(contentAspect: number,

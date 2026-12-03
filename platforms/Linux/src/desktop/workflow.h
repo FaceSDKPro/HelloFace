@@ -9,7 +9,14 @@
 #include <memory>
 #include <optional>
 namespace hiface_linux_demo {
+// Search-box presentation state for no result, pending work, rejection, or a match.
+//
+// 表示无结果、待处理、拒绝或匹配的搜索框展示状态。
 enum class SearchMark { None, Pending, Rejected, Matched };
+// Owned display geometry, contours, identity text, and optional scores copied from current
+// detection/search output.
+//
+// 从当前检测/搜索输出复制的独立展示几何、轮廓、身份文字及可选分数。
 struct Box {
     float x, y, width, height;
     std::string label;
@@ -153,7 +160,11 @@ private:
     //
     // 停止流程句柄前读取并复制 Core 终态；成功采集形成待确认草稿，验证/活体形成携带可选 JPEG 与分数的展示结果。
     void finishFlow();
-    void beginFlow(char mode);
+    // Configure and start one SDK capture/liveness/verification run, retiring the preceding flow first.
+    // Camera ownership stays with DesktopApp; successful capture still requires explicit confirmation.
+    //
+    // 先结束旧流程，再配置并启动本轮 SDK 采集/活体/验证；相机仍由 DesktopApp 持有，采集成功后仍须明确确认保存。
+    void startFlow(char mode);
     void stageEnrollment(const Feature& feature, char kind);
     void saveReference(const Feature& feature, const std::string& id);
     void recount();

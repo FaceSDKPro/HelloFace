@@ -9,6 +9,9 @@
 #include <thread>
 
 namespace hiface_linux_demo {
+// Owned UI command with value/form payloads and independent navigation/photo-slot request identities.
+//
+// 独立持有值/表单负载及导航、图片槽位请求标识的 UI 命令。
 struct Command {
     std::string type;
     std::vector<std::string> values;
@@ -120,6 +123,10 @@ public:
     // 合并最新工作流状态与采集快照供 UI 绘制；相机代次、尺寸或来源时间不再匹配时，隐藏过期叠加层。
     std::shared_ptr<const ViewState> snapshot();
 private:
+    // Generation-tagged camera configuration transferred from workflow to capture, including independent
+    // preview/analysis dimensions and temporary lighting policy.
+    //
+    // 从工作流传到采集线程的带代次相机配置，包含独立预览/分析尺寸及临时补光策略。
     struct CaptureRequest {
         uint64_t generation = 0;
         bool open = false, search = false, search_idle = false;
@@ -133,6 +140,10 @@ private:
         int preview_output_width = 576, preview_output_height = 1024;
         bool mjpeg = false;
     };
+    // Capture-thread snapshot of newest preview/analysis frames, cadence, health, and configuration
+    // generation. Freshness checks prevent stale frames from appearing connected.
+    //
+    // 采集线程发布的最新预览/分析帧、节奏、健康及配置代次快照，通过时效检查避免旧帧伪装仍连接。
     struct CaptureState {
         static constexpr int64_t frame_timeout_ms = 3000;
         bool active = false, ready = false, dual_preview = false;

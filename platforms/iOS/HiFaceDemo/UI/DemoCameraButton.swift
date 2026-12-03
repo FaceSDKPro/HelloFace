@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Shared icon-only camera action with accessible label, disabled feedback, and a touch target that
+/// scales with text size.
+///
+/// 共用的图标相机操作按钮，提供无障碍标签、禁用反馈及随文字大小调整的触摸区域。
 struct DemoCameraButton: View {
     let icon: String
     let label: String

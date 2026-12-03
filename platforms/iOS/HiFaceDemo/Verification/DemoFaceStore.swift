@@ -15,7 +15,11 @@ enum DemoFaceStore {
     private static let selectionAccount = "selected-face-id"
     private static let featureLength = 604
 
-    // Add or replace the normalized Face ID, then remember it as the selected 1:1 reference.
+    /// Validate and upsert this-device-only Keychain feature data, then remember the selected reference.
+    /// Feature and selection are separate writes: a propagated selection error does not roll back an
+    /// already completed feature update.
+    ///
+    /// 校验并新增/更新仅本设备 Keychain 特征，再保存当前基准选择；两者是独立写入，选择写入错误不会回滚已完成特征更新。
     static func save(feature: String, faceID rawFaceID: String) throws -> String {
         let faceID = try validatedFaceID(rawFaceID)
         guard isValidFeature(feature), let data = feature.data(using: .utf8) else {
@@ -46,7 +50,10 @@ enum DemoFaceStore {
         return faceID
     }
 
-    // Missing IDs return nil; unreadable or malformed Keychain records propagate as errors.
+    /// Return nil only for a missing ID. Unreadable, malformed, or invalid Keychain feature data throws,
+    /// so a storage failure cannot silently become an absent reference.
+    ///
+    /// 仅 ID 不存在时返回 nil；Keychain 特征不可读、格式损坏或无效时抛错，避免存储失败静默变为基准缺失。
     static func feature(for rawFaceID: String) throws -> String? {
         let faceID = try validatedFaceID(rawFaceID)
         var query = identityQuery(faceID: faceID)
@@ -64,7 +71,10 @@ enum DemoFaceStore {
         return feature
     }
 
-    // List Keychain account names without loading face features into the reference carousel.
+    /// List Keychain account names for the reference carousel without loading HF1 values. Return an empty
+    /// list only when no matching records exist; other storage errors propagate.
+    ///
+    /// 仅列出 Keychain 账户名供基准列表使用，不加载 HF1；只有无匹配记录时返回空列表，其余存储错误继续抛出。
     static func faceIDs() throws -> [String] {
         var query = baseQuery
         query[kSecReturnAttributes as String] = true
@@ -84,6 +94,10 @@ enum DemoFaceStore {
         return attributes.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
     }
 
+    /// Delete the explicit reference ID. Its convenience selection pointer is cleared best-effort and
+    /// repaired by later selection reads if unreadable, so pointer damage cannot block deletion.
+    ///
+    /// 删除明确指定基准 ID；便捷选择指针尽力清除，不可读时由后续选择读取修复，指针损坏不能阻止删除。
     static func delete(faceID rawFaceID: String) throws {
         let faceID = try validatedFaceID(rawFaceID)
         let status = SecItemDelete(identityQuery(faceID: faceID) as CFDictionary)
@@ -198,6 +212,10 @@ enum DemoFaceStore {
     }
 }
 
+/// Reference-store validation and Keychain failures surfaced as localized integration errors; storage
+/// failure must not masquerade as an empty successful store.
+///
+/// 本地化展示的参考库校验与 Keychain 错误；存储失败不能伪装为空库成功。
 private enum StoreError: LocalizedError {
     case invalidFaceID
     case invalidFeature

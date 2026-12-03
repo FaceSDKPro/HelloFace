@@ -3,7 +3,12 @@ package com.hiface.sdk.demo.search.uvc;
 import androidx.lifecycle.ViewModel;
 import com.hiface.sdk.capture.FaceCaptureResult;
 
-/** Retains the pending sample/draft in memory across rotation. 中文：图像和特征不写入 Bundle 或日志。 */
+/**
+ * In-memory enrollment sample and editable draft retained across configuration changes. Images/features
+ * never enter saved-state Bundles or diagnostic logs.
+ *
+ * 跨配置变化保留的内存录入样本及编辑草稿；图像/特征不写入状态 Bundle 或诊断日志。
+ */
 public final class UvcEnrollmentState extends ViewModel {
     // Feature and aligned pixels waiting for confirmation; rotation reuses the same sample.
     FaceCaptureResult pending;

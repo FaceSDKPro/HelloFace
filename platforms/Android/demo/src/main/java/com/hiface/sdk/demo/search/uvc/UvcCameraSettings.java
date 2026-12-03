@@ -16,12 +16,22 @@ import com.hiface.sdk.demo.R;
 import com.hiface.sdk.search.InfraredSearchConfig;
 import java.util.List;
 
-/** Main-thread device selection and validation; owns no capture session. 中文：仅管理双目设置表单。 */
+/**
+ * Main-thread dual-camera selection and validation form with no capture-session ownership. Produce a
+ * validated snapshot for each start.
+ *
+ * 不持有采集会话的主线程双目选择与校验表单，为每次启动提供经校验快照。
+ */
 final class UvcCameraSettings {
     private static final int MAX_PAIR_SKEW_MS = 50, MAX_FRAME_AGE_MS = 150;
     static final String DEFAULT_IR_THRESHOLD = "0.90";
 
-    /** Validated settings for one start; USB roles never come from enumeration order or stale indices. */
+    /**
+     * Validated settings for one capture start. USB roles are matched to attachments, never inferred
+     * from stale indices or enumeration order.
+     *
+     * 单次采集启动的经校验设置；USB 角色绑定实际设备，不由旧下标或枚举顺序推断。
+     */
     static final class Selection {
         final UsbDevice rgb, ir;
         final DualCameraConfig config;

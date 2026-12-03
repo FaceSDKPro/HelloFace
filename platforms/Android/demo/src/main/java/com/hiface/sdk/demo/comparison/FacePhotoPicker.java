@@ -53,6 +53,12 @@ public final class FacePhotoPicker implements AutoCloseable {
     private Callback pendingCallback;
     private boolean closed;
 
+    /**
+     * Photo selection callbacks distinguish a decoded image, cancellation, and loading failure. onPicked
+     * transfers Bitmap ownership to the recipient, which recycles it after its last use.
+     *
+     * 选图回调区分解码成功、取消及读取失败；onPicked 将 Bitmap 所有权交给接收方，由其在最后使用后回收。
+     */
     @FunctionalInterface
     public interface Callback {
         // The recipient owns the decoded Bitmap and releases it after its last use.

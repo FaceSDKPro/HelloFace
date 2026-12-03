@@ -32,9 +32,19 @@ public final class FaceSearchOverlayView extends View {
     private final FaceSearchOverlayExpirySchedule expirySchedule = new FaceSearchOverlayExpirySchedule();
     private final Runnable expire = this::expireState;
     private Runnable onResultChanged;
+    private boolean resultNotificationPending;
+    private final Runnable notifyResultChanged = this::deliverResultChanged;
+
+    /** Consume the latest unexpired result once per UI frame. / 每个 UI 帧只交付一次最新未过期结果。 */
+    private void deliverResultChanged() {
+        resultNotificationPending = false;
+        if (state.expire(SystemClock.uptimeMillis())) invalidate();
+        if (onResultChanged != null) onResultChanged.run();
+    }
 
     public void setOnResultChanged(Runnable listener) {
         onResultChanged = listener;
+        if (listener == null) cancelResultNotification();
     }
 
     public String resultText() {
@@ -120,6 +130,7 @@ public final class FaceSearchOverlayView extends View {
      */
     public void clear() {
         removeCallbacks(expire);
+        cancelResultNotification();
         expirySchedule.reset();
         state.clear();
         transform = null;
@@ -192,8 +203,13 @@ public final class FaceSearchOverlayView extends View {
      * 只安排最近一次到期刷新，避免每来一帧就重复排队延时任务。
      */
     private void scheduleExpiry() {
-        if (onResultChanged != null) {
-            onResultChanged.run();
+        // Preview, progress, and final callbacks can share a display frame. Notify once using the latest
+        // state instead of repeatedly formatting result text and relaying it to the Activity.
+        //
+        // 预览、进度和终态回调可能落在同一显示帧；按最新状态通知一次，避免反复生成结果文案并更新 Activity。
+        if (onResultChanged != null && !resultNotificationPending) {
+            resultNotificationPending = true;
+            postOnAnimation(notifyResultChanged);
         }
         long deadline = state.expiresAt();
         if (!expirySchedule.update(deadline)) {
@@ -203,6 +219,16 @@ public final class FaceSearchOverlayView extends View {
         if (deadline != 0) {
             postDelayed(expire, Math.max(1, deadline - SystemClock.uptimeMillis()));
         }
+    }
+
+    /**
+     * Explicit clear/detach delivers cleared state immediately and retires any older queued notification.
+     *
+     * 明确清理/离开窗口时立即交付清空状态，并撤销较早排队的通知。
+     */
+    private void cancelResultNotification() {
+        removeCallbacks(notifyResultChanged);
+        resultNotificationPending = false;
     }
 
     /**

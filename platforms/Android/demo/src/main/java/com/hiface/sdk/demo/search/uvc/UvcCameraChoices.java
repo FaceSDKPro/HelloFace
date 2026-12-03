@@ -18,7 +18,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-/** Shared device labels, selection and rotation controls. 中文：供搜索与录入页共用。 */
+/**
+ * Shared device labels, selection widgets, and rotation controls used by UVC search and RGB enrollment
+ * forms.
+ *
+ * UVC 搜索与 RGB 录入表单共用的设备名称、选择控件和旋转操作。
+ */
 final class UvcCameraChoices {
     private final Context context;
     private List<UsbDevice> devices;

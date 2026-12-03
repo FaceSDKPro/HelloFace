@@ -37,6 +37,9 @@ enum CameraAnalysisResolution: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Pixel dimensions with positive/even validation and orientation-independent tier/SDK-limit checks.
+///
+/// 像素尺寸，提供正偶数校验及方向无关的档位/SDK 限制检查。
 struct CameraFrameSize: Equatable, Sendable {
     let width: Int
     let height: Int
@@ -51,6 +54,9 @@ struct CameraFrameSize: Equatable, Sendable {
     }
 }
 
+/// Camera-advertised inclusive frame-rate interval used to check a requested preview cadence.
+///
+/// 相机声明的闭区间帧率范围，用于检查所请求的预览节奏。
 struct CameraFrameRateRange: Sendable {
     let minimum: Double
     let maximum: Double
@@ -60,11 +66,46 @@ struct CameraFrameRateRange: Sendable {
     }
 }
 
+/// Phase-preserving analysis admission for camera rates that do not divide the target rate. Discard
+/// missed slots after a stall; never turn accumulated time into a burst of SDK submissions.
+///
+/// 面向相机帧率与目标帧率不能整除时的分析准入，保留调度相位；停顿后丢弃错过的时段，不累计为 SDK 送帧突发。
+struct CameraFrameCadence: Sendable {
+    private var nextDeadline: Double?
+    private var lastTimestamp: Double?
+
+    mutating func reset() {
+        nextDeadline = nil
+        lastTimestamp = nil
+    }
+
+    mutating func accepts(timestamp: Double, interval: Double) -> Bool {
+        guard timestamp.isFinite, interval.isFinite, interval > 0 else { return true }
+        if let lastTimestamp, timestamp < lastTimestamp { reset() }
+        lastTimestamp = timestamp
+        if let nextDeadline, timestamp + 0.002 < nextDeadline { return false }
+        if let nextDeadline, timestamp - nextDeadline < interval {
+            self.nextDeadline = nextDeadline + interval
+        } else {
+            nextDeadline = timestamp + interval
+        }
+        return true
+    }
+}
+
+/// Select supported preview rates and separate search analysis cadence. Prefer a target rate or suitable
+/// integer-multiple fallback to avoid extra application-side drops.
+///
+/// 选择受支持预览帧率及独立搜索分析节奏；优先目标帧率或合适整倍数回退，减少应用侧额外丢帧。
 enum CameraFrameRatePolicy {
-    static let searchActive: (preview: Int32, analysis: Int32) = (20, 15)
+    static let searchActive: (preview: Int32, analysis: Int32) = (20, 20)
     static let searchIdle: (preview: Int32, analysis: Int32) = (10, 5)
     static let searchPreviewRates = [Double(searchActive.preview), Double(searchIdle.preview)]
 
+    /// Selected advertised frame-rate range index and actual requested rate, returned as one policy
+    /// decision.
+    ///
+    /// 作为一次策略结果返回的已选帧率区间下标及实际请求帧率。
     struct Selection: Equatable {
         let rangeIndex: Int
         let framesPerSecond: Double
@@ -102,6 +143,10 @@ enum CameraFrameRatePolicy {
     }
 }
 
+/// SDK-relevant camera-format metadata detached from AVFoundation objects for deterministic resolution
+/// selection.
+///
+/// 从 AVFoundation 对象分离的 SDK 相关相机格式资料，供确定性分辨率选择。
 struct CameraFormatOption: Sendable {
     let size: CameraFrameSize
     let fieldOfView: Float
@@ -122,11 +167,16 @@ struct CameraFormatOption: Sendable {
     }
 }
 
+/// Rank SDK-compatible native formats by requested frame-rate support, tier fit, pixel count, and field
+/// of view. Both 4:3 and 16:9 formats use the same policy.
+///
+/// 按请求帧率支持、档位适配、像素数量及视场角排列 SDK 兼容原生格式，4:3 与 16:9 使用同一策略。
 enum CameraResolutionPolicy {
-    /// Rank SDK-compatible formats by frame-rate support first: all targets, the active target, then
-    /// any other rate. Within that group, prefer the largest native format within both tier dimensions.
-    /// If every format in the group exceeds the tier, use the smallest. Break pixel-count ties by
-    /// wider field of view. Native 4:3 and 16:9 modes compete on the same criteria.
+    /// Return an SDK-compatible format index or nil. Rank requested frame-rate support first, then the
+    /// largest native format fitting both tier dimensions; when all exceed the tier use the smallest,
+    /// breaking pixel-count ties by wider field of view.
+    ///
+    /// 返回 SDK 兼容格式下标，无合适项时为 nil；先按目标帧率支持排序，再选同时符合档位两维的最大原生格式，均超出时选最小格式，同像素数优先较宽视场角。
     static func selectIndex(
         from formats: [CameraFormatOption],
         tier: CameraAnalysisResolution,
@@ -155,9 +205,17 @@ enum CameraResolutionPolicy {
     }
 }
 
+/// Convert user-visible zoom to native device zoom and clamp it to supported bounds, keeping display and
+/// device multipliers distinct.
+///
+/// 将用户可见倍率转换为设备倍率并限制在支持范围内，区分显示倍率和设备倍率。
 enum CameraZoomPolicy {
     static let preferredDisplayFactor: CGFloat = 0.8
 
+    /// Convert a requested displayed zoom through the lens multiplier and clamp to device limits. Invalid
+    /// bounds/multipliers use the explicit safe fallback rather than extrapolating unsupported zoom.
+    ///
+    /// 将请求显示倍率经镜头系数转换并限制到设备边界，边界/系数无效时使用明确安全回退，不外推不支持倍率。
     static func deviceFactor(
         displayMultiplier: CGFloat,
         minimum: CGFloat,
@@ -177,6 +235,10 @@ enum CameraZoomPolicy {
     }
 }
 
+/// Optional front/back zoom ranges and their combined display bounds; a missing lens contributes no
+/// artificial range.
+///
+/// 可选前/后镜头倍率范围及合并显示边界，缺失镜头不伪造倍率范围。
 struct CameraZoomRanges: Equatable {
     let front: ClosedRange<Double>?
     let back: ClosedRange<Double>?

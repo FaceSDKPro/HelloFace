@@ -11,11 +11,13 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_link_options("$<${hiface_optimized}:LINKER:--guard-cf>")
     endif()
     # Consume the installed public C ABI; release packaging independently pins
-    # 接入已安装的公开 C ABI，发布打包流程单独固定 SDK 二进制清单。
     # the reviewed SDK binary catalog instead of a private development tag.
-    # 固定的是已审查 SDK 二进制，而不是私有开发标签。
+    #
+    # 接入已安装的公开 C ABI；发布打包流程单独固定已审查的 SDK 二进制清单，
+    # 不使用私有开发标签作为发布依据。
     find_package(HiFace CONFIG REQUIRED COMPONENTS C)
     # Demo-owned integration sample. The SDK itself ships no implementation sources.
+    #
     # 由 Demo 持有的接入示例；SDK 本身不交付实现源码。
     set(HIFACE_CPP_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/integration/include")
     add_subdirectory(integration)
@@ -77,9 +79,10 @@ endforeach()
 if(HiFace_RUNTIME_DIR)
     file(GLOB hiface_runtime_dlls "${HiFace_RUNTIME_DIR}/*.dll")
     # Both consumers share one output directory. One asset target avoids two
-    # 两个接入程序共用输出目录；使用同一资源目标，避免两个复制进程并发执行。
     # parallel copy processes racing over the same DLL on Windows.
-    # 避免 Windows 上并行复制同一个 DLL 产生竞争。
+    #
+    # 两个接入程序共用输出目录；使用同一资源目标，避免 Windows 上并行复制
+    # 同一个 DLL 产生竞争。
     set(hiface_example_bin "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
     add_custom_target(hiface_windows_example_assets
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${hiface_example_bin}"

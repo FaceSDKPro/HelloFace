@@ -11,13 +11,29 @@ import com.hiface.sdk.demo.R;
 import com.hiface.sdk.search.FaceSearchSessionConfig;
 import com.hiface.sdk.search.InfraredSearchConfig;
 
-/** Edits supported search options with mandatory IR and single-person mode. 中文：不复用普通 RGB 页的模式开关。 */
+/**
+ * Edit supported single-person RGB/IR search options with IR required. Keep this form separate from
+ * ordinary RGB search mode toggles.
+ *
+ * 编辑强制 IR 的单人 RGB/IR 搜索选项，与普通 RGB 搜索的模式开关分离。
+ */
 final class UvcSearchSettingsDialog {
-    // Keep API 23 support without java.util.function, which requires API 24.
+    /**
+     * Apply a validated UVC configuration through a page callback. Keep Android API 23 compatibility
+     * without java.util.function, which requires API 24.
+     *
+     * 通过页面回调应用已校验 UVC 配置；不依赖 API 24 才提供的 java.util.function，保留 Android API 23 支持。
+     */
     interface OnApply {
         void accept(FaceSearchSessionConfig config);
     }
 
+    /**
+     * Typed numeric parser used by validated UVC form fields; parsing failures are reported through the
+     * form rather than replaced with fallback values.
+     *
+     * 经校验 UVC 表单字段使用的类型化数字解析器；解析失败交给表单处理，不静默替换为默认值。
+     */
     private interface NumberParser<N extends Number> {
         N parse(String text);
     }

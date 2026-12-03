@@ -2,6 +2,9 @@ import Foundation
 import HiFace
 import SwiftUI
 
+/// Sendable row metadata for library UI, without retaining an SDK feature/result handle.
+///
+/// 人脸库 UI 使用的可发送行资料，不保留 SDK 特征或结果句柄。
 struct SearchLibraryPerson: Identifiable, Sendable, Equatable {
     let id: String
     let group: String
@@ -54,6 +57,9 @@ final class SearchLibraryModel: ObservableObject {
     // Set when the user returns while a stopped import is still saving its final batch.
     private var resumeAfterImport = false
 
+    /// Owned library count and rows applied together so paging state cannot mix different query results.
+    ///
+    /// 同时应用的独立库计数和展示行，避免分页状态混用不同查询结果。
     private struct ListSnapshot: Sendable {
         let count: UInt64
         let people: [SearchLibraryPerson]

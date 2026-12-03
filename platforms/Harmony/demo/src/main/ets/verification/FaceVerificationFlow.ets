@@ -3,14 +3,21 @@ import { DemoL10n } from '../ui/DemoL10n';
 import { FaceAction, FaceCaptureResult, FaceVerificationConfig, HiFaceSdk, RgbaImage } from 'hiface';
 
 /**
- * Challenge and verification policy matching Android FaceVerificationActivity.
+ * Build a verification configuration from a confirmed reference, selected actions, and silent-liveness
+ * option. Album reference extraction separately requires exactly one detection and a successful capture
+ * result.
  *
- * Android FaceVerificationActivity 的挑战和验证策略。
+ * 根据已确认基准、所选动作及静默活体选项创建验证配置；相册基准提取另行要求恰好一个检测及成功采集结果。
  */
 export class FaceVerificationFlow {
   static readonly VERIFICATION_ACTION_COUNT: number = 2;
 
-  /** Count every detection, including a face that failed alignment or feature extraction. */
+  /**
+   * Require exactly one detection before accepting its successful capture. A second detected face still
+   * counts when alignment/extraction failed, and no persistence occurs here.
+   *
+   * 接纳成功采集前要求恰有一个检测，第二张脸即使对齐/提取失败也计数，此处不执行持久化。
+   */
   static async referenceFromPhoto(sdk: HiFaceSdk, image: RgbaImage): Promise<FaceCaptureResult> {
     const result = await sdk.capture().facesFromRgba(image);
     if (result.isFailure()) throw new Error(DemoErrorUi.describe(result.requireError()));

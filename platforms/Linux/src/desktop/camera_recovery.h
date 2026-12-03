@@ -3,11 +3,17 @@
 #include <cstdint>
 
 namespace hiface_linux_demo {
-// Three reopen attempts with 2/4/8 second delays, then a one-minute cooldown.
-// Real fresh frames, never image brightness, determine camera health.
+// Camera reopen schedule with 2/4/8-second retries and a one-minute cooldown. Determine health from real
+// fresh frames rather than image brightness.
+//
+// 采用 2/4/8 秒重试及一分钟冷却的相机重开计划；根据真实新帧判断健康状态，不根据图像亮暗判断。
 class CameraRecovery {
 public:
     void reset() { attempts_ = 0; next_ = healthy_since_ = -1; cooldown_ = 0; }
+    // Evaluate a monotonic-millisecond recovery schedule and return true only when one reopen attempt is
+    // due. Supply health from fresh capture frames; sustained health clears accumulated retries.
+    //
+    // 评估单调毫秒恢复计划，仅到达一次重开尝试时返回 true；健康状态须来自新采集帧，持续健康会清除累计重试。
     bool retry(int64_t now, bool healthy) {
         if (healthy) {
             if (healthy_since_ < 0) healthy_since_ = now;

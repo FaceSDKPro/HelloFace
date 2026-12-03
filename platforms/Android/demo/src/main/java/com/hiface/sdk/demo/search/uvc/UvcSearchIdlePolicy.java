@@ -1,6 +1,11 @@
 package com.hiface.sdk.demo.search.uvc;
 
-/** Per-session admission policy, confined to UVC-pairs and a monotonic clock. 中文：无人脸待机节流。 */
+/**
+ * Per-session no-face admission throttling using UVC-pairs data and a monotonic clock. It controls input
+ * cadence, not SDK face-acceptance policy.
+ *
+ * 基于 UVC-pairs 数据及单调时钟的单会话无人脸输入节流；只控制输入节奏，不改变 SDK 人脸通过策略。
+ */
 final class UvcSearchIdlePolicy {
     // Share the preview watchdog gap; restart observation after a stream interruption.
     static final long PAIR_GAP_MS = 300;

@@ -68,11 +68,17 @@ public abstract class CameraFlowActivity extends CameraBrightnessActivity {
         promptSpeech = new DemoPromptSpeech(this, Locale.forLanguageTag(getString(R.string.liveness_speech_locale)));
     }
 
-    protected final void renderVerificationProgress(@NonNull FaceFlowProgress progress, long actionTimeoutMillis) {
+    /**
+     * Render progress shared by standalone liveness and 1:1 verification while this request is active.
+     * The SDK decides the outcome; this method only updates guidance, speech, and the visual countdown.
+     *
+     * 当前请求活动时展示独立活体与 1:1 验证共用的进度；SDK 决定终态，此方法仅更新引导、语音及可视倒计时。
+     */
+    protected final void renderFlowProgress(@NonNull FaceFlowProgress progress, long actionTimeoutMillis) {
         if (!isCameraFlowRunning() || isFinishing()) {
             return;
         }
-        currentSpeechPrompt = FaceFlowUi.renderVerifyProgress(captureOverlay, progress, actionTimeoutMillis);
+        currentSpeechPrompt = FaceFlowUi.renderFlowProgress(captureOverlay, progress, actionTimeoutMillis);
         if (resumed && promptSpeech != null) {
             promptSpeech.speak(currentSpeechPrompt);
         }

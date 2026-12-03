@@ -22,7 +22,14 @@ constexpr COLORREF secondary = whiteOverlay(background, 191), surface = whiteOve
 constexpr COLORREF line = whiteOverlay(surface, 61), hover = whiteOverlay(surface, 38);
 constexpr COLORREF surface_secondary = whiteOverlay(surface, 191), hover_line = whiteOverlay(hover, 61);
 }
+// Semantic native button variants selecting standard, primary, or enrollment appearance.
+//
+// 选择普通、主要或录入外观的原生按钮语义类别。
 enum class ButtonStyle { Standard, Primary, Enrollment };
+// UI-thread GDI font/brush owner and DPI-aware styling shared by native controls; rebuild resources when
+// DPI changes and release them on destruction.
+//
+// UI 线程中的 GDI 字体/画刷持有者，为原生控件提供 DPI 样式，DPI 变化时重建并在析构时释放资源。
 struct Theme {
     HFONT body = nullptr, title = nullptr, small = nullptr, result = nullptr, parameter_title = nullptr, recognition = nullptr;
     HFONT enrollment = nullptr;

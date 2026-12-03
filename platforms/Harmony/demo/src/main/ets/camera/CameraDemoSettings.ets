@@ -9,12 +9,22 @@ const MIRROR_COORDINATES_KEY: string = 'mirror_coordinates';
 const ZOOM_RATIO_KEY: string = 'zoom_ratio';
 const PREFER_BACK_CAMERA_KEY: string = 'prefer_back_camera';
 
+/**
+ * Persisted analysis-resolution tier, independent of the preview display dimensions.
+ *
+ * 持久化的分析分辨率档位，独立于预览显示尺寸。
+ */
 export enum CameraAnalysisResolution {
   LOW = 'low',
   MEDIUM = 'medium',
   HIGH = 'high'
 }
 
+/**
+ * Tier dimensions and localized label key used by the settings form and camera-selection policy.
+ *
+ * 设置表单与相机选择策略使用的档位尺寸及本地化标签键。
+ */
 export interface CameraResolutionPreset {
   readonly tier: CameraAnalysisResolution;
   readonly width: number;

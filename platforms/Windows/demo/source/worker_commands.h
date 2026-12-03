@@ -7,6 +7,10 @@
 #include <optional>
 
 namespace hiface_demo {
+// Value snapshot of page, camera, flow/search options, and edit/query metadata admitted with a command.
+// Invalid drafts may navigate but must not start fallback SDK work.
+//
+// 随命令接纳的页面、相机、流程/搜索选项及编辑/查询资料值快照；无效草稿可导航，但不能启动回退 SDK 参数流程。
 struct Settings {
     Page page = Page::Home;
     SearchOptions search;
@@ -20,11 +24,19 @@ struct Settings {
     // id/group/tag are edit drafts; filter_group/filter_tag/query_id select management rows.
     std::string id = "person-001", group, tag, filter_group, filter_tag, query_id, reference_id;
 };
+// Worker command intent, separating navigation, cancellable reads/flows, and explicitly confirmed
+// persistence.
+//
+// 工作线程命令意图，区分导航、可取消读取/流程及明确确认的持久化。
 enum class Action { Apply, EnterPage, OpenCamera, CloseCamera, StartFlow, Cancel, Pause,
     LoadA, LoadB, Compare, SetImageReference, ImportReference,
     ExportFeature, ExportPreview, ImageEnroll, RefreshGallery, NextPage,
     DeletePerson, UpdatePerson, ImportJson, ExportJson, ImportImages, SearchPhoto, SearchPhotoAgain, ReleaseMemory, SaveEnrollment, ReplaceEnrollment,
     SaveReference, SelectReference, DeleteReference };
+// Owned command payload with independent view generation, completion sequence, and photo-slot request
+// identity.
+//
+// 独立持有的命令负载，分别携带页面代次、完成序号及图片槽位请求标识。
 struct Command {
     Action action = Action::Apply;
     Settings settings;

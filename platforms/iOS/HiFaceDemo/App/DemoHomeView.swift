@@ -3,6 +3,10 @@ import UIKit
 import Darwin
 import os
 
+/// Feature-navigation home composing independently owned Demo screens and version/support links. Camera
+/// and SDK lifetimes belong to the selected feature models.
+///
+/// 组合独立 Demo 功能页及版本/支持链接的导航首页，相机和 SDK 生命周期归属所选能力模型。
 @MainActor
 struct DemoHomeView: View {
     @Environment(\.openURL) private var openURL
@@ -171,6 +175,10 @@ struct LazyDestination<Content: View>: View {
     var body: some View { content() }
 }
 
+/// Accessible feature-navigation card sharing the home theme, icon sizing, and localized title/subtitle
+/// layout.
+///
+/// 共用首页主题、图标尺寸及本地化标题/副标题布局的无障碍功能导航卡片。
 private struct DemoCard: View {
     let title: String
     let subtitle: String

@@ -58,13 +58,17 @@ import com.hiface.sdk.search.FaceSearchSessionConfig;
 import com.hiface.sdk.search.InfraredSearchInfo;
 
 /**
- * Owns RGB/IR capture and SDK search sessions. Settings, result display and brightness stay separate.
- * The SDK makes the final identity/IR decision for the same sample; ordinary RGB search is independent.
+ * Own RGB/IR capture and SDK search sessions while separate helpers manage settings, result display, and
+ * brightness. SDK decides identity and IR acceptance for the same paired sample; ordinary RGB search is
+ * independent.
  *
- * <p>Main owns lifecycle and UI; UVC-pairs synchronously borrows pixels and applies analysis throttling.
- * A generation change rejects old callbacks. Logs contain no images, features, identities or scores.</p>
+ * Main owns lifecycle/UI; UVC-pairs synchronously borrows pixels and applies admission throttling.
+ * Generations reject stale callbacks and cleanup drains old capture resources. Diagnostic logs contain
+ * no images, features, identities, or scores.
  *
- * 中文：主线程管理会话，帧回调只同步借用像素；停止后拒绝旧回调并等待资源排空。
+ * 持有 RGB/IR 采集及 SDK 搜索会话，设置、结果展示和亮度由独立辅助类管理；同一配对样本的身份及 IR 通过由 SDK 判定，普通 RGB 搜索独立。
+ *
+ * 主线程管理生命周期/UI，UVC-pairs 同步借用像素并控制输入节奏；代次拒绝旧回调，清理先排空旧采集资源，诊断日志不含图像、特征、身份或分数。
  */
 public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
     private static final String TAG = "HiFaceRgbIr";
@@ -537,7 +541,13 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
         };
     }
 
-    /** Borrow pixels synchronously on UVC-pairs; never post pair/ByteBuffer to main. 中文：回调返回后像素失效。 */
+    /**
+     * Run synchronously on UVC-pairs while the paired pixels are borrowed and the generation is current.
+     * Submit or intentionally skip this sample here; never post the pair/ByteBuffers to main after the
+     * callback returns.
+     *
+     * 在 UVC-pairs 上、配对像素仍为借用且代次有效时同步执行；本地提交或主动跳过样本，不能在回调返回后把配对/ByteBuffer 投递到主线程。
+     */
     private void processPair(FramePair pair, long epoch, UvcSearchIdlePolicy idle) {
         if (!current(epoch)) {
             return;
@@ -677,7 +687,12 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
         }
     }
 
-    /** Stop/errors cancel user intent; backgrounding preserves it until old cameras drain. 中文：离页后先排空再恢复。 */
+    /**
+     * Stop/error actions cancel the requested run; background pauses use the preserving-intent overload.
+     * Both paths drain old native cameras before any replacement capture resumes.
+     *
+     * 停止/错误操作取消本轮意图，后台暂停使用保留意图的重载；两条路径都先排空旧原生相机，再恢复替代采集。
+     */
     private void stopCapture() {
         stopCapture(true);
     }

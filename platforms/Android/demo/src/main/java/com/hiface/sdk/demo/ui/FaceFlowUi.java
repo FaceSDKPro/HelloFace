@@ -40,9 +40,13 @@ public final class FaceFlowUi {
         return new ArrayList<>(actions.subList(0, count));
     }
 
-    /** Render live verification guidance and return the short prompt to speak, if any. */
+    /**
+     * Render shared liveness/verification guidance and return the short prompt to speak, if any.
+     *
+     * 展示活体/验证共用的引导，并返回可选的简短语音提示。
+     */
     @Nullable
-    public static String renderVerifyProgress(
+    public static String renderFlowProgress(
             @NonNull FaceCaptureOverlayView overlay,
             @NonNull FaceFlowProgress progress,
             long actionTimeoutMillis

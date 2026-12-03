@@ -7,8 +7,10 @@
 #include <optional>
 
 namespace hiface_demo {
-// Demo reference data is independent from the search library and SDK runtime state.
-// No feature payload is returned by ids() or placed in the UI snapshot.
+// Worker-owned 1:1 reference store, independent of the search library and SDK runtime state. ids() and
+// UI snapshots expose IDs without feature payloads.
+//
+// 工作线程持有的 1:1 参考库，独立于搜索库及 SDK 运行状态；ids() 与 UI 快照只暴露 ID，不传递特征负载。
 class CapturedReferences {
 public:
     explicit CapturedReferences(const std::filesystem::path& path) : database_(path) {}
@@ -32,12 +34,19 @@ public:
 private:
     Gallery database_;
 };
+// Validated in-memory HF1 reference pending explicit save. Retain the draft on store failure and clear
+// it only after a successful confirmed write.
+//
+// 等待明确保存的已校验内存 HF1 基准；保存失败保留草稿，仅确认写入成功后清除。
 class ReferenceDraft {
 public:
     bool pending() const { return !feature_.empty(); }
     void clear() { feature_.clear(); }
     void stage(const std::string& feature) { decodeFeature(feature); feature_ = feature; }
-    // A confirmed 1:1 reference is saved to its own store, independently of the search gallery.
+    // Persist the pending validated reference after explicit user confirmation. Clear the in-memory HF1
+    // only after the store succeeds so write failure leaves a retryable draft.
+    //
+    // 用户明确确认后保存待处理的已校验基准，仅库写入成功后清除内存 HF1，使失败后仍保留可重试草稿。
     void save(CapturedReferences& store, const std::string& id) {
         if (!pending()) throw std::runtime_error(u8"请先采集或导入基准，再确认保存");
         store.save(id, feature_); clear();
@@ -45,13 +54,20 @@ public:
 private:
     std::string feature_;
 };
+// Worker-owned two-slot HF1 cache. Commit only a successful current extraction, preserve an old slot on
+// failure/cancellation, and compare the already extracted pair.
+//
+// 工作线程持有的双槽 HF1 缓存；仅提交当前成功提取，失败/取消保留旧槽位，复用已提取特征对比。
 class PhotoComparisonCache {
 public:
     void clear() { features_ = {}; }
     void clear(unsigned slot) { features_.at(slot).clear(); }
     bool ready(unsigned slot) const { return slot < 2 && !features_[slot].empty(); }
     bool ready() const { return ready(0) && ready(1); }
-    // Commit only a current successful extraction; cancellation/failure retains the old slot.
+    // Extract and validate one slot, then commit its feature only while current() permits publication.
+    // Invalid slot indices throw; cancellation or extraction failure leaves the previous slot available.
+    //
+    // 提取并校验一个槽位，仅 current() 允许发布时提交特征；无效槽位下标抛错，取消或提取失败保留旧槽位。
     bool replace(unsigned slot, const std::function<CaptureResult()>& extract, const std::function<bool()>& current) {
         if (slot >= 2) throw std::invalid_argument("Invalid comparison slot");
         auto result = extract();
@@ -67,6 +83,9 @@ private:
     // Slot 0 is photo A, slot 1 is photo B; only validated feature strings are cached.
     std::array<std::string, 2> features_;
 };
+// One display contour segment copied from SDK landmark coordinates.
+//
+// 从 SDK 关键点坐标复制出的一条展示轮廓线段。
 struct ContourLine { HiFacePointV1 start, end; };
 inline std::vector<ContourLine> detectionContours(const std::vector<HiFaceMeshPointV1>& mesh) {
     // The same lip/eye/face/nose edges as Android and Linux. Eyebrows are excluded.

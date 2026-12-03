@@ -15,12 +15,23 @@ import { CameraPreviewCallbacks, CameraPreviewState } from './CameraPreviewCallb
 
 const CAMERA_PERMISSION: Permissions = 'ohos.permission.CAMERA';
 const RECEIVER_CAPACITY: number = 3;
+const FRAME_CLOCK_TOLERANCE_MILLIS: number = 2;
 
+/**
+ * Supported minimum/maximum zoom for one camera or combined view.
+ *
+ * 单个相机或合并视图支持的最小/最大倍率。
+ */
 export interface CameraZoomRange {
   min: number;
   max: number;
 }
 
+/**
+ * Optional per-lens zoom ranges plus combined bounds; a missing lens remains undefined.
+ *
+ * 可选的逐镜头倍率范围及合并边界，缺失镜头保持 undefined。
+ */
 export interface CameraZoomRanges extends CameraZoomRange {
   front: CameraZoomRange | undefined;
   back: CameraZoomRange | undefined;
@@ -49,7 +60,9 @@ export class CameraPreviewController {
   private targetSessionFrameRate: number;
   private targetAnalysisFrameRate: number;
   private analysisOutputRateLimited: boolean = false;
-  // Minimum spacing between SDK submissions, in uptime milliseconds.
+  // Target cadence in uptime milliseconds; preserve its phase when camera outputs share another rate.
+  //
+  // 单调毫秒目标节奏；双路输出共享其他帧率时仍保留调度相位。
   private applicationFrameInterval: number = 0;
   private cameraDevice: camera.CameraDevice | undefined = undefined;
   private cameraInput: camera.CameraInput | undefined = undefined;
@@ -76,9 +89,9 @@ export class CameraPreviewController {
   private droppedFrames: number = 0;
   private consecutiveFrameErrors: number = 0;
   private frameWatchdog: number = -1;
-  // Uptime milliseconds for camera-stall detection and the independent analysis-rate gate.
+  // Uptime milliseconds for camera-stall detection and the next independent analysis deadline.
   private lastFrameAt: number = 0;
-  private lastAnalysisFrameAt: number = -1;
+  private nextAnalysisFrameAt: number = -1;
   private analysisPaused: boolean = false;
   private frameTimingSamples: number = 0;
 
@@ -274,7 +287,7 @@ export class CameraPreviewController {
       this.droppedFrames = 0;
       this.consecutiveFrameErrors = 0;
       this.lastFrameAt = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP);
-      this.lastAnalysisFrameAt = -1;
+      this.nextAnalysisFrameAt = -1;
       this.frameWatchdog = setInterval(() => {
         if (token === this.generation && this.active && !this.analysisPaused && this.frameTask === undefined &&
           this.consumerTask === undefined &&
@@ -335,7 +348,7 @@ export class CameraPreviewController {
    */
   resumeAnalysis(): void {
     this.analysisPaused = false;
-    this.lastAnalysisFrameAt = -1;
+    this.nextAnalysisFrameAt = -1;
     this.lastFrameAt = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP);
   }
 
@@ -348,8 +361,8 @@ export class CameraPreviewController {
     // 预览与分析分开限频时，即使驱动接受请求，也保留 SDK 输入门禁，防止双输出共享帧率。
     this.applicationFrameInterval = this.analysisOutputRateLimited &&
       this.targetAnalysisFrameRate === this.targetSessionFrameRate ?
-      0 : 1000 / this.targetAnalysisFrameRate - 2;
-    this.lastAnalysisFrameAt = -1;
+      0 : 1000 / this.targetAnalysisFrameRate;
+    this.nextAnalysisFrameAt = -1;
   }
 
   /**
@@ -404,7 +417,7 @@ export class CameraPreviewController {
     this.receiver = undefined;
     this.frameTask = undefined;
     this.consumerTask = undefined;
-    this.lastAnalysisFrameAt = -1;
+    this.nextAnalysisFrameAt = -1;
   }
 
   private async requestPermission(): Promise<boolean> {
@@ -459,8 +472,8 @@ export class CameraPreviewController {
         // 与 CameraX KEEP_ONLY_LATEST 一致：推理忙时仅保留一份最新帧，覆盖中间帧。
         // 推理完成立即消费它，避免丢弃所有到帧后再空等一个相机周期。
         const now: number = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP);
-        if (this.lastAnalysisFrameAt < 0 ||
-          now - this.lastAnalysisFrameAt >= this.applicationFrameInterval) {
+        if (this.nextAnalysisFrameAt < 0 ||
+          now + FRAME_CLOCK_TOLERANCE_MILLIS >= this.nextAnalysisFrameAt) {
           frame = await CameraFrameAdapter.read(source, this.rotationDegrees, this.frontCamera);
           copiedAt = DEBUG ? systemDateTime.getUptime(systemDateTime.TimeType.STARTUP) : 0;
           analysisAt = now;
@@ -474,7 +487,17 @@ export class CameraPreviewController {
       this.lastFrameAt = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP);
       // Copy and release both yield to the UI; recheck before advancing the throttle or submitting.
       if (frame === undefined || !this.canDeliverFrame(token, analysisToken)) return;
-      this.lastAnalysisFrameAt = analysisAt;
+      // Advance the target deadline instead of restarting the interval at a late camera arrival.
+      // Otherwise a shared 20 FPS stream feeds a 15 FPS consumer at only 10 FPS. After a stall,
+      // discard accumulated credit so repeated arrivals cannot create a catch-up burst.
+      //
+      // 推进目标截止时间，不从偏晚的到帧时间重新计时，否则共享 20 FPS 输入会将 15 FPS 分析降为 10 FPS。
+      // 停顿后丢弃累计额度，避免连续到帧触发补偿突发。
+      const interval: number = this.applicationFrameInterval;
+      if (interval <= 0) this.nextAnalysisFrameAt = -1;
+      else if (this.nextAnalysisFrameAt < 0 || analysisAt - this.nextAnalysisFrameAt >= interval) {
+        this.nextAnalysisFrameAt = analysisAt + interval;
+      } else this.nextAnalysisFrameAt += interval;
       if (DEBUG && this.frameTimingSamples < 12) {
         hilog.info(0xFF00, 'HiFaceCamera',
           'Camera timing read=%{public}dms copy=%{public}dms release=%{public}dms',

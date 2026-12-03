@@ -12,6 +12,9 @@ namespace hiface_linux_demo {
 #endif
 inline constexpr const char* supportEmail = "FaceAISDK.Service@gmail.com";
 inline constexpr const char* projectUrl = "https://github.com/FaceSDKPro";
+// Runtime version/load metadata used to format actionable SDK initialization diagnostics.
+//
+// 用于生成可操作 SDK 初始化诊断的运行版本/加载资料。
 struct RuntimeInfo {
     std::string app = "HelloFace Demo";
     std::string demo = HIFACE_DEMO_VERSION;
@@ -19,6 +22,10 @@ struct RuntimeInfo {
     std::string actual_sdk;
     bool sdk_loaded = true;
 };
+// Display summary, guidance, and code derived from a local/SDK failure, with a distinct clock-error
+// hint.
+//
+// 由本地/SDK 错误生成的展示汇总、建议及错误码，另带时钟错误提示。
 struct ErrorPresentation {
     std::string summary, advice, code;
     HiFaceStatus sdk_status = HIFACE_STATUS_OK;

@@ -30,10 +30,18 @@ namespace {
 // 与 Xlib 一样，构建时可不依赖 Xrender；这里只声明旋转完整 HiFace 场景所需的最小 ABI，不包含 Xorg 实现。
 using RenderPicture = unsigned long;
 using RenderFixed = int32_t;
+// Fixed-point 3x3 transform layout passed to dynamically loaded XRender functions; preserve its native
+// field layout.
+//
+// 传给动态加载 XRender 函数的定点 3×3 变换布局，须保持原生字段布局。
 struct RenderTransform { RenderFixed matrix[3][3]; };
 struct RenderPictFormat;
 struct RenderPictureAttributes;
 using SharedMemorySegment = unsigned long;
+// XShm segment metadata mirrored for the optional shared-memory image backend. Preserve native layout
+// when passing to extension entry points.
+//
+// 可选共享内存图像后端使用的 XShm 段资料镜像，传给扩展入口时须保持原生布局。
 struct SharedMemorySegmentInfo {
     SharedMemorySegment segment;
     int id;
@@ -43,6 +51,10 @@ struct SharedMemorySegmentInfo {
 constexpr int kPictOpSrc = 1;
 RenderFixed fixed(double value) { return static_cast<RenderFixed>(std::llround(value * 65536)); }
 }
+// UI-thread X11 backend owner for loaded libraries, window/render resources, image buffers, fonts, and
+// input contexts. SDK work stays outside this native event/render adapter.
+//
+// UI 线程 X11 后端持有者，管理加载库、窗口/绘图资源、图像缓冲、字体及输入上下文；SDK 任务不在此原生事件/绘制适配器执行。
 struct DesktopWindow::Impl {
     void* library = nullptr; void* render_library = nullptr; void* xext_library = nullptr; Display* display = nullptr; Window window = 0; Pixmap back_buffer = 0; GC gc = nullptr; Visual* visual = nullptr; XImage* image = nullptr;
     SharedMemorySegmentInfo shared_image{};

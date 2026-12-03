@@ -13,6 +13,13 @@ const NV21_BUFFER_FORMAT: number = 25;
  * ImageReceiver 只支持 JPEG 分量入口；预览输出决定实际内容为 NV21，并非 JPEG 编码。
  */
 export class CameraFrameAdapter {
+  /**
+   * Read the CameraKit NV21 component while the caller retains the Image, then copy planes into an SDK
+   * frame. The JPEG component selector is the platform access entry, not a claim that these preview
+   * bytes are JPEG encoded.
+   *
+   * 调用方保留 Image 期间读取 CameraKit NV21 分量，再复制平面到 SDK 帧；JPEG 分量选择器是平台访问入口，不表示预览字节经过 JPEG 编码。
+   */
   static async read(source: image.Image, rotation: number, mirrored: boolean): Promise<Yuv420Frame> {
     if (source.format !== NV21_BUFFER_FORMAT) {
       throw new Error(`Unsupported preview buffer format: ${source.format}`);
@@ -22,6 +29,13 @@ export class CameraFrameAdapter {
       component.rowStride, rotation, mirrored);
   }
 
+  /**
+   * Validate dimensions/stride/available bytes and create independently copied Y/U/V planes with
+   * explicit NV21 offsets. Preserve padding, pixel strides, rotation, and mirror metadata for SDK
+   * validation.
+   *
+   * 校验尺寸、行步长及可用字节，按明确 NV21 偏移创建独立 Y/U/V 平面副本，保留 padding、像素步长、旋转及镜像资料供 SDK 校验。
+   */
   static fromNv21(buffer: ArrayBuffer, width: number, height: number, rowStride: number,
     rotation: number, mirrored: boolean): Yuv420Frame {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 ||

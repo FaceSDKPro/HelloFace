@@ -6,10 +6,16 @@
 #include <sys/stat.h>
 
 namespace hiface_linux_demo {
-// Demo-only owner-private crop store. PPM reuses the existing image format without another codec.
-// Mode 0700/0600 isolates users; ordinary processes running under the same UID remain able to read.
+// Demo-only confirmed-crop store using PPM and owner-private files/directories. Modes 0700/0600 separate
+// users, but ordinary processes with the same UID can still read; search/reference portraits use
+// separate namespaces.
+//
+// 使用 PPM 及所有者私有文件/目录的 Demo 确认裁剪存储；0700/0600 隔离不同用户，同 UID 普通进程仍可读取，搜索/参考头像使用独立命名空间。
 class FacePhotoStore {
 public:
+    // Portrait namespace selecting search-library or confirmed-reference storage.
+    //
+    // 选择搜索库或已确认基准存储的头像命名空间。
     enum class Library { Search, Reference };
     explicit FacePhotoStore(std::filesystem::path directory, Library library = Library::Search)
         : root_(std::move(directory) / "face-photos-v1" / (library == Library::Reference ? "reference" : "search")) {}
@@ -31,6 +37,9 @@ public:
     std::shared_ptr<const Image> load(const std::string& id) const noexcept {
         try {
             const auto target = file(id, false);
+            // Scope-owned file descriptor closed on every exit from a portrait file operation.
+            //
+            // 头像文件操作中在所有退出路径关闭的作用域文件描述符。
             struct Descriptor {
                 int value;
                 ~Descriptor() { if (value >= 0) ::close(value); }

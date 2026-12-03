@@ -1,6 +1,9 @@
 import Foundation
 import HiFace
 
+/// Select the reviewed feature-manifest or image-manifest demonstration import workflow.
+///
+/// 选择已审定的特征清单或图片清单演示导入流程。
 enum FaceSearchDemoImportKind: String, Identifiable, Sendable {
     case features
     case images
@@ -13,12 +16,18 @@ enum FaceSearchDemoImportKind: String, Identifiable, Sendable {
     }
 }
 
+/// Final committed-entry/failure counts and cooperative-stop status for an import.
+///
+/// 导入最终已提交条数、失败数及协作式停止状态。
 struct FaceSearchDemoImportSummary: Sendable {
     let imported: Int
     let failed: Int
     var stopped: Bool = false
 }
 
+/// Import progress separating processed inputs from successfully committed entries and failed inputs.
+///
+/// 区分已处理输入、已成功提交条目和失败输入的导入进度。
 struct FaceSearchDemoImportProgress: Sendable {
     let processed: Int
     let total: Int
@@ -238,6 +247,10 @@ enum FaceSearchDemoImporter {
     }
 }
 
+/// Decoded feature-exchange envelope binding schema, HF1 feature space, declared count, and entry list
+/// before import.
+///
+/// 导入前解码的特征交换外层，绑定格式、HF1 特征空间、声明数量及条目列表。
 private struct FeatureManifest: Decodable, Sendable {
     let schemaVersion: Int
     let featureFormat: String
@@ -246,6 +259,10 @@ private struct FeatureManifest: Decodable, Sendable {
     let entries: [FeatureManifestEntry]
 }
 
+/// One HF1 import record with identity metadata and update time; decoding preserves the external field
+/// names.
+///
+/// 一条含身份资料及更新时间的 HF1 导入记录，解码保留外部字段名称。
 private struct FeatureManifestEntry: Decodable, Sendable {
     let faceID: String
     let feature: String
@@ -253,11 +270,17 @@ private struct FeatureManifestEntry: Decodable, Sendable {
     let tag: String
     let updateTimeMillis: Int64
 
+    /// Feature-manifest JSON keys mapping faceId to the Swift faceID property.
+    ///
+    /// 将特征清单 JSON 的 faceId 映射到 Swift faceID 属性的字段名。
     private enum CodingKeys: String, CodingKey {
         case faceID = "faceId", feature, group, tag, updateTimeMillis
     }
 }
 
+/// Decoded image-import envelope declaring format, entry count, and downloadable source records.
+///
+/// 声明格式、条目数量和可下载来源记录的已解码图片导入外层。
 private struct ImageManifest: Decodable, Sendable {
     let schemaVersion: Int
     let imageFormat: String
@@ -265,6 +288,10 @@ private struct ImageManifest: Decodable, Sendable {
     let entries: [ImageManifestEntry]
 }
 
+/// Image source URL plus identity metadata used for download, extraction, and subsequent confirmed batch
+/// persistence.
+///
+/// 下载、提取及后续批量持久化使用的图片来源 URL 与身份资料。
 private struct ImageManifestEntry: Decodable, Sendable {
     let faceID: String
     let imageURL: String
@@ -272,11 +299,18 @@ private struct ImageManifestEntry: Decodable, Sendable {
     let tag: String
     let updateTimeMillis: Int64
 
+    /// Image-manifest JSON keys mapping faceId/imageUrl to the Swift property names.
+    ///
+    /// 将图片清单 JSON 的 faceId/imageUrl 映射到 Swift 属性名的字段名。
     private enum CodingKeys: String, CodingKey {
         case faceID = "faceId", imageURL = "imageUrl", group, tag, updateTimeMillis
     }
 }
 
+/// Download outcome retaining its manifest record and optional encoded bytes for ordered importer
+/// consumption.
+///
+/// 保留清单记录及可选编码字节的下载结果，供导入器有序消费。
 private struct DownloadedImage: Sendable {
     let entry: ImageManifestEntry
     let data: Data?

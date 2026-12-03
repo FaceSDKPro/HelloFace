@@ -9,6 +9,12 @@ import { DemoTheme } from '../ui/DemoTheme';
 import { DemoErrorUi } from '../ui/DemoErrorUi';
 import { PixelMapResource } from '../ui/PixelMapResource';
 
+/**
+ * Owned per-face result for photo overlays/thumbnails: bounds, labels, match flag, and an explicitly
+ * releasable PixelMap crop.
+ *
+ * 照片叠加/缩略图使用的独立逐脸结果，含位置、标签、匹配标志及须显式释放的 PixelMap 裁剪。
+ */
 class ImageSearchFace {
   readonly index: number;
   // Drawing needs only the bounds. The SDK feature and aligned RGBA can be released after search.

@@ -18,7 +18,12 @@ import com.hiface.sdk.search.FaceSearchResult;
 import com.hiface.sdk.search.FaceSearchSessionConfig;
 import com.hiface.sdk.search.InfraredSearchInfo;
 
-/** Main-thread guidance and completed-sample display. 中文：展示快照不作为跨帧身份或放行状态。 */
+/**
+ * Main-thread guidance and completed-sample presentation. A display snapshot must not become cross-frame
+ * identity tracking or an authorization decision.
+ *
+ * 主线程中的引导与完成样本展示；展示快照不能变为跨帧身份跟踪或授权放行判定。
+ */
 final class UvcSearchStatusUi {
     private static final long RESULT_HOLD_MS = 1500, RESULT_REFRESH_MS = 500, STATUS_REFRESH_MS = 250;
     private final Context context;

@@ -4,6 +4,10 @@
 #include <optional>
 
 namespace hiface_demo {
+// Owned photo-search face value containing SDK detection metadata, optional aligned preview/match, and
+// display status. Failed captures may have no preview.
+//
+// 独立持有的图片搜索人脸值，含 SDK 检测资料、可选对齐预览/匹配及展示状态，采集失败时可能无预览。
 struct ImageSearchFace {
     HiFaceFaceV1 face{};
     HiFaceStatus status = HIFACE_STATUS_OK;
@@ -11,6 +15,10 @@ struct ImageSearchFace {
     std::optional<hiface::SearchMatch> match;
     std::string label;
 };
+// Completed offline image-search display with per-face results, match count, library-empty flag, and
+// summary.
+//
+// 完成的离线图片搜索展示，含逐脸结果、匹配数、空库标志及汇总。
 struct ImageSearchResult {
     std::vector<ImageSearchFace> faces;
     size_t matched = 0;

@@ -9,7 +9,12 @@ import { CameraPreviewCallbacks, CameraPreviewState } from './CameraPreviewCallb
  */
 export enum DemoFlowOutcome { PASSED, REJECTED, ERROR, CANCELED }
 
-// ArkTS 不支持用对象字面量实现带方法的接口；具体类型只保存回调，不包装 SDK 或业务状态。
+/**
+ * Concrete ArkTS implementation storing flow callbacks only; object literals cannot implement these
+ * method-bearing interfaces. SDK rules and state stay in the SDK/page owner.
+ *
+ * 仅保存流程回调的 ArkTS 具体实现；对象字面量无法实现此类带方法接口，SDK 规则与状态仍由 SDK/页面持有者管理。
+ */
 export class DemoFlowListener implements FaceFlowListener {
   readonly onProgress: (progress: FaceFlowProgress) => void;
   readonly onResult: (result: FaceFlowResult) => void;
@@ -23,6 +28,12 @@ export class DemoFlowListener implements FaceFlowListener {
   }
 }
 
+/**
+ * Concrete callback bridge for search frames, progress, terminal results, and errors; no separate search
+ * state machine is added here.
+ *
+ * 连续搜索帧、进度、终态及错误的具体回调桥接，此处不另加搜索状态机。
+ */
 export class DemoSearchListener implements FaceSearchListener {
   readonly onFrame: (frame: FaceSearchFrame) => void;
   readonly onProgress: (progress: FaceSearchProgress) => void;
@@ -39,6 +50,12 @@ export class DemoSearchListener implements FaceSearchListener {
   }
 }
 
+/**
+ * Forward camera readiness, copied-frame consumption, and camera/frame errors to page-owned handlers.
+ * The onFrame Promise participates in controller backpressure.
+ *
+ * 向页面处理器转交相机就绪、帧副本消费及相机/帧错误，onFrame Promise 参与控制器背压。
+ */
 export class DemoCameraCallbacks implements CameraPreviewCallbacks {
   readonly onCameraState: (state: CameraPreviewState, frontCamera: boolean, profile: string) => void;
   readonly onFrame: (frame: Yuv420Frame) => Promise<void>;

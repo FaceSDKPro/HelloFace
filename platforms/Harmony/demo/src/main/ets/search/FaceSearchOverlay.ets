@@ -65,8 +65,22 @@ export class FaceSearchOverlay {
   private static fitLabel(context: CanvasRenderingContext2D, label: string,
     maxWidth: number): string {
     if (label.length === 0 || context.measureText(label).width <= maxWidth) return label;
-    let end: number = label.length;
-    while (end > 0 && context.measureText(`${label.substring(0, end)}…`).width > maxWidth) end -= 1;
+    // Canvas measurement crosses the native boundary. Binary search bounds the work even for long
+    // identifiers; truncation affects only the overlay, never the full result-card identity.
+    //
+    // Canvas 测量需要跨原生边界；二分查找限制长标识的测量次数，仅截断框旁文字，结果卡片仍保留完整身份。
+    let end: number = 0;
+    let upper: number = label.length;
+    while (end < upper) {
+      const middle: number = Math.floor((end + upper + 1) / 2);
+      if (context.measureText(`${label.substring(0, middle)}…`).width <= maxWidth) end = middle;
+      else upper = middle - 1;
+    }
+    // Do not split a UTF-16 surrogate pair at the fitted boundary.
+    //
+    // 拟合边界不能拆开 UTF-16 代理对。
+    if (end > 0 && label.charCodeAt(end - 1) >= 0xD800 && label.charCodeAt(end - 1) <= 0xDBFF &&
+      label.charCodeAt(end) >= 0xDC00 && label.charCodeAt(end) <= 0xDFFF) end -= 1;
     return end === 0 ? '' : `${label.substring(0, end)}…`;
   }
 }

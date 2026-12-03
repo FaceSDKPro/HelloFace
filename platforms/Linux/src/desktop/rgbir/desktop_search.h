@@ -6,8 +6,10 @@
 #include <thread>
 
 namespace hiface_linux_demo::rgbir {
-// The desktop workflow owns this object for one dual-camera search run.
-// Destruction joins the search and capture threads before either camera is reused.
+// Workflow-owned dual-camera search run. Destruction joins search/capture threads before either borrowed
+// camera can be reused.
+//
+// 工作流持有的一轮双目搜索，析构等待搜索/采集线程退出后，借用相机才可复用。
 class DesktopSearch {
 public:
     using Publish = std::function<void(std::shared_ptr<const RgbIrView>)>;

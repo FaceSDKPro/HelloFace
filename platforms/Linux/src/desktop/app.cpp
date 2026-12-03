@@ -17,7 +17,7 @@ namespace hiface_linux_demo {
 namespace {
 constexpr int kPreviewFps = 25;
 constexpr int64_t kPreviewIntervalMs = 1000 / kPreviewFps;
-constexpr int64_t kAnalysisIntervalMs = 125; // Target 8 FPS; actual rate is reported separately. / 目标为 8 FPS，实际帧率另行报告。
+constexpr int64_t kAnalysisIntervalMs = 125; // Target 8 FPS outside search; actual rate is reported separately. / 搜索以外目标为 8 FPS，实际帧率另行报告。
 int storageError(const std::string& database, HiFaceStatus status) {
     if (status != HIFACE_STATUS_DATABASE_ERROR && status != HIFACE_STATUS_RESOURCE_EXHAUSTED) return 0;
     // Add a measured storage hint without replacing the SDK's original code.
@@ -331,7 +331,9 @@ void DesktopApp::captureLoop() {
                 frames = 0;
             }
             const auto preview_interval = request.search ? 1000 / captureFrameRate(request.fps, request.search_idle) : kPreviewIntervalMs;
-            const auto analysis_interval = request.search_idle ? int64_t(HIFACE_IDLE_FRAME_INTERVAL_MS) : kAnalysisIntervalMs;
+            const auto analysis_interval = request.search
+                ? (request.search_idle ? int64_t(HIFACE_IDLE_FRAME_INTERVAL_MS) : kSearchActiveAnalysisIntervalMs)
+                : kAnalysisIntervalMs;
             lighting.setActive(!smoke_ && request.white_light_until > cadence_now);
             // Both active and idle capture have deadlines. Sleep until the next
             // due stream instead of polling every millisecond between frames.
@@ -349,7 +351,7 @@ void DesktopApp::captureLoop() {
             std::shared_ptr<CameraFrame> frame, analysis_frame;
             const auto now = monotonicMilliseconds();
             if (smoke_) {
-                next_preview_capture = next_analysis_capture = now + preview_interval;
+                next_preview_capture = next_analysis_capture = advanceSearchDeadline(next_preview_capture, now, preview_interval);
                 std::lock_guard<std::mutex> lock(mutex_);
                 frame = analysis_frame = capture_state_.frame;
             } else {
@@ -359,7 +361,8 @@ void DesktopApp::captureLoop() {
                             auto candidate = preview_pool.acquire();
                             if (candidate && preview_camera.readPreview(*candidate, request.preview_output_width,
                                     request.preview_output_height, 10)) {
-                                frame = std::move(candidate); next_preview_capture = now + preview_interval;
+                                frame = std::move(candidate);
+                                next_preview_capture = advanceSearchDeadline(next_preview_capture, now, preview_interval);
                             }
                         }
                     } catch (const DemoError& error) {
@@ -372,7 +375,7 @@ void DesktopApp::captureLoop() {
                         auto candidate = analysis_pool.acquire();
                         if (candidate && camera.readAnalysis(*candidate)) {
                             analysis_frame = std::move(candidate);
-                            next_analysis_capture = now + analysis_interval;
+                            next_analysis_capture = advanceSearchDeadline(next_analysis_capture, now, analysis_interval);
                         }
                     }
                     if (!frame && !analysis_frame) {
@@ -386,7 +389,7 @@ void DesktopApp::captureLoop() {
                         continue;
                     }
                     frame = analysis_frame = std::move(candidate);
-                    next_preview_capture = next_analysis_capture = now + preview_interval;
+                    next_preview_capture = next_analysis_capture = advanceSearchDeadline(next_preview_capture, now, preview_interval);
                 }
             }
             const auto captured = monotonicMilliseconds();
@@ -817,6 +820,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                     analyzed_sequence = latest.analysis_sequence;
                     const auto begin = now;
                     const char active_mode = workflow.mode();
+                    const bool was_idle = search_power.idle();
                     try {
                         // Commit boxes, identity and same-frame liveness together below.
                         // A provisional Searching snapshot would erase them once per frame.
@@ -834,7 +838,8 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                         failed = true; overlay_frame_ms = 0; workflow.showFlowError(active_mode, error);
                     }
                     workflow_updated = true;
-                    next_analysis = begin + search_power.analysisInterval();
+                    next_analysis = was_idle != search_power.idle() ? begin + search_power.analysisInterval() :
+                        advanceSearchDeadline(next_analysis, begin, search_power.analysisInterval());
                 }
             }
             const auto white_light_until = power_enabled && !failed && search_power.lightOn()

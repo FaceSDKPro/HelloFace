@@ -2,7 +2,13 @@
 #include <cstddef>
 #include <vector>
 namespace hiface_demo {
+// Demo destinations only; camera ownership and SDK flow state are managed separately.
+//
+// 仅表示 Demo 导航目标，相机持有关系及 SDK 流程状态独立管理。
 enum class Page { Detection, Reference, Verification, Liveness, Search, ImageSearch, Comparison, Gallery, CameraSettings, Enrollment, Home, Recognition };
+// Localized page title/description and whether its destination requires camera UI.
+//
+// 本地化页面标题/说明及该目标是否使用相机 UI 的资料。
 struct PageInfo { const wchar_t* title; const wchar_t* description; bool camera; };
 inline constexpr PageInfo page_info[] = {
     {L"实时人脸检测", L"五点与双眼、鼻、嘴、脸部轮廓", true},
@@ -50,6 +56,10 @@ inline int homeIndex(Page page) {
 inline bool hasFeatureParameters(Page page) {
     return page == Page::Detection || page == Page::Verification || page == Page::Liveness || page == Page::Search;
 }
+// UI back-stack policy preserving feature/menu parents across direct navigation and temporary management
+// visits.
+//
+// UI 返回栈策略，在直接导航及临时管理访问时保留功能/主页父级。
 struct PageHistory {
     std::vector<Page> pages;
     Page parent(Page current) const {

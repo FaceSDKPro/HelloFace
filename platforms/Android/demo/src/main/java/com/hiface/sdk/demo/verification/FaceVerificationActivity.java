@@ -3,7 +3,7 @@ package com.hiface.sdk.demo.verification;
 import com.hiface.sdk.common.FaceRequest;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.recognition.BaseFaceFlowActivity;
-import com.hiface.sdk.demo.recognition.RecognitionFlowContract;
+import com.hiface.sdk.demo.recognition.FaceFlowContract;
 import com.hiface.sdk.demo.ui.FaceFlowUi;
 import com.hiface.sdk.flow.FaceFlowResult;
 import com.hiface.sdk.verification.FaceVerificationConfig;
@@ -17,7 +17,7 @@ import java.util.Locale;
  *
  * These layers reuse Demo UI behavior; SDK integration does not require following this inheritance chain.
  * You can use an AI Agent to help reduce the extends depth by merging shared Activity logic or composing helpers.
- * Preserve camera readiness/permissions, request cancellation, SDK lifecycle cleanup, pending-result restoration,
+ * Preserve camera readiness/permissions, request cancellation, SDK lifecycle cleanup,
  * speech/brightness behavior, and MP4 descriptor ownership when simplifying the hierarchy.
  *
  * 根据选定的参考人脸和选项执行一次验证，再将结果返回人脸识别主页。
@@ -27,7 +27,7 @@ import java.util.Locale;
  *
  * 这些层级仅用于复用 Demo UI 逻辑，接入 SDK 时无需照搬这套继承结构。
  * 可以使用 AI Agent 协助减少 extends 继承层级，例如合并共享 Activity 逻辑，或通过组合方式复用辅助类。
- * 精简时须保留相机就绪与权限处理、请求取消、SDK 生命周期释放、待返回结果恢复、语音和亮度行为，以及 MP4 句柄所有权。
+ * 精简时须保留相机就绪与权限处理、请求取消、SDK 生命周期释放、语音和亮度行为，以及 MP4 句柄所有权。
  */
 public final class FaceVerificationActivity extends BaseFaceFlowActivity {
     // Display identity loaded from the Demo's 1:1 store; the SDK receives its feature in config.
@@ -48,7 +48,7 @@ public final class FaceVerificationActivity extends BaseFaceFlowActivity {
      */
     @Override
     protected long configureFlow() {
-        faceId = getIntent().getStringExtra(RecognitionFlowContract.FACE_ID);
+        faceId = getIntent().getStringExtra(FaceFlowContract.FACE_ID);
         String feature = faceId == null ? null : new FaceFeatureStore().getFeature(faceId);
         if (feature == null || feature.trim().isEmpty()) {
             completeError(getString(R.string.verification_feature_missing));
@@ -56,8 +56,8 @@ public final class FaceVerificationActivity extends BaseFaceFlowActivity {
         }
         config = FaceVerificationConfig.builder().referenceFeature(feature)
                 .threshold(FaceVerificationConfig.DEFAULT_THRESHOLD)
-                .actions(RecognitionFlowContract.actions(getIntent()))
-                .enableSilentLiveness(getIntent().getBooleanExtra(RecognitionFlowContract.SILENT, true))
+                .actions(FaceFlowContract.actions(getIntent()))
+                .enableSilentLiveness(getIntent().getBooleanExtra(FaceFlowContract.SILENT, true))
                 .allowMultipleFaces(true)
                 .build();
         return config.getActionTimeoutMillis();

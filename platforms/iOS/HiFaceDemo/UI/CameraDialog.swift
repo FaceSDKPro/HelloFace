@@ -112,11 +112,18 @@ extension CameraDialog where Actions == EmptyView {
     }
 }
 
+/// Supported title-symbol arrangements for the shared camera dialog.
+///
+/// 共用相机弹窗支持的标题图标排列方式。
 enum CameraDialogSymbolPlacement {
     case top
     case leading
 }
 
+/// Dynamic-type-aware dialog heading with a configurable symbol and subtitle, shared across
+/// confirmation/result screens.
+///
+/// 适配动态文字大小、可配置图标及副标题的弹窗标题，供确认/结果页共用。
 struct CameraDialogTitle: View {
     let title: String
     let subtitle: String
@@ -172,11 +179,18 @@ struct CameraDialogTitle: View {
     }
 }
 
+/// Preference accumulator reporting the maximum measured dialog-content height to layout.
+///
+/// 向布局报告弹窗内容最大测量高度的 Preference 聚合键。
 private struct CameraDialogHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
+/// Preference accumulator measuring action-area height separately so content scrolling reserves button
+/// space.
+///
+/// 独立测量操作区高度的 Preference 聚合键，使内容滚动时为按钮保留空间。
 private struct CameraDialogActionsHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }

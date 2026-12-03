@@ -1,6 +1,11 @@
 package com.hiface.sdk.demo.camera;
 
-/** Choose a HAL-advertised AE range for the requested capture rate. */
+/**
+ * Choose a HAL-advertised auto-exposure frame-rate range for the requested capture cadence. This selects
+ * camera settings; it does not determine SDK processing outcomes.
+ *
+ * 为目标采集节奏选择 HAL 声明支持的自动曝光帧率区间；本类只选择相机设置，不决定 SDK 处理结果。
+ */
 final class CameraFrameRatePolicy {
     private CameraFrameRatePolicy() {
     }

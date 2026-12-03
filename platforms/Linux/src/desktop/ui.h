@@ -5,6 +5,10 @@
 #include <functional>
 #include <map>
 namespace hiface_linux_demo {
+// One laid-out UI action or input field with bounds, enablement, text-scroll offset, and accessible
+// label.
+//
+// 一个布局后的 UI 操作或输入字段，含区域、启用状态、文字滚动偏移及标签。
 struct Control {
     Rect bounds;
     std::string action, field;
@@ -14,6 +18,9 @@ struct Control {
     Font font = Font::Body;
     std::string id() const { return field.empty() ? action : "field:" + field; }
 };
+// Portable UI key/action vocabulary translated from native keyboard events.
+//
+// 从原生键盘事件转换的可移植 UI 按键/操作词汇。
 enum class Key { Text, Escape, Enter, Backspace, Delete, Left, Right, Up, Down, Home, End, PreviousPage, NextPage, Tab, SelectAll, OpenPhoto, Refresh, Copy, HomePage, Page1, Page2, Page3, Page4, Page5 };
 // Portable UI state and scene-command builder, independent of SDK execution. Keep editable
 // drafts/navigation here, convert actions to value Commands, and let DesktopApp serialize camera/database
@@ -75,14 +82,20 @@ private:
     void empty(Rect rect, const std::string& title, const std::string& hint);
     void home(const ViewState& state, Rect body);
     void recognition(const ViewState& state, Rect body);
-    enum class RecognitionOutcome { Passed, Rejected, Error, Canceled };
-    struct RecognitionResult {
+    // Shared liveness/verification presentation status, including technical errors and user cancellation.
+    //
+    // 活体/验证共用的展示状态，包含技术错误及用户取消。
+    enum class DemoFlowOutcome { Passed, Rejected, Error, Canceled };
+    // Owned inline face-flow message/status plus a shared terminal-frame display image.
+    //
+    // 独立持有的行内人脸流程文案/状态及共享结束帧展示图。
+    struct FaceFlowInlineResult {
         std::string message;
-        RecognitionOutcome outcome;
+        DemoFlowOutcome outcome;
         std::shared_ptr<const Image> frame;
     };
-    bool showRecognitionResult(const ViewState& state, RecognitionResult result);
-    DemoSettings recognitionOptions(const ViewState& state, bool verification) const;
+    bool showFaceFlowResult(const ViewState& state, FaceFlowInlineResult result);
+    DemoSettings faceFlowSettings(const ViewState& state, bool verification) const;
     void uvcCameraFaceSearch(const ViewState& state, Rect bounds);
     void uvcSettingsDialog(const ViewState& state);
     void handleUvcSettings(const std::string& action, const ViewState& state);
@@ -142,7 +155,7 @@ private:
     // The recognition page scrolls vertically. Its enrolled-reference strip scrolls horizontally.
     int recognition_scroll_ = 0, recognition_max_scroll_ = 0, reference_scroll_ = 0, reference_max_scroll_ = 0;
     Rect recognition_reference_area_;
-    std::optional<RecognitionResult> recognition_result_;
+    std::optional<FaceFlowInlineResult> recognition_result_;
     bool reveal_recognition_result_ = false;
     std::string home_focus_;
     std::string observed_device_;
@@ -193,6 +206,9 @@ private:
     bool settings_pending_ = false, camera_menu_ = false;
     // Remember manual search pause across settings, gallery, and enrollment round trips.
     bool search_was_paused_ = false;
+    // Selected dual-camera settings section for camera, search, or display controls.
+    //
+    // 双目设置中当前选择的相机、搜索或显示控制分区。
     enum class UvcSettingsTab { camera, search, display };
     UvcSettingsTab uvc_settings_tab_ = UvcSettingsTab::camera;
     bool uvc_settings_open_ = false, uvc_settings_pending_ = false;

@@ -17,7 +17,12 @@ import com.hiface.sdk.capture.FaceCaptureResult;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.storage.FacePhotoStore;
 
-/** Both enrollment sources save only the aligned crop and HF1 after explicit confirmation. */
+/**
+ * Shared camera/album confirmation dialog. Persist only the aligned crop and HF1 after explicit
+ * confirmation; the dialog manages its preview and lets the user retake or cancel.
+ *
+ * 相机/相册共用的确认弹窗；明确确认后才保存对齐裁剪和 HF1，弹窗管理预览并允许重拍或取消。
+ */
 public final class ReferenceConfirmation {
     private ReferenceConfirmation() {
     }

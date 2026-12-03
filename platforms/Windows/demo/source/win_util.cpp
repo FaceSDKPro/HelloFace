@@ -93,6 +93,10 @@ void writeFeatureFile(const std::filesystem::path& path, const std::string& text
     auto temporary = path;
     temporary += L".tmp-" + std::to_wstring(GetCurrentProcessId())
         + L"-" + std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count());
+    // Scope-bound cleanup for a temporary file; filesystem cleanup errors do not replace the original
+    // operation error.
+    //
+    // 临时文件的作用域清理，文件系统清理错误不覆盖原操作错误。
     struct Cleanup {
         std::filesystem::path path;
         ~Cleanup() { std::error_code ignored; std::filesystem::remove(path, ignored); }
@@ -228,6 +232,9 @@ void testWindowsImageDecoder() {
     const auto directory = std::filesystem::temp_directory_path() / (L"HiFace WIC 测试 "
         + std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(directory);
+    // Scope-bound cleanup of this operation's temporary directory tree, including exceptional exits.
+    //
+    // 在作用域结束时清理本次操作的临时目录树，覆盖异常退出。
     struct Cleanup { std::filesystem::path path;
         ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(path, ignored); }
     } cleanup{directory};

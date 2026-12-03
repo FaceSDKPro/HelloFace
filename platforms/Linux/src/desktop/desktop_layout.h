@@ -21,6 +21,9 @@ struct ScaledDisplayTransform {
                 int(std::floor(m[3]*(x+.5)+m[4]*(y+.5)+m[5]))};
     }
 };
+// Normalized display dimensions used by desktop/embedded layout decisions.
+//
+// 桌面/嵌入式布局判断使用的归一化显示尺寸。
 struct DesktopSize { int width, height; };
 inline DesktopSize landscapeSize(int width, int height, int available_width, int available_height, double scale = 1) {
     const int max_width = std::max(1, available_width), max_height = std::max(1, available_height);
@@ -29,6 +32,9 @@ inline DesktopSize landscapeSize(int width, int height, int available_width, int
     height = std::clamp(height, std::min(int(600 * scale), limit), limit);
     return {width, height};
 }
+// Responsive home-grid geometry with embedded single-column mode and bounded scroll positions.
+//
+// 包含嵌入式单列模式及受限滚动位置的响应式首页网格几何。
 struct HomeLayout {
     Rect viewport;
     int columns, rows, step, card_height, count;

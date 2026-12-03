@@ -1,10 +1,10 @@
 import Foundation
 import HiFace
 
-/// Counterpart of Android FaceFlowUi: shared stage, action, and outcome text for capture, liveness, and
-/// dynamic 1:1.
+/// Localized stage, action, and business-outcome text for capture, liveness, and verification. Map SDK
+/// values for presentation without duplicating acceptance logic.
 ///
-/// 对应 Android `FaceFlowUi`：统一采集、活体和动态 1:1 的阶段、动作及终态文案。
+/// 采集、活体及验证共用的阶段、动作和业务终态本地化文案，仅映射 SDK 值供展示，不重复实现通过逻辑。
 enum FaceFlowPresentation {
     static func guidance(for progress: FaceFlowProgress, capture: Bool) -> (title: String, speech: String?) {
         let title: String

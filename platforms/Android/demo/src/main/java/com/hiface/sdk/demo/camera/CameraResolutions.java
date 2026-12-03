@@ -18,11 +18,20 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Target VGA for preview. The selected tier controls the separate analysis stream.
+ * Resolution requests and selection policy for separate preview and analysis streams. Target VGA preview
+ * while the selected tier controls analysis input.
+ *
+ * 独立预览流与分析流的分辨率请求及选择策略；预览目标为 VGA，所选档位控制分析输入。
  */
 final class CameraResolutions {
     private static final Size SVGA = new Size(800, 600);
 
+    /**
+     * Named analysis-resolution requests; the camera negotiates an available size using the resolution
+     * policy.
+     *
+     * 分析分辨率的命名请求档位，实际可用尺寸仍经相机分辨率策略协商。
+     */
     enum Tier {
         LOW(640, 480), MEDIUM(1280, 960), HIGH(1440, 1080);
 

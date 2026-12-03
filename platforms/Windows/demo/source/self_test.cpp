@@ -15,6 +15,9 @@ namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+// Own only this self-test's isolated temporary directory and remove its tree when the test scope ends.
+//
+// 仅持有本次自测的隔离临时目录，并在测试作用域结束时清理目录树。
 struct TemporaryDirectory {
     std::filesystem::path path = std::filesystem::temp_directory_path()
         / std::filesystem::u8path("HiFace Windows 测试 " + std::to_string(
@@ -126,12 +129,12 @@ void runSelfTest() {
         CameraFrame camera{112, 112, HIFACE_YUV_RANGE_VIDEO, HIFACE_YUV_MATRIX_BT601,
             std::vector<uint8_t>(112 * 112 * 3 / 2, 128)};
         require(sdk.process(camera).faces.empty(), "Expected no face in synthetic NV12");
-        sdk.beginFlow(FlowOptions{});
+        sdk.startFlow(FlowOptions{});
         require(sdk.flowActive(), "Guided enrollment did not start");
         require(sdk.process(camera).flow_active, "No-face frame should keep guided capture active");
         sdk.cancelFlow(); sdk.cancelFlow();
         require(!sdk.flowActive() && sdk.count() == 1, "Cancellation must not insert a person");
-        sdk.beginFlow(FlowOptions{});
+        sdk.startFlow(FlowOptions{});
         require(!sdk.process(camera, [] { return false; }).flow_active && sdk.count() == 1,
             "Closed request must release enrollment admission without writing a person");
         sdk.setLiveness(true); sdk.process(camera); sdk.setLiveness(false);
@@ -142,18 +145,18 @@ void runSelfTest() {
         require(flowConfig(flow).mode == HIFACE_FLOW_ACTION_LIVENESS && flowConfig(flow).final_capture_timeout_ms == 3000,
             "Zero-action liveness must retain the Core silent-liveness final stage");
         sdk.useSearch(false); sdk.configureDetection(10, true);
-        sdk.beginFlow(flow); require(sdk.process(camera).flow_active, "Silent liveness must accept camera frames"); sdk.cancelFlow();
+        sdk.startFlow(flow); require(sdk.process(camera).flow_active, "Silent liveness must accept camera frames"); sdk.cancelFlow();
         flow.actions = {HIFACE_ACTION_BLINK, HIFACE_ACTION_BLINK, HIFACE_ACTION_NOD_HEAD, HIFACE_ACTION_MOUTH_OPEN};
-        sdk.beginFlow(flow); sdk.process(camera); sdk.cancelFlow();
+        sdk.startFlow(flow); sdk.process(camera); sdk.cancelFlow();
         flow.kind = FlowKind::Verification; flow.reference = encodeFeature(feature);
         require(flowConfig(flow, &feature).mode == HIFACE_FLOW_FACE_AUTHENTICATION, "Verification with liveness mode mismatch");
-        sdk.beginFlow(flow); sdk.process(camera); sdk.cancelFlow();
+        sdk.startFlow(flow); sdk.process(camera); sdk.cancelFlow();
         flow.silent_liveness = false;
         require(flowConfig(flow, &feature).mode == HIFACE_FLOW_FACE_VERIFICATION, "Verification without liveness mode mismatch");
-        sdk.beginFlow(flow); require(!sdk.process(camera, [] { return false; }).flow_active, "Cancelled verification stayed active");
+        sdk.startFlow(flow); require(!sdk.process(camera, [] { return false; }).flow_active, "Cancelled verification stayed active");
         bool invalid = false;
         flow.actions.push_back(HIFACE_ACTION_BLINK);
-        try { sdk.beginFlow(flow); } catch (const std::exception&) { invalid = true; }
+        try { sdk.startFlow(flow); } catch (const std::exception&) { invalid = true; }
         require(invalid && !sdk.flowActive(), "More than four actions must fail before acquiring the flow slot");
         SearchOptions search; search.multi_face = true;
         invalid = false; try { sdk.configureSearch(search); } catch (const std::exception&) { invalid = true; }

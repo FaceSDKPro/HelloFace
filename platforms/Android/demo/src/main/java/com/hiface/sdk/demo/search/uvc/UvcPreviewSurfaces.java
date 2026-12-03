@@ -6,7 +6,12 @@ import android.view.TextureView;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Owns preview surfaces on main until native cleanup completes. 中文：排空后才能释放预览资源。 */
+/**
+ * Main-thread owner of preview Surfaces/textures. Retain them until native capture cleanup has drained
+ * before releasing display resources.
+ *
+ * 主线程中的预览 Surface/纹理持有者；先保留到原生采集清理排空，再释放显示资源。
+ */
 final class UvcPreviewSurfaces {
     private final List<Surface> surfaces = new ArrayList<>(2);
     private final List<SurfaceTexture> detachedTextures = new ArrayList<>(2);

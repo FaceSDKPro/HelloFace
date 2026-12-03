@@ -50,10 +50,11 @@ import com.hiface.sdk.frame.YuvColorMatrix;
 import com.hiface.sdk.frame.YuvColorRange;
 
 /**
- * Feeds RGB UVC YUV directly into SDK guided capture, without the built-in camera or screenshots.
- * Enrollment makes no IR verdict; the search session combines identity and IR liveness.
+ * Feed RGB UVC YUV directly to SDK guided capture, then stage one sample for explicit enrollment
+ * confirmation. No built-in camera or screenshot path is involved; this page makes no IR verdict, which
+ * belongs to paired identity/IR search.
  *
- * 中文：录入仅用 RGB，IR 与身份联合判定仍由双目搜索完成。
+ * 直接将 RGB UVC YUV 送入 SDK 引导采集，再暂存一份样本供明确录入确认；不使用内置相机或截图，此页不作 IR 判定，身份/IR 联合判定归属配对搜索。
  */
 public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
     private static final String GROUP = "uvcEnrollmentGroup";

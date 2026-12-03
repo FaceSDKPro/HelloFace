@@ -4,7 +4,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/** Main-thread close barrier shared across search, enrollment and recreation. 中文：等待旧采集完全排空。 */
+/**
+ * Main-thread close barrier shared by search, enrollment, and Activity recreation. Delay replacement
+ * capture until the old native capture has fully drained.
+ *
+ * 搜索、录入及 Activity 重建共用的主线程关闭屏障；旧原生采集完全排空后才允许替代采集启动。
+ */
 final class UvcCameraCloseBarrier {
     // Global pending blocks all pages; per-owner counts prevent one owner releasing another.
     private static int pending;

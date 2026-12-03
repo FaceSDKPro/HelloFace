@@ -28,6 +28,11 @@ const IMAGE_PREFETCH_COUNT: number = 5;
 const PARSE_YIELD_SIZE: number = 100;
 const MAX_IMAGE_BYTES: number = 20 * 1024 * 1024;
 
+/**
+ * Manifest envelope fields checked before importing feature or image entries.
+ *
+ * 导入特征或图片条目前校验的清单外层字段。
+ */
 interface DemoManifestHeader {
   schemaVersion: number;
   entryCount: number;
@@ -36,6 +41,11 @@ interface DemoManifestHeader {
   imageFormat?: string;
 }
 
+/**
+ * One HF1 JSON import record including identity metadata and update time.
+ *
+ * 包含身份资料及更新时间的一条 HF1 JSON 导入记录。
+ */
 interface FeatureJsonEntry {
   faceId: string;
   feature: string;
@@ -44,6 +54,11 @@ interface FeatureJsonEntry {
   updateTimeMillis: number;
 }
 
+/**
+ * One image-import source URL with the metadata assigned after successful extraction.
+ *
+ * 一条图片导入来源 URL，以及成功提取后使用的资料。
+ */
 interface ImageJsonEntry {
   faceId: string;
   imageUrl: string;
@@ -52,17 +67,32 @@ interface ImageJsonEntry {
   updateTimeMillis: number;
 }
 
+/**
+ * Download outcome associating encoded bytes with its manifest record and request token.
+ *
+ * 将编码字节与清单记录、请求标记关联的下载结果。
+ */
 interface DownloadedImage {
   token: number;
   entry: ImageJsonEntry;
   bytes?: ArrayBuffer;
 }
 
+/**
+ * Request token and download Promise retained until ordered importer consumption or cancellation.
+ *
+ * 保留到导入器有序消费或取消的请求标记及下载 Promise。
+ */
 interface PendingDownload {
   token: number;
   task: Promise<DownloadedImage>;
 }
 
+/**
+ * Immutable processed/total/committed/failed counters for the current import UI update.
+ *
+ * 当前导入 UI 更新使用的不可变处理数、总数、已提交数和失败数。
+ */
 export class FaceSearchImportProgress {
   readonly processed: number;
   readonly total: number;
@@ -77,6 +107,12 @@ export class FaceSearchImportProgress {
   }
 }
 
+/**
+ * Final committed/failure counts and cooperative-stop flag; completed batches remain stored after
+ * stopping.
+ *
+ * 最终已提交/失败计数及协作式停止标志，停止后已完成批次仍保留。
+ */
 export class FaceSearchImportSummary {
   readonly imported: number;
   readonly failed: number;

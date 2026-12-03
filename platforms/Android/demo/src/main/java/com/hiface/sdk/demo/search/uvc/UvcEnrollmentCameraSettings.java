@@ -12,7 +12,12 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.hiface.sdk.demo.R;
 import java.util.List;
 
-/** RGB-only enrollment settings; restore address/VID/PID rather than indices. 中文：录入不选择 IR 相机。 */
+/**
+ * RGB-only enrollment form restoring the attachment by address/VID/PID rather than enumeration index.
+ * Enrollment does not select an IR camera.
+ *
+ * 仅 RGB 录入表单，按地址/VID/PID 恢复设备而非枚举下标；录入不选择 IR 相机。
+ */
 final class UvcEnrollmentCameraSettings {
     static final String STREAM_KEY = "enrollStream";
     private static final String DEVICE = "enrollUvcDevice", VENDOR = "enrollUvcVendor", PRODUCT = "enrollUvcProduct",

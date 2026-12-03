@@ -4,15 +4,21 @@ import { FaceAction, FaceFlowProgress, FaceFlowStage, FaceFlowOutcome } from 'hi
 const ACTION_TIMEOUT_MILLIS: number = 3000;
 const FACE_ACQUISITION_TIMEOUT_MILLIS: number = 10000;
 
+/**
+ * Display title and optional spoken prompt derived from SDK flow progress.
+ *
+ * 由 SDK 流程进度生成的展示标题及可选语音提示。
+ */
 export interface FaceFlowGuidance {
   title: string;
   speech?: string;
 }
 
 /**
- * Flow guidance corresponding to Android FaceFlowUi / CaptureStatusUi.
+ * Localized guidance, speech prompts, progress detail, and outcome text derived from SDK flow values.
+ * Rendering and visual countdowns do not implement SDK acceptance decisions.
  *
- * 与 Android FaceFlowUi / CaptureStatusUi 对应的流程提示。
+ * 从 SDK 流程值生成本地化引导、语音提示、进度详情及终态文字，绘制及可视倒计时不实现 SDK 通过判定。
  */
 export class FaceFlowUi {
   static guidance(progress: FaceFlowProgress, capture: boolean): FaceFlowGuidance {

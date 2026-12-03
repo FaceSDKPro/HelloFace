@@ -47,6 +47,12 @@ final class FaceSearchOverlayState {
         this.unmatchedLabel = unmatchedLabel;
     }
 
+    /**
+     * Held display score tied to its face, source frame, and expiry deadline. Finality and liveness
+     * rejection are presentation state, not reusable identity authorization.
+     *
+     * 与人脸、来源帧及过期时间绑定的暂存展示分数；终态及活体拒绝标志是展示状态，不能复用作身份放行依据。
+     */
     private final class Score {
         final FaceSearchFace face;
         final long frameId, deadline;

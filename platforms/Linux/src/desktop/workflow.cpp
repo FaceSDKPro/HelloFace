@@ -273,7 +273,7 @@ void FaceWorkflow::clearReference() {
     std::fill(reference_.begin(), reference_.end(), 0); reference_id.clear(); has_reference_ = reference_from_captured_ = false;
     aligned_preview.reset(); status = "Verification reference cleared";
 }
-void FaceWorkflow::beginFlow(char mode) {
+void FaceWorkflow::startFlow(char mode) {
     if (mode == 'V') require(has_reference_, "Capture, load a photo, or select a gallery reference first");
     if (mode == 'E' && !enrollment_id_.empty()) {
         uint32_t exists = 0; check(hiface_search_contains_v1(database_.handle, enrollment_id_.c_str(), &exists), "check enrollment ID");
@@ -306,7 +306,7 @@ void FaceWorkflow::beginFlow(char mode) {
 void FaceWorkflow::action(char key) {
     if (key == 'X' || key == 'D') { cancelImport(); stop(); status = "Detection running"; return; }
     require(!importing_, "Stop the import before starting another operation");
-    if (key == 'C' || key == 'E' || key == 'L' || key == 'V') { beginFlow(key); return; }
+    if (key == 'C' || key == 'E' || key == 'L' || key == 'V') { startFlow(key); return; }
     if (key == 'S') {
         stop();
         loadModels(session_, "", settings_.search_liveness && !settings_.search_multi);

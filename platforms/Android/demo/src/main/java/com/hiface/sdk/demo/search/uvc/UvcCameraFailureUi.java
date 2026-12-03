@@ -3,7 +3,12 @@ package com.hiface.sdk.demo.search.uvc;
 import com.facesdkpro.uvccamera.CameraFailure;
 import com.hiface.sdk.demo.R;
 
-/** Shared actionable camera failures; technical/native details stay in diagnostic logs. */
+/**
+ * Map camera failures to actionable Demo guidance while keeping technical/native detail in diagnostic
+ * logs.
+ *
+ * 将相机失败映射为可操作的 Demo 提示，技术/原生详情留在诊断日志。
+ */
 final class UvcCameraFailureUi {
     private UvcCameraFailureUi() {
     }

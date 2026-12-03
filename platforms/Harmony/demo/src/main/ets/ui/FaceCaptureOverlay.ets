@@ -4,9 +4,10 @@ const STATUS_TEXT_SIZE_VP: number = 23;
 const STATUS_TEXT_GAP_VP: number = 12;
 const STATUS_TEXT_HORIZONTAL_MARGIN_VP: number = 24;
 /**
- * Circular opening, guidance, and countdown matching Android FaceCaptureOverlayView.
+ * Draw the circular preview opening, guidance text, and visual countdown ring. Geometry matches the Demo
+ * capture layout without modifying camera pixels sent to the SDK.
  *
- * 与 Android FaceCaptureOverlayView 一致的圆孔、引导和倒计时。
+ * 绘制圆形预览开口、引导文字及可视倒计时环；几何对齐 Demo 采集布局，不修改送入 SDK 的相机像素。
  */
 export class FaceCaptureOverlay {
   static draw(context: CanvasRenderingContext2D, width: number, height: number,

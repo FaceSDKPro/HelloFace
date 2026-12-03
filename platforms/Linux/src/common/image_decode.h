@@ -1,6 +1,9 @@
 #pragma once
 #include "sdk_helpers.h"
 namespace hiface_linux_demo {
+// Photo-decoding intent selecting capture or image-search input limits.
+//
+// 选择采集或图片搜索输入限制的照片解码用途。
 enum class PhotoMode { Capture, Search };
 Image decodePhotoBytes(const uint8_t* data, size_t size, PhotoMode mode);
 Image readImage(const char* path);

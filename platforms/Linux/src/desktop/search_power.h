@@ -8,10 +8,17 @@
 #include <utility>
 
 namespace hiface_linux_demo {
+// Keep target phase across late camera arrivals; discard missed slots after a stall instead of bursting.
+//
+// 相机到帧偏晚时保留目标相位；停顿后丢弃错过的时段，不补偿突发。
+inline int64_t advanceSearchDeadline(int64_t previous, int64_t now, int64_t interval) {
+    return now >= previous && now - previous < interval ? previous + interval : now + interval;
+}
 // Preview is independent of the SDK's unchanged 200 ms idle analysis cadence.
 //
 // 预览独立于 SDK 保持不变的 200 ms 待机分析节奏。
 inline constexpr int kSearchActivePreviewFps = 20;
+inline constexpr int64_t kSearchActiveAnalysisIntervalMs = 50;
 inline constexpr int kSearchIdlePreviewFps = 10;
 inline constexpr int64_t kSearchIdlePreviewIntervalMs = 1000 / kSearchIdlePreviewFps;
 inline int captureFrameRate(int configured, bool idle) {
@@ -44,7 +51,7 @@ public:
     void reset() { last_frame_ = no_face_since_ = -1; idle_ = false; light_.reset(); }
     bool idle() const { return idle_; }
     bool lightOn() const { return light_.on(); }
-    int64_t analysisInterval() const { return idle_ ? HIFACE_IDLE_FRAME_INTERVAL_MS : 125; }
+    int64_t analysisInterval() const { return idle_ ? HIFACE_IDLE_FRAME_INTERVAL_MS : kSearchActiveAnalysisIntervalMs; }
 private:
     int64_t last_frame_ = -1, no_face_since_ = -1;
     bool idle_ = false;

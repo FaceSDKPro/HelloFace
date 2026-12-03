@@ -7,11 +7,17 @@ import androidx.annotation.Nullable;
 import com.hiface.sdk.flow.FaceAction;
 import com.hiface.sdk.flow.FaceFlowResult;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Demo navigation payloads contain IDs/options and display results; features stay in the store. */
-public final class RecognitionFlowContract {
+/**
+ * Demo navigation contract carrying reference IDs, option snapshots, outcome status, bounded display
+ * JPEGs, and optional private video paths. RESULT_OK only indicates that a result was returned.
+ *
+ * Demo 导航协议传递参考 ID、选项快照、业务终态、受限展示 JPEG 及可选的私有视频路径。RESULT_OK 仅表示已返回结果。
+ */
+public final class FaceFlowContract {
     public static final String FACE_ID = "recognition.faceId";
     public static final String ACTIONS = "recognition.actions";
     public static final String SILENT = "recognition.silent";
@@ -19,12 +25,17 @@ public final class RecognitionFlowContract {
     public static final String STATUS = "recognition.result.status";
     // Optional full view of the SDK's terminal frame, including on business rejection.
     public static final String FRAME_JPEG = "recognition.result.frameJpeg";
+    // Absent if the SDK returned no video. Independent of the business outcome in STATUS.
+    public static final String VIDEO_SAVE_STATUS = "recognition.result.videoSaveStatus";
+    // Absolute path readable by the host app, present only after a successful save.
+    public static final String VIDEO_PATH = "recognition.result.videoPath";
+    public static final String VIDEO_SAVED = "saved", VIDEO_SAVE_FAILED = "failed";
     public static final String PASSED = "passed", REJECTED = "rejected", ERROR = "error", CANCELED = "canceled";
     // Leave room for concurrent transactions in Android's shared Binder buffer.
     private static final int MAX_RESULT_JPEG_BYTES = 256 * 1024;
     private static final int MAX_FRAME_SIDE = 720;
 
-    private RecognitionFlowContract() {
+    private FaceFlowContract() {
     }
 
     public static Intent configure(Intent intent, List<FaceAction> actions, boolean silent) {
@@ -60,6 +71,14 @@ public final class RecognitionFlowContract {
     /** A business outcome can carry an image even when the flow did not pass. */
     public static Intent result(String message, FaceFlowResult flow) {
         return result(message, flow.isPassed() ? PASSED : REJECTED, flow.getFrameJpeg());
+    }
+
+    static Intent withVideoSave(Intent result, @Nullable File saved) {
+        Intent data = new Intent(result);
+        if (saved == null) {
+            return data.putExtra(VIDEO_SAVE_STATUS, VIDEO_SAVE_FAILED);
+        }
+        return data.putExtra(VIDEO_SAVE_STATUS, VIDEO_SAVED).putExtra(VIDEO_PATH, saved.getAbsolutePath());
     }
 
     static Intent result(String message, String status, @Nullable byte[] frameJpeg) {

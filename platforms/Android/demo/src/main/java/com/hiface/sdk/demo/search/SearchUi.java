@@ -165,6 +165,12 @@ public final class SearchUi {
         });
     }
 
+    /**
+     * Height-limited form scroller that leaves room for dialog actions and the software keyboard on
+     * small screens.
+     *
+     * 限制表单高度的滚动容器，在小屏上为弹窗操作和软键盘留出空间。
+     */
     static final class FormScrollView extends ScrollView {
         private int maximumHeight;
 
@@ -330,6 +336,11 @@ public final class SearchUi {
         }
     }
 
+    /**
+     * Paired Material input container/editor with shared trimming and validation-error handling.
+     *
+     * 成对的 Material 输入容器与编辑器，共用去除首尾空白和校验错误处理。
+     */
     static final class Input {
         final TextInputLayout box;
         final TextInputEditText edit;

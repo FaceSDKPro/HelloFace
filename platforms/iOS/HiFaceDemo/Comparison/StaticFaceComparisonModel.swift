@@ -3,6 +3,9 @@ import HiFace
 import SwiftUI
 @preconcurrency import UIKit
 
+/// Independent photo-slot identity used for selection, task ownership, and per-slot generation tracking.
+///
+/// 独立照片槽位标识，用于选择、任务持有和各槽位代次跟踪。
 enum ComparisonSide: String, Identifiable {
     case left
     case right
@@ -11,6 +14,10 @@ enum ComparisonSide: String, Identifiable {
     var title: String { self == .left ? DemoL10n.text("照片 1") : DemoL10n.text("照片 2") }
 }
 
+/// Presentation state for one photo slot. Only a successfully extracted feature makes it eligible for
+/// comparison.
+///
+/// 单个照片槽位的展示状态；只有成功提取的特征才允许参与比对。
 struct ComparisonPhotoState {
     var preview: CGImage?
     // Only a successful extraction makes a slot eligible for feature-to-feature comparison.

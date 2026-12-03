@@ -13,6 +13,12 @@ const CONTOURS: number[][] = [
   [168, 6, 6, 197, 197, 195, 195, 5, 5, 4, 4, 1, 1, 19, 19, 94, 94, 2, 98, 97, 97, 2, 2, 326, 326, 327]
 ];
 
+/**
+ * Canvas renderer for SDK detection bounds/landmarks with the same fitted/mirrored coordinates as the
+ * preview. No detection or identity decision occurs in drawing.
+ *
+ * 按与预览一致的适配/镜像坐标绘制 SDK 检测框及关键点；绘图不执行检测或身份判定。
+ */
 export class FaceDetectionOverlay {
   static draw(context: CanvasRenderingContext2D, detection: FaceDetectionResult,
     width: number, height: number, mirrored: boolean): void {

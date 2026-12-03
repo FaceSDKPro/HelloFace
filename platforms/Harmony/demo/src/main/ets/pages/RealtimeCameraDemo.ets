@@ -63,10 +63,16 @@ const CAPTURE_STABLE_COUNTDOWN_MILLIS: number = 700;
 const CAMERA_LOG_DOMAIN: number = 0xFF00;
 const CAMERA_LOG_TAG: string = 'HiFaceCamera';
 const SEARCH_ACTIVE_FPS: number = 20;
-const SEARCH_ACTIVE_ANALYSIS_FPS: number = 15;
+const SEARCH_ACTIVE_ANALYSIS_FPS: number = 20;
 const SEARCH_IDLE_FPS: number = 10;
 const SEARCH_IDLE_ANALYSIS_FPS: number = 5;
 
+/**
+ * ArkUI frame callback forwarding to the current overlay drawing action without owning SDK or camera
+ * resources.
+ *
+ * 转发当前叠加层绘制操作的 ArkUI 帧回调，不持有 SDK 或相机资源。
+ */
 class OverlayFrameCallback extends FrameCallback {
   private readonly draw: () => void;
 
@@ -565,7 +571,7 @@ export struct RealtimeCameraDemo {
               .onClick(() => {
                 this.resultVisible = false;
                 this.resultRetryVisible = false;
-                if (this.cameraReady) this.startSelectedFlow();
+                if (this.cameraReady) this.startFlow();
                 else this.onSurfaceReady();
               })
           }
@@ -638,7 +644,7 @@ export struct RealtimeCameraDemo {
         this.drawOverlay();
         if (this.cameraReady && !this.switchingCamera && !this.flowBusy && !this.flowActive &&
           !this.captureAwaitingConfirmation && !this.resultVisible && !this.searchSettingsVisible) {
-          this.startSelectedFlow();
+          this.startFlow();
         }
       },
       (frame: Yuv420Frame): Promise<void> => {
@@ -746,7 +752,7 @@ export struct RealtimeCameraDemo {
           this.drawOverlay();
         } else if (restartFlow && this.cameraReady && !this.resultVisible) {
           if (preserveSearch) this.resumeSearch();
-          else this.startSelectedFlow();
+          else this.startFlow();
         } else {
           this.updateModeGuidance(selectedMode);
         }
@@ -843,7 +849,7 @@ export struct RealtimeCameraDemo {
    *
    * 仅在页面活动、相机就绪且没有运行中/启动中的流程时放行；分派到所选 SDK 能力，尽量复用搜索，并保留不可恢复的搜索错误。
    */
-  private startSelectedFlow(): void {
+  private startFlow(): void {
     if (!this.isPageActive() || this.flowBusy || this.flowActive) return;
     if (this.isSearchMode() && this.lastSearchError !== undefined &&
       !FaceSearchStatusUi.canResumeSearch(this.lastSearchError)) return;
@@ -881,7 +887,7 @@ export struct RealtimeCameraDemo {
    *
    * 先结束旧请求，再恢复分析并标记启动中；返回本轮业务代次，供所有回调与异步启动绑定检查。
    */
-  private prepareGuidedFlow(): number {
+  private prepareFlowStart(): number {
     this.resultVisible = false;
     this.resultRetryVisible = false;
     this.cancelFlow();
@@ -904,7 +910,7 @@ export struct RealtimeCameraDemo {
     this.libraryGeneration += 1;
     this.libraryBusy = false;
     this.enrollmentError = '';
-    const generation: number = this.prepareGuidedFlow();
+    const generation: number = this.prepareFlowStart();
     this.guideState = DemoL10n.text("准备人脸采集");
     this.resultState = DemoL10n.text("正在加载所需模型…");
     await this.awaitFlowStart(
@@ -929,7 +935,7 @@ export struct RealtimeCameraDemo {
       this.cameraController?.pauseAnalysis();
       return;
     }
-    const generation: number = this.prepareGuidedFlow();
+    const generation: number = this.prepareFlowStart();
     this.guideState = DemoL10n.text("准备 1:1 验证");
     this.resultState = DemoL10n.text("正在准备活体与验证…");
     const actions: ReadonlyArray<FaceAction> | undefined = await this.prepareChallengeActions(
@@ -951,7 +957,7 @@ export struct RealtimeCameraDemo {
    * 无需身份基准地启动独立活体；提供动作配置时优先使用，否则准备 Demo 挑战，仅在本轮仍有效时接纳返回的请求句柄。
    */
   private async startLiveness(): Promise<void> {
-    const generation: number = this.prepareGuidedFlow();
+    const generation: number = this.prepareFlowStart();
     this.guideState = DemoL10n.text("准备活体检测");
     this.resultState = DemoL10n.text("正在准备活体检测…");
     const actions: ReadonlyArray<FaceAction> | undefined = await this.prepareChallengeActions(
@@ -972,7 +978,7 @@ export struct RealtimeCameraDemo {
     if (this.lastSearchError !== undefined && !FaceSearchStatusUi.canResumeSearch(this.lastSearchError)) return;
     this.lastSearchError = undefined;
     if (this.activeSearchSession === undefined) {
-      this.startSelectedFlow();
+      this.startFlow();
       return;
     }
     this.searchRetryVisible = false;
@@ -1345,7 +1351,7 @@ export struct RealtimeCameraDemo {
     await this.releaseCapturedFace();
     if (!this.visible || generation !== this.flowGeneration) return;
     if (this.albumCandidate !== undefined) { this.onPickAnother(); return; }
-    if (this.cameraReady) this.startSelectedFlow();
+    if (this.cameraReady) this.startFlow();
     else if (this.surfaceAvailable) this.onSurfaceReady();
   }
 
@@ -1645,7 +1651,7 @@ export struct RealtimeCameraDemo {
       this.searchPausedForSettings = false;
     } else if (this.cameraReady && !this.flowBusy && !this.flowActive) {
       // 后台会关闭旧会话，返回后取消草稿也需恢复搜索。
-      this.startSelectedFlow();
+      this.startFlow();
     }
   }
 
@@ -1667,7 +1673,7 @@ export struct RealtimeCameraDemo {
       } else {
         this.updateModeGuidance(this.currentMode);
         this.drawOverlay();
-        if (this.cameraReady) this.startSelectedFlow();
+        if (this.cameraReady) this.startFlow();
       }
       return;
     }
@@ -1785,14 +1791,14 @@ export struct RealtimeCameraDemo {
     this.searchOverlayExpirySchedule.clear();
   }
 
-  /** 合并同一 UI 帧内的多次绘制请求，避免每个检测/搜索回调都立即重绘 Canvas。 */
+  /**
+   * Coalesce SDK callbacks into one repaint. Format result text only when that repaint consumes the
+   * latest state, so preview/progress/result callbacks do not repeat UI work in the same display frame.
+   *
+   * 将 SDK 回调合并为一次绘制；仅在绘制消费最新状态时生成文案，避免预览/进度/结果回调在同一显示帧内重复更新 UI。
+   */
   private drawOverlay(): void {
-    const resultText: string = this.isSearchMode() ? this.searchOverlayState.resultText() : '';
-    if (this.searchResultText !== resultText) this.searchResultText = resultText;
-    const caption: string = this.isSearchMode() ? this.searchOverlayState.bestScoreCaption(
-      this.currentMode !== RealtimeMode.SEARCH_MULTI && this.searchConfiguration.needsLiveness) : '';
-    if (this.searchMatchCaption !== caption) this.searchMatchCaption = caption;
-    if (this.overlayFramePending) return;
+    if (!this.visible || this.overlayFramePending) return;
     this.overlayFramePending = true;
     try {
       this.getUIContext().postFrameCallback(this.overlayFrameCallback);
@@ -1805,6 +1811,17 @@ export struct RealtimeCameraDemo {
   private drawOverlayFrame(): void {
     this.overlayFramePending = false;
     if (!this.visible) return;
+    const searching: boolean = this.isSearchMode();
+    const now: number = this.monotonicMillis();
+    // Expiry and result text must use the same paint time, including delayed UI frames.
+    //
+    // 到期判断与结果文案使用同一绘制时刻，UI 帧延迟时也同步清除过期身份与评分。
+    if (searching) this.searchOverlayState.expire(now);
+    const resultText: string = searching ? this.searchOverlayState.resultText() : '';
+    if (this.searchResultText !== resultText) this.searchResultText = resultText;
+    const caption: string = searching ? this.searchOverlayState.bestScoreCaption(
+      this.currentMode !== RealtimeMode.SEARCH_MULTI && this.searchConfiguration.needsLiveness) : '';
+    if (this.searchMatchCaption !== caption) this.searchMatchCaption = caption;
     if (this.previewWidth <= 0 || this.previewHeight <= 0) return;
     const bounds: CameraPreviewBounds = this.previewBounds();
     const width: number = this.isGuidedMode() ? this.previewWidth : bounds.width;
@@ -1821,7 +1838,7 @@ export struct RealtimeCameraDemo {
       FaceDetectionOverlay.draw(context, detection, width, height, this.shouldMirrorCoordinates());
     } else if (this.isSearchMode()) {
       FaceSearchOverlay.draw(context, this.searchOverlayState, width, height,
-        this.shouldMirrorCoordinates(), this.monotonicMillis());
+        this.shouldMirrorCoordinates(), now);
     }
   }
 

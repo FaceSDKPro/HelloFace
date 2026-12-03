@@ -7,7 +7,7 @@ import Foundation
 struct CameraResolutionPolicyTests {
     static func main() {
         precondition(CameraFrameRatePolicy.searchPreviewRates == [20, 10])
-        precondition(CameraFrameRatePolicy.searchActive.analysis == 15 && CameraFrameRatePolicy.searchIdle.analysis == 5)
+        precondition(CameraFrameRatePolicy.searchActive.analysis == 20 && CameraFrameRatePolicy.searchIdle.analysis == 5)
         let limit = CameraFrameSize(width: 1920, height: 1080)
         func option(_ width: Int, _ height: Int, fov: Float = 60) -> CameraFormatOption {
             CameraFormatOption(size: CameraFrameSize(width: width, height: height), fieldOfView: fov)
@@ -34,9 +34,9 @@ struct CameraResolutionPolicyTests {
         precondition(select([option(1280, 720, fov: 50), option(1280, 720, fov: 65)], .medium) == 1)
         precondition(select([option(1280, 720), option(1280, 720)], .medium) == 0)
 
-        // Fixed-30-FPS Mac cameras must work on ordinary screens and with 15/5 FPS search analysis.
+        // Fixed-30-FPS Mac cameras must work on ordinary screens and with 20/5 FPS search analysis.
         //
-        // Mac 固定 30 FPS 摄像头能用于普通页面，也必须能用于 15/5 FPS 搜索分析。
+        // Mac 固定 30 FPS 摄像头能用于普通页面，也必须能用于 20/5 FPS 搜索分析。
         func captureOption(_ width: Int, _ height: Int, minimum: Double, maximum: Double) -> CameraFormatOption {
             CameraFormatOption(
                 size: CameraFrameSize(width: width, height: height),
@@ -160,6 +160,20 @@ struct CameraResolutionPolicyTests {
                 }
             }
         }
-        print("Camera resolution/frame-rate/zoom policy: targeted checks and \(combinations) format combinations passed")
+        for producerRate in [20.0, 24.0, 25.0, 30.0, 60.0] {
+            var cadence = CameraFrameCadence()
+            let accepted = (0...Int(producerRate * 4)).filter {
+                cadence.accepts(timestamp: Double($0) / producerRate, interval: 1 / 20)
+            }.count
+            precondition(accepted == 81, "Non-divisor camera rates must retain 20 FPS analysis")
+            precondition(cadence.accepts(timestamp: 10, interval: 1 / 20))
+            precondition(!cadence.accepts(timestamp: 10, interval: 1 / 20), "No catch-up burst after a stall")
+            cadence.reset()
+            precondition(cadence.accepts(timestamp: 10.001, interval: 1 / 20))
+            precondition(cadence.accepts(timestamp: 1, interval: 1 / 20), "A restarted camera clock resets cadence")
+        }
+        var idleCadence = CameraFrameCadence()
+        precondition((0...40).filter { idleCadence.accepts(timestamp: Double($0) / 10, interval: 0.2) }.count == 21)
+        print("Camera resolution/frame-rate/zoom/cadence policy: targeted checks and \(combinations) format combinations passed")
     }
 }

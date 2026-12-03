@@ -5,6 +5,10 @@
 #include <memory>
 
 namespace hiface_linux_demo {
+// Owned gallery record with metadata, optional requested HF1 text, display similarity, and portrait
+// reference. Callers choose whether database reads include feature payloads.
+//
+// 独立持有的库记录，含资料、按需读取的 HF1、展示相似度及头像引用；调用方决定查询是否包含特征负载。
 struct GalleryEntry {
     std::string id, feature, group, tag;
     int64_t updated = 0;

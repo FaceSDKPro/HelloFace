@@ -6,6 +6,9 @@
 #include <vector>
 
 namespace hiface_demo {
+// Current Media Foundation device display name and symbolic link used for selection/opening.
+//
+// 当前 Media Foundation 设备的展示名及用于选择/打开的符号链接。
 struct CameraDevice { std::wstring name, symbolic_link; };
 // Media Foundation camera owner used by the Demo worker with COM initialized. Keep the latest pending
 // capture and copy frames into caller-owned storage; SDK inference and outcome decisions are outside this

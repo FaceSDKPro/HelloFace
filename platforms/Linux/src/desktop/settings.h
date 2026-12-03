@@ -9,6 +9,9 @@ namespace hiface_linux_demo {
 // 桌面与板端显式选择，不能仅凭屏幕分辨率推断运行环境。
 bool embeddedDisplay();
 int initialCameraRotation();
+// Requested camera width/height pair used by presets and settings comparison.
+//
+// 预设及设置比较使用的请求相机宽/高对。
 struct CameraSize {
     int width, height;
     constexpr bool operator==(CameraSize other) const { return width == other.width && height == other.height; }
@@ -19,6 +22,10 @@ inline constexpr std::array<CameraSize, 3> embedded_camera_presets{{{640, 360}, 
 inline constexpr const auto& cameraPresets(bool embedded) {
     return embedded ? embedded_camera_presets : desktop_camera_presets;
 }
+// Validated Demo options for camera, detection, one-shot flows, and search. Persisted defaults are
+// separate from the current page's editable form snapshot.
+//
+// 经校验的 Demo 相机、检测、单次流程及搜索选项，持久默认值与当前页可编辑表单快照分离。
 struct DemoSettings {
     uint32_t detection_faces = 10;
     bool detailed = true, allow_multiple = true, verification_liveness = true;

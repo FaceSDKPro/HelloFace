@@ -22,6 +22,12 @@ import java.util.List;
  * 列表展示资料和可选私有头像；图片异步读取，不参与列表差分。
  */
 final class FaceSearchLibraryAdapter extends ListAdapter<Person, FaceSearchLibraryAdapter.Holder> {
+    /**
+     * Forwards the selected Face ID to the page for delete confirmation; row binding itself never
+     * deletes database data.
+     *
+     * 将选中的 Face ID 交给页面确认删除；列表绑定本身不删除数据库数据。
+     */
     interface OnDeleteListener {
         void onDelete(String faceId);
     }
@@ -49,6 +55,12 @@ final class FaceSearchLibraryAdapter extends ListAdapter<Person, FaceSearchLibra
         }
     };
 
+    /**
+     * Forwards the selected metadata row to the page-owned editor without performing persistence in the
+     * adapter.
+     *
+     * 将选中的资料行交给页面编辑器，Adapter 内不执行持久化。
+     */
     interface OnEditListener {
         void onEdit(Person person);
     }
@@ -149,6 +161,12 @@ final class FaceSearchLibraryAdapter extends ListAdapter<Person, FaceSearchLibra
         super.onViewRecycled(holder);
     }
 
+    /**
+     * RecyclerView row owner for metadata and its cancellable portrait load. Rebinding/recycling cancels
+     * the old request before releasing its Bitmap.
+     *
+     * RecyclerView 行中的资料及可取消头像加载持有者；重新绑定或回收前取消旧请求，再释放对应 Bitmap。
+     */
     static final class Holder extends RecyclerView.ViewHolder {
         private final TextView id;
         private final TextView group;

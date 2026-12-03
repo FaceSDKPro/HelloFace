@@ -84,12 +84,24 @@ bool tryOptionalX11Request(DisplayType* display, typename OptionalX11Request<Dis
     return sent && accepted;
 }
 
+// UI-thread native window/event/painting adapter composing DemoUi with published DesktopApp snapshots.
+// Its private implementation owns X11 resources, not SDK sessions.
+//
+// UI 线程原生窗口/事件/绘图适配器，组合 DemoUi 与 DesktopApp 发布快照；私有实现持有 X11 资源，不持有 SDK 会话。
 class DesktopWindow {
 public:
     DesktopWindow();
     ~DesktopWindow();
+    // Translate native window/input events into owned Demo commands using the current published
+    // snapshot. Dispatch those commands to DesktopApp outside this UI adapter.
+    //
+    // 按当前已发布快照将原生窗口/输入事件转换为独立 Demo 命令，交给适配器外的 DesktopApp 执行。
     std::vector<Command> events(const ViewState& state);
     bool open() const;
+    // Build and consume the UI scene on the window thread, retaining the supplied snapshot/image owners
+    // through drawing. Painting performs no SDK inference.
+    //
+    // 在窗口线程构建并消费 UI 场景，绘制完成前保留传入快照/图像持有者，不在绘制中执行 SDK 推理。
     void paint(const ViewState& state);
     void smokePage(unsigned page);
 private:

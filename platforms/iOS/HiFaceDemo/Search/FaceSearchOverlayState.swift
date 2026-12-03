@@ -10,10 +10,17 @@ import HiFace
 /// 与 Android Demo 一致：检测框保留 1.2 秒，评分保留 1 秒；只有连续 300 毫秒内
 /// 双向唯一且不拥挤的框才能借用旧评分。借用仅影响绘制，不是身份跟踪。
 struct FaceSearchOverlayState {
+    /// Visual pending/unmatched/matched category for a search box, independent of persistent identity
+    /// state.
+    ///
+    /// 搜索框的待定/未匹配/已匹配视觉类别，独立于持久身份状态。
     enum BoxColor: Equatable {
         case pending, unmatched, matched
     }
 
+    /// Text and color presentation for one search box, with optional score caption.
+    ///
+    /// 一个搜索框的文字与颜色展示，可附带分数说明。
     struct Box {
         let color: BoxColor
         let title: String
@@ -21,6 +28,10 @@ struct FaceSearchOverlayState {
         var caption: String? = nil
     }
 
+    /// Held score tied to its face, source frame, and expiry. Final-result and liveness flags prevent
+    /// intermediate callbacks from replacing completed display state.
+    ///
+    /// 与人脸、来源帧和过期时间绑定的暂存分数；终态及活体标志防止中间回调覆盖已完成展示状态。
     private struct Score {
         let face: FaceSearchFace
         let frameID: UInt64

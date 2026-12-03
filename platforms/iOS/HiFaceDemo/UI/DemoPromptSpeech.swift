@@ -1,6 +1,9 @@
 import AVFoundation
 
-/// Speaks each changed prompt in the language of the screen.
+/// Screen-owned speech engine speaking changed guidance in the screen language. Deduplicate repeated
+/// prompts and stop/release playback with the owning screen.
+///
+/// 页面持有的语音引擎，以页面语言播放变化后的引导；去重重复提示，并随页面停止/释放播放。
 @MainActor
 final class DemoPromptSpeech: NSObject, AVSpeechSynthesizerDelegate {
     private static var finishingPrompt: DemoPromptSpeech?

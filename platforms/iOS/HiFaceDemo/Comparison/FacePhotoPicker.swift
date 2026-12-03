@@ -5,6 +5,11 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// PHPicker bridge decoding one authorized photo to upright, bounded RGBA input. Completion distinguishes
+/// cancellation (nil) from a decoded image or error; the coordinator suppresses deliveries after
+/// dismantling.
+///
+/// PHPicker 桥接层，将一张获授权照片解码为归正且尺寸受限的 RGBA；完成回调以 nil 区分取消，协调器阻止拆卸后的交付。
 struct FacePhotoPicker: UIViewControllerRepresentable {
     static let imageSearchMaximumPixelSize = 4_096
     let maximumPixelSize: Int
@@ -35,6 +40,10 @@ struct FacePhotoPicker: UIViewControllerRepresentable {
         coordinator.cancel()
     }
 
+    /// Own the picker decoding Progress and invalidation flag. Cancel decoding and reject queued
+    /// main-actor delivery when the SwiftUI picker is dismantled.
+    ///
+    /// 持有选图解码 Progress 及失效标志；SwiftUI 选择器拆卸时取消解码并拒绝已排队的主 actor 交付。
     @MainActor
     final class Coordinator: NSObject, PHPickerViewControllerDelegate {
         private let parent: FacePhotoPicker
@@ -44,6 +53,10 @@ struct FacePhotoPicker: UIViewControllerRepresentable {
 
         init(parent: FacePhotoPicker) { self.parent = parent }
 
+        /// Invalidate queued main-actor deliveries before cancelling the current decode Progress.
+        /// Dismantling the picker must call this even if the provider completes later.
+        ///
+        /// 先作废已排队主 actor 交付，再取消当前解码 Progress；拆卸选择器时须调用，即使 provider 稍后才完成。
         func cancel() {
             invalidated = true
             decoding?.cancel()

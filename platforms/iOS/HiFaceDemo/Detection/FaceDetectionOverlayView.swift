@@ -1,6 +1,10 @@
 import HiFace
 import SwiftUI
 
+/// Render SDK detection bounds and selected mesh contours in the preview coordinate system. Mirroring is
+/// a display transform; this view performs no detection or acceptance decisions.
+///
+/// 按预览坐标绘制 SDK 检测框及指定轮廓；镜像仅是展示变换，本 View 不执行检测或通过判定。
 struct FaceDetectionOverlayView: View {
     private static let meshContours = [
         [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365,

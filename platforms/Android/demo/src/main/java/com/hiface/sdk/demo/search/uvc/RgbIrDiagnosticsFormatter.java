@@ -7,7 +7,12 @@ import com.hiface.sdk.search.InfraredSearchDiagnostics;
 import com.hiface.sdk.search.InfraredSearchInfo;
 import java.util.Locale;
 
-/** Formats numeric snapshots without accessing cameras or retaining images. 中文：仅生成调试文案。 */
+/**
+ * Format numeric diagnostic snapshots only. This formatter neither accesses cameras nor retains image
+ * buffers.
+ *
+ * 仅将数值诊断快照格式化为文案，不访问相机或持有图像缓冲。
+ */
 final class RgbIrDiagnosticsFormatter {
     private RgbIrDiagnosticsFormatter() {
     }

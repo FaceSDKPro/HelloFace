@@ -31,6 +31,10 @@ private:
     // Face ID to visible-row index, used to update a repeated ID without appending a duplicate.
     std::unordered_map<std::string, size_t> positions_;
 };
+// Processed/total input counts, committed saves, failures, and graceful-stop state reported by dataset
+// import.
+//
+// 数据集导入报告的处理数/总输入数、已提交数、失败数及平滑停止状态。
 struct ImportProgress {
     size_t processed = 0, total = 0, saved = 0, failed = 0;
     bool stopped = false;

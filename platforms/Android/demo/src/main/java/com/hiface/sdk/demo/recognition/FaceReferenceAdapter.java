@@ -18,8 +18,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Only visible references decode private thumbnails; recycled holders cancel pending image work. */
+/**
+ * Decode private reference thumbnails only for visible rows. Recycled holders cancel pending loads and
+ * release their prior Bitmap before rebinding.
+ *
+ * 仅为可见行解码私有基准头像；复用 Holder 前取消待加载任务并释放原 Bitmap。
+ */
 public final class FaceReferenceAdapter extends RecyclerView.Adapter<FaceReferenceAdapter.Holder> {
+    /**
+     * Forward an explicitly selected reference Face ID to the owning recognition page.
+     *
+     * 将明确选择的参考 Face ID 转交持有识别页。
+     */
     public interface Selection {
         void select(String faceId);
     }
@@ -118,6 +128,12 @@ public final class FaceReferenceAdapter extends RecyclerView.Adapter<FaceReferen
         boundHolders.clear();
     }
 
+    /**
+     * Visible reference-row owner for its cancellable photo request and Bitmap; clear ownership before
+     * row reuse.
+     *
+     * 可见基准行的可取消头像请求及 Bitmap 持有者，复用列表行前先清理持有关系。
+     */
     static final class Holder extends RecyclerView.ViewHolder {
         final ImageView photo;
         final TextView name;

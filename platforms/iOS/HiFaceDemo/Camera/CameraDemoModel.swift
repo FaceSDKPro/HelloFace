@@ -223,7 +223,7 @@ final class CameraDemoModel: ObservableObject {
                 status = DemoL10n.text("正在准备")
                 detail = DemoL10n.text("准备完成后自动开始")
             } else {
-                startFlowIfNeeded()
+                startFlow()
             }
         }
         if phase == .running { pipeline.resumeAnalysis() }
@@ -553,7 +553,7 @@ final class CameraDemoModel: ObservableObject {
             } else if mode == .search, searchSession != nil {
                 resumeSearch()
             } else {
-                startFlowIfNeeded()
+                startFlow()
                 if phase == .running { pipeline.resumeAnalysis() }
             }
         }
@@ -582,7 +582,7 @@ final class CameraDemoModel: ObservableObject {
     /// session. Countdown values mirror SDK configuration for display only.
     ///
     /// 就绪检查后按模式分派：检测无需单次句柄，采集/活体创建请求，验证先选择基准，搜索持有长生命周期会话；倒计时仅按 SDK 配置展示。
-    private func startFlowIfNeeded() {
+    private func startFlow() {
         failureAllowsRetry = true
         switch mode {
         case .detection:
@@ -862,7 +862,7 @@ final class CameraDemoModel: ObservableObject {
            DemoErrorPresentation.shouldRestartCapture(error) {
             resetActionProgress()
             phase = .preparing
-            startFlowIfNeeded()
+            startFlow()
             detail = DemoL10n.text("上一帧处理失败，已自动继续")
             pipeline.resumeAnalysis()
             return
@@ -1025,6 +1025,9 @@ final class CameraDemoModel: ObservableObject {
 
 }
 
+/// Localized rejection for an album reference that does not contain exactly one detected face.
+///
+/// 相册基准未恰好检测到一张人脸时的本地化拒绝错误。
 enum ReferencePhotoError: LocalizedError {
     case requiresSingleFace
     var errorDescription: String? { DemoL10n.text("请选择只有一张人脸的照片。") }

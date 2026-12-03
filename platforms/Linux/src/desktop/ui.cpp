@@ -270,7 +270,7 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
     }
     scene_.clip = old_clip;
 }
-DemoSettings DemoUi::recognitionOptions(const ViewState& state, bool verification) const {
+DemoSettings DemoUi::faceFlowSettings(const ViewState& state, bool verification) const {
     auto result=state.settings;
     const std::string prefix=verification?"recognition:verify:":"recognition:live:";
     static constexpr HiFaceFlowActionV1 order[]={HIFACE_ACTION_BLINK,HIFACE_ACTION_MOUTH_OPEN,HIFACE_ACTION_SHAKE_HEAD,HIFACE_ACTION_NOD_HEAD};
@@ -286,8 +286,8 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
     const bool wide=b.w>=900;
     const bool touch=embeddedDisplay();
     const bool verify_actions=values_["recognition:verify:enabled"]=="1",live_actions=values_["recognition:live:enabled"]=="1";
-    const bool verify_empty = verify_actions && recognitionOptions(s, true).verification_actions.empty();
-    const bool live_empty = live_actions && recognitionOptions(s, false).actions.empty();
+    const bool verify_empty = verify_actions && faceFlowSettings(s, true).verification_actions.empty();
+    const bool live_empty = live_actions && faceFlowSettings(s, false).actions.empty();
     const int card_width=wide?(b.w-36)/2:b.w-24;
     // Keep larger touch targets on embedded displays.
     const int inset = touch ? 18 : 14;
@@ -429,8 +429,8 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
         card({12, result_top, b.w - 24, result_height});
         const int text_right = fitted.w ? preview_right - fitted.w - result_gap : b.w - text_left;
         const int text_top = result_top + (result_height - summary_height) / 2;
-        const auto color = result.outcome == RecognitionOutcome::Passed ? accent :
-            result.outcome == RecognitionOutcome::Canceled ? muted : danger;
+        const auto color = result.outcome == DemoFlowOutcome::Passed ? accent :
+            result.outcome == DemoFlowOutcome::Canceled ? muted : danger;
         wrap(text_left, text_top + 20, result.message, color, text_right - text_left, 2, touch ? Font::Body : Font::Small);
         if (frame && fitted.w > 0)
             scene_.image({preview_right - fitted.w, result_top + preview_inset, fitted.w, fitted.h},
@@ -1408,7 +1408,7 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force) {
     }
     if (cameraPage(next)) selected_task_ = std::string(1, demoPage(next)->camera_mode);
     if (recognition_request) {
-        Command command{"page", {page_}, settingsFields(recognitionOptions(state,next=="verification"))};
+        Command command{"page", {page_}, settingsFields(faceFlowSettings(state,next=="verification"))};
         commands_.push_back(std::move(command));
     } else emit("page", restore_paused_search ? std::vector<std::string>{page_,"paused"} : std::vector<std::string>{page_});
     if (settingsPage(next)) resetDraft(state.settings);
@@ -1425,13 +1425,13 @@ void DemoUi::back(const ViewState& state) {
         return;
     }
     if (parent == "recognition" && (page_ == "verification" || page_ == "liveness")) {
-        showRecognitionResult(state, {"Detection canceled", RecognitionOutcome::Canceled, {}});
+        showFaceFlowResult(state, {"Detection canceled", DemoFlowOutcome::Canceled, {}});
         return;
     }
     page(parent, state);
 }
 
-bool DemoUi::showRecognitionResult(const ViewState& state, RecognitionResult result) {
+bool DemoUi::showFaceFlowResult(const ViewState& state, FaceFlowInlineResult result) {
     page("recognition", state, true);
     if (page_ != "recognition") return false;
     recognition_result_ = std::move(result);
@@ -1588,7 +1588,7 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
     }
     if (action.rfind("recognition-verify:",0)==0 || action=="recognition-liveness") {
         const bool verify=action!="recognition-liveness";
-        const auto options=recognitionOptions(state,verify);
+        const auto options=faceFlowSettings(state,verify);
         const std::string prefix=verify?"recognition:verify:":"recognition:live:";
         if(values_[prefix+"enabled"]=="1" && (verify?options.verification_actions:options.actions).empty()) {
             notice_="Choose at least one action.";return;
@@ -2164,9 +2164,9 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
     }
     if (cameraPage(page_) && state.flow_result_pending && state.flow_result_generation > flow_result_generation_) {
         if (page_ == "verification" || page_ == "liveness") {
-            const auto outcome = state.failed ? RecognitionOutcome::Error :
-                state.flow_result_passed ? RecognitionOutcome::Passed : RecognitionOutcome::Rejected;
-            if (showRecognitionResult(state, {state.status, outcome, state.flow_result_frame}))
+            const auto outcome = state.failed ? DemoFlowOutcome::Error :
+                state.flow_result_passed ? DemoFlowOutcome::Passed : DemoFlowOutcome::Rejected;
+            if (showFaceFlowResult(state, {state.status, outcome, state.flow_result_frame}))
                 flow_result_generation_ = state.flow_result_generation;
         } else {
             flow_result_generation_ = state.flow_result_generation;

@@ -3,8 +3,14 @@ import CoreGraphics
 import ImageIO
 import SwiftUI
 
-/// Confirmed Demo crops only. App sandbox, excluded from backup; no shared URLs or image history.
+/// Confirmed Demo crops in app-sandbox storage excluded from backup. Separate search/reference libraries
+/// and serialized photo work avoid shared URLs or image-history caches.
+///
+/// 存于应用沙箱且排除备份的已确认 Demo 裁剪图；搜索/参考库分离，图像操作串行，不提供共享 URL 或图像历史缓存。
 enum FacePhotoStore {
+    /// Storage namespace separating search-library portraits from confirmed 1:1 reference portraits.
+    ///
+    /// 区分搜索库头像与已确认 1:1 基准头像的存储命名空间。
     enum Library: String, Sendable { case search, reference }
     // Serialize crop reads/writes/deletes off MainActor so a thumbnail sees a complete replacement.
     private static let queue = DispatchQueue(label: "HiFaceDemo.Photos", qos: .utility)
@@ -63,6 +69,10 @@ enum FacePhotoStore {
         }
     }
 
+    /// Queue optional portrait persistence after the feature has committed. The serial queue retains the
+    /// image until writing; failure removes any previous portrait without rolling back the feature.
+    ///
+    /// 特征提交后排队保存可选头像，串行队列保留图像至写入；失败删除旧头像，不回滚特征。
     static func saveLater(image: CGImage?, faceID: String, library: Library = .search) {
         queue.async { write(image, faceID: faceID, library: library) }
     }
@@ -83,6 +93,10 @@ enum FacePhotoStore {
         }
     }
 
+    /// Read and decode a bounded thumbnail off the main actor, returning nil for unavailable optional
+    /// data. The returned CGImage owns its pixels independently of the encoded file.
+    ///
+    /// 在主 actor 外读取并解码受限缩略图，可选数据不可用时返回 nil，返回 CGImage 的像素不依赖编码文件寿命。
     static func thumbnail(faceID: String, library: Library = .search) async -> CGImage? {
         await background {
             guard let path = try? file(faceID, library: library, create: false),
@@ -99,6 +113,10 @@ enum FacePhotoStore {
     }
 }
 
+/// Asynchronously display a portrait for one Face ID/library/revision. A revision change reloads
+/// overwritten IDs without rebuilding the whole list.
+///
+/// 按 Face ID、库和修订值异步展示头像；修订变化使同 ID 覆盖后重新加载，无需重建整个列表。
 struct FacePhotoThumbnail: View {
     let faceID: String
     let library: FacePhotoStore.Library
@@ -107,6 +125,10 @@ struct FacePhotoThumbnail: View {
     let diameter: CGFloat
     let circular: Bool
     @State private var photo: CGImage?
+    /// Photo-task identity combining Face ID, library, and revision so overwriting an existing ID
+    /// invalidates the previous load.
+    ///
+    /// 组合 Face ID、库及修订值的头像任务标识，使已有 ID 被覆盖后旧加载失效。
     private struct LoadKey: Hashable { let faceID: String; let library: FacePhotoStore.Library; let revision: Int }
     init(faceID: String, library: FacePhotoStore.Library = .search, revision: Int = 0, diameter: CGFloat = 42, circular: Bool = false) {
         self.faceID = faceID; self.library = library; self.revision = revision

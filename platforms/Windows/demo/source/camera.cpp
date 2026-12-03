@@ -18,10 +18,17 @@
 namespace hiface_demo {
 using Microsoft::WRL::ComPtr;
 namespace {
+// Scope-bound Media Foundation startup/shutdown paired around camera resources.
+//
+// 围绕相机资源配对执行 Media Foundation 启动/关闭的作用域守卫。
 struct Foundation {
     Foundation() { checkHr(MFStartup(MF_VERSION), "Start Media Foundation"); }
     ~Foundation() { MFShutdown(); }
 };
+// Mutex-protected exchange between the asynchronous source-reader callback and worker: one latest
+// sample, negotiated format, failure status, and arrival time.
+//
+// 异步源读取回调与工作线程之间受互斥锁保护的交换状态，包含最新采样、协商格式、错误状态及到达时间。
 struct CaptureState {
     std::mutex mutex;
     std::condition_variable changed;
@@ -33,6 +40,10 @@ struct CaptureState {
     ComPtr<IMFSourceReader> reader;
     uint64_t captured = 0;
 };
+// Reference-counted COM source-reader callback updating shared CaptureState and waking readers; SDK
+// analysis remains on the Demo worker.
+//
+// 更新共享 CaptureState 并唤醒读取者的引用计数 COM 回调，SDK 分析仍在 Demo 工作线程执行。
 class ReaderCallback final : public IMFSourceReaderCallback {
 public:
     explicit ReaderCallback(std::shared_ptr<CaptureState> state) : state_(std::move(state)) {}
@@ -89,6 +100,10 @@ private:
     std::atomic<ULONG> references_{1};
     std::shared_ptr<CaptureState> state_;
 };
+// Own the enumerated IMFActivate array and release each COM entry plus its CoTaskMem allocation at scope
+// exit.
+//
+// 持有枚举得到的 IMFActivate 数组，在作用域结束时释放各 COM 项及 CoTaskMem 分配。
 struct Devices {
     IMFActivate** values = nullptr;
     UINT32 count = 0;
@@ -118,6 +133,10 @@ HRESULT readDeviceAttribute(IMFActivate* device, REFGUID key, std::wstring& text
     return result;
 }
 }
+// Native camera source owner with shared callback state and negotiated pixel-format metadata. Keep these
+// resources behind Camera's worker-facing lifetime boundary.
+//
+// 持有原生相机源、共享回调状态及协商像素格式资料，资源封装在 Camera 面向工作线程的生命周期边界内。
 struct Camera::Impl {
     Foundation foundation;
     std::shared_ptr<CaptureState> state = std::make_shared<CaptureState>();
@@ -299,6 +318,9 @@ bool Camera::next(CameraFrame& frame, std::chrono::milliseconds timeout,
     } else {
         BYTE* bytes = nullptr; DWORD length = 0;
         checkHr(buffer->Lock(&bytes, nullptr, &length), "Lock NV12 buffer");
+        // Unlock a borrowed Media Foundation buffer on every exit after a successful lock.
+        //
+        // 成功锁定后，在任何退出路径解锁借用的 Media Foundation 缓冲。
         struct Unlock { IMFMediaBuffer* buffer; ~Unlock() { buffer->Unlock(); } } unlock{buffer.Get()};
         const auto pitch = impl_->pitch;
         const auto rows = frame.height + frame.height / 2;

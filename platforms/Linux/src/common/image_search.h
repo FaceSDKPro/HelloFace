@@ -1,6 +1,10 @@
 #pragma once
 #include "gallery.h"
 namespace hiface_linux_demo {
+// Owned per-face photo-search result with source bounds, capture/search statuses, preview, matches, and
+// display label.
+//
+// 独立持有的逐脸图片搜索结果，含原图位置、采集/搜索状态、预览、匹配和展示标签。
 struct ImageFaceMatch {
     float x = 0, y = 0, width = 0, height = 0;
     HiFaceStatus capture_status = HIFACE_STATUS_OK, search_status = HIFACE_STATUS_OK;
@@ -9,6 +13,10 @@ struct ImageFaceMatch {
     std::string label;
     bool matched() const { return capture_status == HIFACE_STATUS_OK && search_status == HIFACE_STATUS_OK && !matches.empty(); }
 };
+// Offline image-search aggregate retaining per-face results, library count, match total, and
+// cancellation status.
+//
+// 离线图片搜索汇总，保留逐脸结果、库计数、匹配总数及取消状态。
 struct ImageSearchReport {
     std::vector<ImageFaceMatch> faces;
     uint64_t library_count = 0;

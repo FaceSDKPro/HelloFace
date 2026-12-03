@@ -62,6 +62,12 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
     // The main thread advances this token; database work checks it before publishing a photo's results.
     private volatile int generation;
 
+    /**
+     * Lightweight photo-search overlay data containing source bounds and display labels; it does not
+     * retain the SDK capture payload.
+     *
+     * 仅保存原图位置和展示标签的轻量图片搜索叠加数据，不持有 SDK 采集负载。
+     */
     static final class ResultFace {
         // The overlay needs only source coordinates; the SDK capture also holds the full aligned RGBA.
         final RectF bounds;
@@ -306,6 +312,12 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    /**
+     * Own the displayed source Bitmap and draw/select its per-face results in fitted image coordinates.
+     * Replacing the photo clears old selection and releases the previous bitmap.
+     *
+     * 持有原图 Bitmap，在适配后的图像坐标中绘制并选择逐脸结果；换图清除旧选择并释放上一张位图。
+     */
     private final class PhotoView extends View {
         Bitmap bitmap;
         List<ResultFace> faces = new ArrayList<>();

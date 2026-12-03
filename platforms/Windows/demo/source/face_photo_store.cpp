@@ -21,7 +21,10 @@ void checkDirectory(const std::filesystem::path& path) {
     if (flags == INVALID_FILE_ATTRIBUTES || !(flags & FILE_ATTRIBUTE_DIRECTORY) || (flags & FILE_ATTRIBUTE_REPARSE_POINT))
         throw std::runtime_error("Unavailable or unsafe photo directory");
 }
-// Own the protected DACL granting crop-directory access to the current user and SYSTEM.
+// Own the protected portrait-directory DACL allowing the current user and SYSTEM; release security
+// allocations with the helper scope.
+//
+// 持有允许当前用户及 SYSTEM 访问头像目录的受保护 DACL，并随辅助作用域释放安全分配。
 struct Security {
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), nullptr, FALSE};

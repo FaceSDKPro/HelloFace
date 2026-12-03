@@ -2,6 +2,10 @@ import Foundation
 import HiFace
 import SwiftUI
 
+/// Owned per-face photo-search presentation: source bounds, optional crop, status text, and match flag
+/// detached from SDK capture-buffer lifetime.
+///
+/// 独立持有的逐脸图片搜索展示资料：原图位置、可选裁剪、状态文字和匹配标志，不依赖 SDK 采集缓冲寿命。
 private struct ImageSearchFace: Identifiable {
     let id: Int
     let bounds: FaceBounds
@@ -124,6 +128,10 @@ private final class ImageSearchModel: ObservableObject {
     deinit { sdk.close() }
 }
 
+/// Offline image-search screen composing source overlays, selectable thumbnails, and its page-owned
+/// model. Stop pending model work on exit while retaining completed display data as appropriate.
+///
+/// 组合原图叠加、可选缩略图和页面模型的离线图片搜索页；离页停止在途任务，按需保留已完成展示数据。
 struct FaceImageSearchView: View {
     @StateObject private var model = ImageSearchModel()
     @State private var picking = false

@@ -8,7 +8,12 @@ import com.facesdkpro.uvccamera.StreamConfig;
 import com.hiface.sdk.demo.R;
 import java.util.Arrays;
 
-/** Capture preferences, independent for each role; negotiated metadata comes from actualConfig(). */
+/**
+ * Per-role capture preferences for the UVC form. Requested settings remain separate from actualConfig()
+ * metadata negotiated with the device.
+ *
+ * UVC 表单中各角色独立的采集偏好；请求设置与设备经 actualConfig() 返回的实际协商资料分离。
+ */
 final class UvcStreamSettings {
     private final Spinner resolution, fps;
     private final String key;

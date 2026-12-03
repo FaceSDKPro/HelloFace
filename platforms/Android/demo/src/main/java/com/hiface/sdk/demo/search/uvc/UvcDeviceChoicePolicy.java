@@ -3,12 +3,22 @@ package com.hiface.sdk.demo.search.uvc;
 import java.util.List;
 import java.util.Objects;
 
-/** Pure matching of current attachments; avoids indices and permission-gated serials. 中文：设备角色匹配策略。 */
+/**
+ * Pure attachment-matching policy avoiding enumeration indices and permission-gated serial numbers.
+ * Ambiguous matches require explicit device selection.
+ *
+ * 不依赖枚举下标及受权限限制序列号的纯设备匹配策略；匹配不唯一时须明确选择设备。
+ */
 final class UvcDeviceChoicePolicy {
     private UvcDeviceChoicePolicy() {
     }
 
-    /** Address identifies an attachment; VID/PID and product name can rematch a unique model. */
+    /**
+     * Current attachment descriptor: address identifies an attachment, while VID/PID and product name
+     * can rematch a unique model.
+     *
+     * 当前设备连接描述；地址定位一次连接，VID/PID 及产品名称可重新匹配唯一型号。
+     */
     static final class Device {
         final String address, productName;
         final int vendorId, productId;

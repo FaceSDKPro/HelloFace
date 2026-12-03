@@ -4,7 +4,7 @@ import android.view.View;
 import com.hiface.sdk.common.FaceRequest;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.recognition.BaseFaceFlowActivity;
-import com.hiface.sdk.demo.recognition.RecognitionFlowContract;
+import com.hiface.sdk.demo.recognition.FaceFlowContract;
 import com.hiface.sdk.demo.ui.FaceFlowUi;
 import com.hiface.sdk.flow.FaceFlowResult;
 import com.hiface.sdk.liveness.FaceLivenessConfig;
@@ -30,7 +30,7 @@ public final class FaceLivenessActivity extends BaseFaceFlowActivity {
         View switchCameraButton = findViewById(R.id.switchCameraButton);
         switchCameraButton.setVisibility(View.VISIBLE);
         switchCameraButton.setOnClickListener(view -> cameraPreview.switchCamera());
-        config = FaceLivenessConfig.builder().actions(RecognitionFlowContract.actions(getIntent()))
+        config = FaceLivenessConfig.builder().actions(FaceFlowContract.actions(getIntent()))
                 .allowMultipleFaces(false).build();
         return config.getActionTimeoutMillis();
     }

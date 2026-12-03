@@ -88,7 +88,10 @@ void App::run() {
         GalleryListing listing;
         std::string enrollment_notice;
         std::shared_ptr<const Image> search_source;
-        // Preserve one photo-search result during a temporary visit to library management.
+        // Owned offline photo-search display retained during a temporary visit to library management,
+        // with its original request generation.
+        //
+        // 临时进入人脸库管理时保留的独立离线图片搜索展示，携带原始请求代次。
         struct SuspendedPhoto {
             std::shared_ptr<const Image> source, photo;
             std::shared_ptr<const ImageSearchResult> result;
@@ -232,7 +235,7 @@ void App::run() {
                         flow_generation = task.generation;
                         auto options = task.settings.flow;
                         options.reference = reference;
-                        ensure().beginFlow(options);
+                        ensure().startFlow(options);
                         state.flow_active = true;
                         state.update.message = u8"流程已开始，请正对摄像头";
                     };
@@ -594,7 +597,7 @@ void App::run() {
                 if (preview_due) {
                     state.preview = std::make_shared<Image>(frame.displayBgra(state.settings.mirror));
                     state.preview_at_ms = captured_ms;
-                    next_search_preview = begin + std::chrono::milliseconds(search_power.previewInterval());
+                    next_search_preview = advanceSearchDeadline(next_search_preview, begin, search_power.previewInterval());
                 }
                 if (preview_only) {
                     state.update.faces.clear(); state.update.details.clear();
@@ -604,7 +607,7 @@ void App::run() {
                     publish(state); continue;
                 }
                 if (!analysis_due) { publish(state); continue; }
-                next_search_analysis = begin + std::chrono::milliseconds(search_power.analysisInterval());
+                next_search_analysis = advanceSearchDeadline(next_search_analysis, begin, search_power.analysisInterval());
                 const auto frame_generation = state.view_generation;
                 if (frame_generation != generation) continue;
                 // A queued navigation request must invalidate the old page even if

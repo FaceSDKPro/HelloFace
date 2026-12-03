@@ -37,6 +37,12 @@ final class SearchSettingsDialog {
                 .build();
     }
 
+    /**
+     * Receives a validated search configuration after the user applies the dialog; the owning page
+     * decides how to restart its session.
+     *
+     * 用户应用弹窗后接收已校验搜索配置，由持有页面决定如何重启会话。
+     */
     interface OnApplyListener {
         void onApply(FaceSearchSessionConfig config);
     }

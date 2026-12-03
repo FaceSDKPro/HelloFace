@@ -3,7 +3,12 @@ package com.hiface.sdk.demo.search.uvc;
 import android.view.Window;
 import android.view.WindowManager;
 
-/** Adjust this window's brightness on main and restore it when capture stops. 中文：仅影响当前窗口。 */
+/**
+ * Apply and restore main-thread brightness policy for this capture window only. Capture stop releases
+ * its temporary display override.
+ *
+ * 仅为当前采集窗口在主线程应用并恢复亮度策略；采集停止时释放临时显示覆盖。
+ */
 final class UvcSearchDisplayPolicy {
     private final Window window;
     private boolean active;

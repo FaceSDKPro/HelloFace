@@ -13,7 +13,10 @@ import HiFace
 /// 摄像头需成像清晰，人脸搜索建议相机宽动态大于105DB。
 /// `@unchecked Sendable` 依赖 `sessionQueue`、`frameQueue` 和 `controlLock` 的隔离约束。
 final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    // A coalesced UI result carries the frame generation that produced its coordinates.
+    /// Coalesced owned detection value with the frame generation and mirroring that produced its
+    /// coordinates.
+    ///
+    /// 合并后独立持有的检测值，携带产生其坐标的帧代次及镜像状态。
     private struct PendingDetection {
         let result: FaceDetectionResult
         let previewMirrored: Bool
@@ -67,7 +70,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // Throttle SDK submission on frameQueue even if the device delivers preview frames faster.
     private var applicationFrameIntervalSeconds: Double
     // Timestamp of the last SDK submission, in sample-buffer seconds on frameQueue.
-    private var lastAcceptedFrameSeconds: Double?
+    private var analysisCadence = CameraFrameCadence()
 
     // MARK: - Main actor callbacks
     // 主 actor 回调。
@@ -244,7 +247,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         withControlLock {
             analysisEnabled = true
             invalidatePendingFrames()
-            lastAcceptedFrameSeconds = nil
+            analysisCadence.reset()
         }
         frameQueue.async { [weak self] in self?.lastReportedError = nil }
     }
@@ -260,7 +263,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             guard targetSessionFramesPerSecond != rates.preview else { return false }
             targetSessionFramesPerSecond = rates.preview
             applicationFrameIntervalSeconds = Self.frameInterval(for: rates.analysis)
-            lastAcceptedFrameSeconds = nil
+            analysisCadence.reset()
             return true
         }
         guard changed else { return }
@@ -405,7 +408,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         if let duration = Self.frameDuration(for: device.activeFormat, target: targetFramesPerSecond) {
             Self.setFrameDuration(duration, on: device)
         }
-        withControlLock { lastAcceptedFrameSeconds = nil }
+        withControlLock { analysisCadence.reset() }
         let displayMultiplier = Self.displayZoomMultiplier(for: device)
         let requestedZoom = CameraZoomPolicy.deviceFactor(
             displayMultiplier: displayMultiplier,
@@ -433,6 +436,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         return true
     }
 
+    /// Parallel native-format and policy-metadata arrays; selected indices must refer to the same format
+    /// in both.
+    ///
+    /// 平行保存的原生格式与策略资料数组，选中下标在两份数组中须指向同一格式。
     private struct CaptureFormats {
         var formats: [AVCaptureDevice.Format] = []
         var options: [CameraFormatOption] = []
@@ -614,13 +621,9 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               let (generation, previewMirrored) = withControlLock({ () -> (Int, Bool)? in
             guard wantsRunning, analysisEnabled, !inputTransitioning, !sessionUnavailable else { return nil }
-            if applicationFrameIntervalSeconds > 0, timestamp.isFinite,
-               let previous = lastAcceptedFrameSeconds,
-               timestamp >= previous,
-               timestamp - previous < applicationFrameIntervalSeconds {
+            if !analysisCadence.accepts(timestamp: timestamp, interval: applicationFrameIntervalSeconds) {
                 return nil
             }
-            if timestamp.isFinite { lastAcceptedFrameSeconds = timestamp }
             return (frameGeneration, position == .front)
         }) else { return }
         do {
@@ -861,7 +864,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private static func frameInterval(for framesPerSecond: Int32) -> Double {
-        max(0, 1 / Double(framesPerSecond) - 0.002)
+        1 / Double(framesPerSecond)
     }
 
     private func reportError(_ message: String, generation: Int) {

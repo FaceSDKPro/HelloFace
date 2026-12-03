@@ -15,10 +15,11 @@ import com.hiface.sdk.demo.ui.DemoErrorUi;
 import com.hiface.sdk.flow.FaceFlowProgress;
 
 /**
- * Face-capture Demo: the adapter owns the camera; the SDK owns model threading, capture state, and
- * exit races.
+ * Guided-capture integration page using the shared camera/request lifecycle. SDK handles model work and
+ * capture outcomes; the page stages a confirmation preview and saves a reference only through explicit
+ * confirmation.
  *
- * 人脸采集演示页：相机由 Demo 适配层管理，模型线程、采集状态机及退出竞态由 SDK 负责。
+ * 使用共用相机/请求生命周期的引导采集接入页；SDK 负责模型处理及采集结果，页面生成待确认预览，参考保存仅经明确确认执行。
  */
 public final class FaceEnrollmentActivity extends CameraFlowActivity {
     @Nullable
