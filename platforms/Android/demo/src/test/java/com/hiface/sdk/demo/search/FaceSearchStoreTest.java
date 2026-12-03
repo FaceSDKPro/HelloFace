@@ -99,6 +99,7 @@ public final class FaceSearchStoreTest {
                 result -> fail("Cancelled callback"));
         request.cancel();
         // The worker has not advanced and the host still retains Request; release references immediately.
+        //
         // 工作线程仍未推进，宿主也继续保存 Request；引用必须现在就释放。
         assertReleased(request);
         worker.drain();
@@ -458,6 +459,7 @@ public final class FaceSearchStoreTest {
         assertEquals("VIP", merged.get(0).group);
         assertEquals("new", merged.get(0).tag);
         // The original snapshot must remain unchanged while AsyncListDiffer compares lists.
+        //
         // AsyncListDiffer 计算新旧列表期间，原快照必须保持不变。
         assertEquals("1A", current.get(0).group);
         assertEquals("old", current.get(0).tag);

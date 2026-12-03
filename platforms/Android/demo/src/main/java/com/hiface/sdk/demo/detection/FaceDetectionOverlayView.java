@@ -54,6 +54,7 @@ public final class FaceDetectionOverlayView extends View {
     private List<DetectedFace> faces = Collections.emptyList();
 
     // Draw only lips, eyes, the face outline, and nose; explicitly exclude both eyebrow connection sets.
+    //
     // 只绘制嘴唇、双眼、脸部外轮廓和鼻部，明确排除两组眉毛连接。
     private static final int[][] FACE_CONTOUR_CONNECTION_GROUPS = {new int[]{61, 146, 146, 91, 91, 181, 181, 84, 84,
             17, 17, 314, 314, 405, 405, 321, 321, 375, 375, 291, 61, 185, 185, 40, 40, 39, 39, 37, 37, 0, 0, 267, 267
@@ -241,6 +242,7 @@ public final class FaceDetectionOverlayView extends View {
     private void drawFace(@NonNull Canvas canvas, @NonNull DetectedFace face) {
         // 1. Expand the detection box 1.2 times around its center, then map it into the preview; reuse it for
         // label placement.
+        //
         // 1. 以检测框中心为基准放大到 1.2 倍，再映射到预览坐标；结果同时供标签定位使用。
         float horizontalExpansion = face.getWidth() * (1.2f - 1.0f) * 0.5f;
         float verticalExpansion = face.getHeight() * (1.1f - 1.0f) * 0.5f;
@@ -253,11 +255,13 @@ public final class FaceDetectionOverlayView extends View {
         canvas.drawRect(faceRect, faceBoxPaint);
 
         // 2. Draw confidence above the face box and append pitch/yaw/roll when head pose is available.
+        //
         // 2. 在人脸框上方绘制置信度；有头姿结果时追加 pitch/yaw/roll。
         drawFaceLabel(canvas, face);
 
         // 3. Draw eyes, nose, mouth, and the face outline when 468 points are valid; eyebrow connections are
         // excluded.
+        //
         // 3. 468 点有效时绘制双眼、鼻、嘴和脸部外轮廓；眉毛连接已从索引表排除。
         if (face.getMesh() != null) {
             drawMesh(canvas, face.getMesh());
@@ -265,6 +269,7 @@ public final class FaceDetectionOverlayView extends View {
 
         // 4. Draw the detector's five landmarks last so eyes, nose, and mouth corners remain visible above the
         // contours.
+        //
         // 4. 最后覆盖绘制检测模型的五点，使眼、鼻、嘴角位置在轮廓之上保持清晰。
         drawLandmarks(canvas, face.getLandmarks());
     }

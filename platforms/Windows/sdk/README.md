@@ -47,6 +47,8 @@ Use `hiface_session_process_rgba_v1` for photos and `hiface_session_process_came
 
 ### Face enrollment and photo capture
 
+Include `<hiface/hiface_result_envelope.h>`. Camera enrollment, liveness, and verification return the full scene from the same terminal sample through `hiface_session_face_flow_copy_result_with_media_v1`. Read `HiFaceFlowMediaV1.jpeg`, `jpeg_size`, `width`, and `height`. The shared Core encodes JPEG at quality 95, preserving aspect ratio without upscaling and limiting both dimensions to 720. Missing images or encoding failures return NULL/0; features and the 333×333 aligned crop retain their existing result semantics. Bytes remain valid after stop or the next start; call `hiface_flow_media_release_v1` when finished. No files or image history are created. Static-photo APIs return features and optional aligned crops without generating a camera terminal frame.
+
 - `hiface_session_capture_rgba_v1` uses the largest face and returns a feature and optional aligned image. No face and a face that is too small return `HIFACE_STATUS_IMAGE_NO_FACE` and `HIFACE_STATUS_IMAGE_FACE_TOO_SMALL`, respectively.
 - `hiface_session_capture_faces_rgba_v1` handles multiple faces. Supply a capacity of 1–10 and check each face's status. No faces is a successful `count=0`.
 - For guided enrollment, use `hiface_session_face_flow_start_v1` with `HIFACE_FLOW_GUIDED_CAPTURE`. Photo capture performs no liveness check. Save the feature after the user confirms enrollment.

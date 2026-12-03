@@ -8,7 +8,7 @@ import { SearchScreenPresentation } from '../search/SearchScreenPresentation';
 import { createDemoFaceSearchConfig } from '../search/DemoFaceSearchConfig';
 import { DemoTheme } from '../ui/DemoTheme';
 import { RealtimeMode } from '../camera/RealtimeMode';
-import { DemoCameraCallbacks, DemoFlowListener, DemoSearchListener, RecognitionOutcome } from '../camera/DemoCallbacks';
+import { DemoCameraCallbacks, DemoFlowListener, DemoSearchListener, DemoFlowOutcome } from '../camera/DemoCallbacks';
 import { FaceDetectionOverlay } from '../detection/FaceDetectionOverlay';
 import { FaceCaptureOverlay } from '../ui/FaceCaptureOverlay';
 import { FaceSearchOverlay } from '../search/FaceSearchOverlay';
@@ -81,8 +81,16 @@ class OverlayFrameCallback extends FrameCallback {
 }
 
 /**
- * 实时功能共用一个相机宿主，统一处理 Surface、权限、送帧和退出清理。
- * 页面只调用 SDK 并展示结果；识别、活体判定和搜索轮次由 SDK/Core 完成。
+ * Shared CameraKit page for detection, capture, liveness, verification, and search. Borrow the root-owned
+ * SDK by reference, own camera/request/search handles locally, and compose overlays and confirmation UI.
+ *
+ * Surface and flow generations reject results from old camera instances or requests. Pause/leave paths
+ * stop input before restoring display policy; only explicit confirmation persists a capture. SDK/Core owns
+ * recognition and liveness decisions.
+ *
+ * 检测、采集、活体、验证与搜索共用的 CameraKit 页面；按引用使用根页面 SDK，本地持有相机/请求/搜索句柄，并组合叠加层与确认 UI。
+ *
+ * Surface 和业务代次拦截旧相机、旧请求的结果；暂停/离页先停输入再恢复显示策略，只有明确确认才保存采集。识别与活体判定由 SDK/Core 负责。
  */
 @Component
 export struct RealtimeCameraDemo {
@@ -93,10 +101,10 @@ export struct RealtimeCameraDemo {
   @Prop initialReferenceFeature: string = '';
   albumCandidate: FaceCaptureResult | undefined = undefined;
   onPickAnother: () => void = () => {};
-  @Prop recognitionConfigured: boolean = false;
-  @Prop recognitionActions: FaceAction[] = [];
-  @Prop recognitionSilent: boolean = true;
-  onRecognitionResult: (message: string, outcome: RecognitionOutcome,
+  @Prop flowConfigured: boolean = false;
+  @Prop flowActions: FaceAction[] = [];
+  @Prop flowSilentLiveness: boolean = true;
+  onFaceFlowResult: (message: string, outcome: DemoFlowOutcome,
     frameJpeg?: ArrayBuffer) => void = () => {};
   @Prop initialSearchConfig: FaceSearchSessionConfig = createDemoFaceSearchConfig();
   @Prop referenceFaceId: string = '';
@@ -194,7 +202,12 @@ export struct RealtimeCameraDemo {
   private readonly overlayFrameCallback: FrameCallback =
     new OverlayFrameCallback((): void => this.drawOverlayFrame());
 
-  /** 恢复入口参数并绑定页面生命周期；不在这里启动相机，等待 XComponent Surface 就绪。 */
+  /**
+   * Restore entry options and bind foreground/back/leave handlers before starting work. Album confirmation
+   * bypasses camera setup; live modes wait for the XComponent Surface and camera readiness.
+   *
+   * 先恢复入口选项并绑定前后台、返回和离页回调；相册确认不建立相机，实时模式等待 XComponent Surface 与相机就绪后启动。
+   */
   aboutToAppear(): void {
     this.previousKeyboardAvoidMode = this.getUIContext().getKeyboardAvoidMode();
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE_WITH_CARET);
@@ -251,7 +264,12 @@ export struct RealtimeCameraDemo {
     if (this.cameraLifecycle.isActive()) this.activateCameraPresentation();
   }
 
-  /** 使所有晚到回调失效，再释放流程、PixelMap、数据库和相机。 */
+  /**
+   * Unbind this page, invalidate late work, and release flow, preview, processor, and camera resources.
+   * Restore the prior keyboard avoidance mode after page-owned cleanup has been initiated.
+   *
+   * 解除本页绑定、作废晚到任务并释放流程、预览、处理器和相机资源；启动页面资源清理后恢复先前键盘避让模式。
+   */
   aboutToDisappear(): void {
     this.cameraLifecycle.unbind(this.lifecycleBinding);
     this.leaveCameraPage();
@@ -557,8 +575,10 @@ export struct RealtimeCameraDemo {
   }
 
   /**
-   * Surface 可用后按“停止旧会话 → 读取宿主设置 → 创建控制器 → 启动”的顺序重建相机。
-   * cameraSurfaceGeneration 隔离切页、切摄和规格回退产生的旧回调。
+   * Rebuild in stop-old/read-settings/create-controller/start order. Recheck the Surface generation after
+   * each await so a replaced Surface, page, or lens cannot reconnect an obsolete controller.
+   *
+   * 按“停止旧会话→读取设置→创建控制器→启动”重建；每次 await 后复核 Surface 代次，防止已替换的 Surface、页面或镜头重新接入旧控制器。
    */
   private async onSurfaceReady(): Promise<void> {
     this.surfaceAvailable = true;
@@ -663,7 +683,13 @@ export struct RealtimeCameraDemo {
     this.suspendCamera();
   }
 
-  /** 页面隐藏或 Surface 销毁时立即停帧；结果/确认弹窗状态保留到恢复后。 */
+  /**
+   * Invalidate library and Surface work before closing connections, cancelling flows, and stopping the
+   * controller. Keep completed result/confirmation state so a foreground return does not accidentally
+   * start another capture.
+   *
+   * 先作废库任务与 Surface 代次，再关闭连接、取消流程并停止控制器；保留已完成结果/确认状态，避免回前台时意外启动另一轮采集。
+   */
   private suspendCamera(): void {
     this.libraryGeneration += 1;
     if (this.isSearchEnrollment()) this.libraryBusy = false;
@@ -681,7 +707,13 @@ export struct RealtimeCameraDemo {
     controller?.stop();
   }
 
-  /** 活体切摄保留当前挑战，其余模式重建业务请求，防止旧镜头帧推进新流程。 */
+  /**
+   * Switch only while this page and controller are usable. Preserve an active liveness challenge or search
+   * session where supported, drain old-camera input through the controller, then resume/recreate work only
+   * for the unchanged Surface generation.
+   *
+   * 仅在页面及控制器可用时切摄；按模式保留活体挑战或搜索会话，由控制器隔离旧镜头输入，再仅为未变更的 Surface 代次恢复/重建业务。
+   */
   private async switchCamera(): Promise<void> {
     if (this.switchingCamera || this.searchSettingsVisible || !this.cameraReady || this.cameraController === undefined ||
       !this.isPageActive()) return;
@@ -722,7 +754,12 @@ export struct RealtimeCameraDemo {
     }
   }
 
-  /** 所有实时模式的唯一送帧入口；处理器忙时丢弃当前帧，不在 UI 线程积压任务。 */
+  /**
+   * Single SDK input path for all live modes. tryProcessFrame() drops busy submissions; after awaiting,
+   * both flow and Surface generations must still match before errors or detections may update the page.
+   *
+   * 所有实时模式共用的 SDK 输入入口；tryProcessFrame() 忙时跳帧，await 后须同时匹配业务与 Surface 代次，才能将错误或检测结果更新到页面。
+   */
   private async processFrame(frame: Yuv420Frame): Promise<void> {
     const generation: number = this.flowGeneration;
     const surfaceGeneration: number = this.cameraSurfaceGeneration;
@@ -800,7 +837,12 @@ export struct RealtimeCameraDemo {
     this.resultState = DemoL10n.text("正在准备相机…");
   }
 
-  /** 相机就绪后按首页选定模式启动唯一业务流程。 */
+  /**
+   * Gate starts on active-page/camera readiness and absence of a running or pending flow. Dispatch the
+   * selected SDK capability, reusing search when possible and preserving nonrecoverable search errors.
+   *
+   * 仅在页面活动、相机就绪且没有运行中/启动中的流程时放行；分派到所选 SDK 能力，尽量复用搜索，并保留不可恢复的搜索错误。
+   */
   private startSelectedFlow(): void {
     if (!this.isPageActive() || this.flowBusy || this.flowActive) return;
     if (this.isSearchMode() && this.lastSearchError !== undefined &&
@@ -833,7 +875,12 @@ export struct RealtimeCameraDemo {
       FaceSearchMode.MULTI_FACE : FaceSearchMode.SINGLE_FACE);
   }
 
-  /** Retire the old request before enabling frames. Callbacks from this start use the returned generation. */
+  /**
+   * Retire the previous request before enabling analysis and marking startup busy. Return the new flow
+   * generation for every callback and asynchronous start belonging to this run.
+   *
+   * 先结束旧请求，再恢复分析并标记启动中；返回本轮业务代次，供所有回调与异步启动绑定检查。
+   */
   private prepareGuidedFlow(): number {
     this.resultVisible = false;
     this.resultRetryVisible = false;
@@ -847,6 +894,12 @@ export struct RealtimeCameraDemo {
     return this.flowGeneration;
   }
 
+  /**
+   * Start SDK guided capture with the current mode and a fresh flow generation. A successful callback
+   * stages an in-memory confirmation sample; database writes are deferred to explicit confirmation.
+   *
+   * 以当前模式和新业务代次启动 SDK 引导采集；成功回调仅形成内存中的待确认样本，数据库写入留到明确确认后。
+   */
   private async startCapture(): Promise<void> {
     this.libraryGeneration += 1;
     this.libraryBusy = false;
@@ -860,6 +913,13 @@ export struct RealtimeCameraDemo {
       this.currentMode, generation);
   }
 
+  /**
+   * Require a selected reference feature, prepare this run's action list, and start 1:1 verification with
+   * the configured silent-liveness option. Recheck mode/generation after asynchronous challenge
+   * preparation.
+   *
+   * 要求已选择参考特征，准备本轮动作列表，并按静默活体选项启动 1:1 验证；异步准备挑战后重新核对模式与代次。
+   */
   private async startVerification(): Promise<void> {
     const referenceFeature: string | undefined = this.referenceFeature;
     if (referenceFeature === undefined) {
@@ -877,13 +937,19 @@ export struct RealtimeCameraDemo {
     if (actions === undefined) {
       return;
     }
-    const config = FaceVerificationFlow.config(referenceFeature, actions, this.recognitionSilent);
+    const config = FaceVerificationFlow.config(referenceFeature, actions, this.flowSilentLiveness);
     await this.awaitFlowStart(
       () => this.sdk.verification().startCameraVerification(config,
         this.createFlowListener(RealtimeMode.VERIFICATION, generation)),
       RealtimeMode.VERIFICATION, generation);
   }
 
+  /**
+   * Start standalone liveness without an identity reference. Use configured actions when supplied,
+   * otherwise prepare the Demo challenge, and retain the returned request only while this run is current.
+   *
+   * 无需身份基准地启动独立活体；提供动作配置时优先使用，否则准备 Demo 挑战，仅在本轮仍有效时接纳返回的请求句柄。
+   */
   private async startLiveness(): Promise<void> {
     const generation: number = this.prepareGuidedFlow();
     this.guideState = DemoL10n.text("准备活体检测");
@@ -921,6 +987,13 @@ export struct RealtimeCameraDemo {
     this.drawOverlay();
   }
 
+  /**
+   * Serialize search startup across pages and retain only a session matching the current mode/generation.
+   * Close a successful handle returned to a stale page, rather than leaving native search resources
+   * orphaned.
+   *
+   * 跨页面串行启动搜索，仅接纳匹配当前模式/代次的会话；已过期页面收到成功句柄时立即关闭，避免遗留原生搜索资源。
+   */
   private async startSearch(mode: FaceSearchMode): Promise<void> {
     this.cancelFlow();
     const generation: number = this.flowGeneration;
@@ -1028,7 +1101,7 @@ export struct RealtimeCameraDemo {
 
   private async prepareChallengeActions(count: number, mode: RealtimeMode,
     generation: number): Promise<ReadonlyArray<FaceAction> | undefined> {
-    if (this.recognitionConfigured) return this.recognitionActions.slice();
+    if (this.flowConfigured) return this.flowActions.slice();
     try {
       const actions: ReadonlyArray<FaceAction> = await FaceChallenge.randomActions(count);
       if (!this.visible || generation !== this.flowGeneration || mode !== this.currentMode) {
@@ -1049,7 +1122,12 @@ export struct RealtimeCameraDemo {
     }
   }
 
-  /** 串行等待 SDK 启动；页面已退出时立即取消晚到的成功句柄。 */
+  /**
+   * Await the shared SDK-start queue and cancel any successful request returned after ownership changes.
+   * Startup exceptions belong to the requesting mode/generation and must not overwrite a newer page.
+   *
+   * 等待共享 SDK 启动队列，所有权变化后返回的成功请求立即取消；启动异常只归属发起时的模式/代次，不能覆盖新页面。
+   */
   private async awaitFlowStart(start: () => Promise<HiFaceResult<FaceRequest>>,
     mode: RealtimeMode, generation: number): Promise<void> {
     try {
@@ -1068,11 +1146,18 @@ export struct RealtimeCameraDemo {
       this.cameraController?.pauseAnalysis();
       this.guideState = DemoL10n.text("流程启动失败");
       this.resultState = DemoL10n.text("启动流程异常：{0}", [String(error)]);
-      if (this.returnRecognitionResult(RecognitionOutcome.ERROR)) return;
+      if (this.returnFaceFlowResult(DemoFlowOutcome.ERROR)) return;
       this.drawOverlay();
     }
   }
 
+  /**
+   * Transfer a current successful request into page ownership and end the startup-busy state. A stale
+   * success is cancelled; a current failure pauses analysis and reports an error through the page result
+   * contract.
+   *
+   * 将当前成功请求交由页面持有并结束启动中状态；旧成功句柄取消，当前失败则暂停分析并经页面结果协议报告错误。
+   */
   private acceptFlowStart(result: HiFaceResult<FaceRequest>,
     mode: RealtimeMode, generation: number): void {
     if (!this.visible || generation !== this.flowGeneration || mode !== this.currentMode) {
@@ -1089,7 +1174,7 @@ export struct RealtimeCameraDemo {
       this.resultRetryVisible = DemoErrorUi.isRetryable(error);
       this.resultVisible = true;
       this.cameraController?.pauseAnalysis();
-      this.returnRecognitionResult(RecognitionOutcome.ERROR);
+      this.returnFaceFlowResult(DemoFlowOutcome.ERROR);
       return;
     }
     this.activeRequest = result.requireValue();
@@ -1106,6 +1191,12 @@ export struct RealtimeCameraDemo {
       (error: HiFaceError): void => this.onFlowError(error, generation));
   }
 
+  /**
+   * Map current SDK progress to guidance, speech, and a visual countdown. These timers represent the
+   * configured budget; SDK/Core alone decides timeout, liveness, and verification outcomes.
+   *
+   * 将当前 SDK 进度映射为引导、语音和可视倒计时；计时仅展示配置预算，超时、活体和验证结论仍由 SDK/Core 决定。
+   */
   private onFlowProgress(mode: RealtimeMode, progress: FaceFlowProgress,
     generation: number): void {
     if (!this.visible || generation !== this.flowGeneration) {
@@ -1130,6 +1221,13 @@ export struct RealtimeCameraDemo {
     this.drawOverlay();
   }
 
+  /**
+   * Accept only the current flow generation. Stage successful capture for confirmation, or display/return
+   * the SDK liveness-verification outcome with optional scores and terminal JPEG; receiving a result does
+   * not itself enroll a person.
+   *
+   * 仅接收当前业务代次的结果；成功采集暂存待确认，活体/验证则展示或返回 SDK 终态及可选分数、结束帧 JPEG；收到结果本身不录入人员。
+   */
   private onFlowResult(mode: RealtimeMode, result: FaceFlowResult, generation: number): void {
     if (!this.visible || generation !== this.flowGeneration) {
       return;
@@ -1181,12 +1279,19 @@ export struct RealtimeCameraDemo {
       this.resultState = DemoL10n.text("未采集到合格人脸，请重试");
       this.resultVisible = true;
     }
-    if (this.returnRecognitionResult(result.isPassed() ? RecognitionOutcome.PASSED : RecognitionOutcome.REJECTED,
+    if (this.returnFaceFlowResult(result.isPassed() ? DemoFlowOutcome.PASSED : DemoFlowOutcome.REJECTED,
       result.frameJpeg)) return;
     this.promptSpeech?.stop();
     this.drawOverlay();
   }
 
+  /**
+   * Validate the user-entered Face ID and commit the displayed sample to the chosen reference/search path.
+   * Keep the busy guard during saving and update confirmation UI only if the same capture is still
+   * current.
+   *
+   * 校验用户输入的 Face ID，将当前展示样本提交到对应参考/搜索保存路径；保存期间保持忙状态，仅在同一采集仍有效时更新确认 UI。
+   */
   private async confirmEnrollment(): Promise<void> {
     const feature: string | undefined = this.pendingReferenceFeature;
     if (feature === undefined || !this.captureAwaitingConfirmation || this.libraryBusy) return;
@@ -1381,24 +1486,35 @@ export struct RealtimeCameraDemo {
     this.cameraController?.pauseAnalysis();
     this.guideState = DemoL10n.text("流程执行失败");
     this.resultState = DemoErrorUi.describe(error);
-    if (this.returnRecognitionResult(RecognitionOutcome.ERROR)) return;
+    if (this.returnFaceFlowResult(DemoFlowOutcome.ERROR)) return;
     this.drawOverlay();
   }
 
-  // The parent owns the terminal image while the camera page shuts down.
-  private returnRecognitionResult(outcome: RecognitionOutcome, frameJpeg?: ArrayBuffer): boolean {
-    if (!this.recognitionConfigured || (this.currentMode !== RealtimeMode.VERIFICATION &&
+  /**
+   * Return configured liveness/verification results to the parent menu, including errors. Forward the
+   * optional terminal JPEG before parent navigation cleans up this page; false means this page uses its
+   * local result UI instead.
+   *
+   * 将已配置的活体/验证结果（含错误）返回父级主页，在父级导航清理前交付可选结束帧 JPEG；返回 false 表示改由本页结果 UI 展示。
+   */
+  private returnFaceFlowResult(outcome: DemoFlowOutcome, frameJpeg?: ArrayBuffer): boolean {
+    if (!this.flowConfigured || (this.currentMode !== RealtimeMode.VERIFICATION &&
       this.currentMode !== RealtimeMode.LIVENESS)) return false;
     this.resultVisible = false;
-    if ((outcome === RecognitionOutcome.PASSED || outcome === RecognitionOutcome.REJECTED) && this.isPageActive()) {
+    if ((outcome === DemoFlowOutcome.PASSED || outcome === DemoFlowOutcome.REJECTED) && this.isPageActive()) {
       this.promptSpeech?.finish();
       this.promptSpeech = undefined;
     }
-    this.onRecognitionResult(this.resultState, outcome, frameJpeg);
+    this.onFaceFlowResult(this.resultState, outcome, frameJpeg);
     return true;
   }
 
-  /** 幂等结束流程，并作废在途回调。 */
+  /**
+   * Advance the flow generation before cancelling requests/closing search and clearing countdown/overlay
+   * state. This is the full teardown path; temporary search pauses use the retained-session path instead.
+   *
+   * 先推进业务代次，再取消请求、关闭搜索并清理倒计时/叠加状态；这是完整结束路径，临时暂停搜索使用保留会话的恢复路径。
+   */
   private cancelFlow(): void {
     this.promptSpeech?.stop();
     this.resetCountdown();
@@ -1414,7 +1530,13 @@ export struct RealtimeCameraDemo {
     this.searchOverlayState.clear();
   }
 
-  /** 生成确认预览；新采集失败时可保留上一份待确认样本，PixelMap 所有权始终显式释放。 */
+  /**
+   * Decode an owned confirmation PixelMap and recheck both flow and capture generations after await.
+   * Release obsolete/newly replaced maps explicitly; a failed new preview may leave the previous staged
+   * candidate available.
+   *
+   * 解码独立持有的确认 PixelMap，await 后复核业务与采集代次；显式释放过期或被替换的图，新预览失败时可保留上一份待确认候选。
+   */
   private async stageEnrollmentCandidate(feature: string, rgba: ArrayBuffer, side: number,
     mirrored: boolean, captureGeneration: number): Promise<void> {
     const flowGeneration = this.flowGeneration;

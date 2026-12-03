@@ -99,10 +99,12 @@ public final class FaceFlowUi {
         if (actionPending) {
             // The total action deadline does not pause for brief face loss, multiple faces, or distance changes;
             // retain the same ring countdown.
+            //
             // 动作总时限不会因短暂丢脸、多人或距离变化而暂停，圆环也保持同一倒计时。
             overlay.resetCountdownIfIdle();
         } else {
             // After the final frontal hold is interrupted, the next HOLD_STILL must restart from a full ring.
+            //
             // 最终正脸保持被打断后，下一次 HOLD_STILL 必须重新从完整圆环开始。
             overlay.resetCountdown();
         }
@@ -129,6 +131,7 @@ public final class FaceFlowUi {
             case PASSED:
             default:
                 // Use fallback text for new SDK outcomes rather than crashing the Demo.
+                //
                 // SDK 追加新的终态时走到这里；显示一句兜底，而不是崩在 Demo 里。
                 return R.string.liveness_result_rejected;
         }

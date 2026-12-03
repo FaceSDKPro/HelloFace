@@ -42,11 +42,11 @@
         {
           "name": "hiface-android-0.8.18.aar",
           "url": "hiface-android-0.8.18.aar",
-          "size": 10680278,
-          "sha512": "7c285f35a954b27c4ec3ffc2fba5bfa795bbb1af01afa7e5b9b917a1bc1f5db07db45e34d13c5d94e8387d57b62ddea52789b2c9c823588bd12a208f4575377a",
-          "sha256": "e9e4809de929b3f416dc7421dbc94f73be89933a78bad6730a3903d98dc321a9",
-          "sha1": "4dbeef3bf9f47dcf16e09b14d536cae75dbed215",
-          "md5": "c456bf02017e89fd62be7459fb20113a"
+          "size": 10682795,
+          "sha512": "d9e221f078003c5fa14d4a2416ef879c1e8ba8aac208fc4c8528d2850aff1411ceeff003023115418c9b461aba73ba7280519730c505d7b08f29ddf596755d91",
+          "sha256": "54470db49c27ed10ff5f70ec1ebcdd04ce93367ffddc7ecc490d9ff75e2fa0c7",
+          "sha1": "ce777a8b520c22514f531657dcb97aac752dd1e5",
+          "md5": "064a4a47b3acbc54e2a878318f1730f5"
         }
       ]
     },
@@ -78,11 +78,11 @@
         {
           "name": "hiface-android-0.8.18.aar",
           "url": "hiface-android-0.8.18.aar",
-          "size": 10680278,
-          "sha512": "7c285f35a954b27c4ec3ffc2fba5bfa795bbb1af01afa7e5b9b917a1bc1f5db07db45e34d13c5d94e8387d57b62ddea52789b2c9c823588bd12a208f4575377a",
-          "sha256": "e9e4809de929b3f416dc7421dbc94f73be89933a78bad6730a3903d98dc321a9",
-          "sha1": "4dbeef3bf9f47dcf16e09b14d536cae75dbed215",
-          "md5": "c456bf02017e89fd62be7459fb20113a"
+          "size": 10682795,
+          "sha512": "d9e221f078003c5fa14d4a2416ef879c1e8ba8aac208fc4c8528d2850aff1411ceeff003023115418c9b461aba73ba7280519730c505d7b08f29ddf596755d91",
+          "sha256": "54470db49c27ed10ff5f70ec1ebcdd04ce93367ffddc7ecc490d9ff75e2fa0c7",
+          "sha1": "ce777a8b520c22514f531657dcb97aac752dd1e5",
+          "md5": "064a4a47b3acbc54e2a878318f1730f5"
         }
       ]
     }

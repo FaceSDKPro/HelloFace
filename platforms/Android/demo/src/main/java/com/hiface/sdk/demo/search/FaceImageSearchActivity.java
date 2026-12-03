@@ -77,6 +77,7 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
         // This screen owns the image-search SDK; destruction closes it and discards pending callbacks.
+        //
         // 页面直接持有图片搜索 SDK，销毁时自动关闭并丢弃未执行回调。
         sdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
         picker = new FacePhotoPicker(this, FacePhotoPicker.IMAGE_SEARCH_MAX_DIMENSION_PX);
@@ -199,6 +200,7 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
                     }
                 }
                 // Build labels once for both the photo and thumbnails; never fabricate IDs or scores for errors.
+                //
                 // 标签只组装一次，照片和缩略图共用；错误结果不伪造 ID 或分数。
                 results.add(result);
             }
@@ -335,6 +337,7 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
             }
             // Display the image with aspect-fit; boxes and labels share the same scale and padding offsets without
             // changing source coordinates.
+            //
             // 图片按 aspect-fit 展示，框和标签共用同一缩放与留白偏移，不改变原图坐标。
             float scale = Math.min(getWidth() / (float) bitmap.getWidth(), getHeight() / (float) bitmap.getHeight());
             float x = (getWidth() - bitmap.getWidth() * scale) / 2;

@@ -7,6 +7,7 @@
 namespace hiface_demo {
 // Device-pixel geometry shared by drawing, pointer hit testing and scrolling.
 // Keeping this independent of HWND also allows layout regressions to run on the host.
+//
 // 绘制、指针命中测试和滚动共用设备像素几何；独立于 HWND，便于在宿主执行布局回归。
 struct UiRect {
     int left = 0, top = 0, right = 0, bottom = 0;
@@ -234,6 +235,7 @@ inline LandscapeSize landscapeSize(int width,int height,int available_width,int 
     return {width,height};
 }
 // Toolbar controls wrap as a unit; native combobox popup height is independent.
+//
 // 工具栏控件整体换行；原生组合框弹出列表的高度独立处理。
 struct ToolbarLayout {
     int left, right, x, y;

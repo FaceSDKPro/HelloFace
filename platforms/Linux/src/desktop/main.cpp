@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
             }
             next_preview += state->mode == 'S' && state->connected ? 1000 / kSearchActivePreviewFps : 40;
             // Wake at the 100 ms idle paint deadline too, avoiding 25 Hz polling rounding it to 120 ms.
+            //
             // 同时按待机 100 ms 绘制截止时间唤醒，避免 25 Hz 轮询将它量化成 120 ms。
             if (search_idle) next_preview = std::min(next_preview, next_idle_paint);
             const auto now = monotonicMilliseconds();
@@ -147,6 +148,7 @@ int main(int argc, char** argv) {
     catch (...) { std::cerr << "Unexpected desktop failure\n"; }
     if (restart) {
         // A fresh process reruns SDK validation; never delete/reset its state.
+        //
         // 新进程重新执行 SDK 校验；不删除数据库或重置试用。
         std::error_code error;
         auto executable = std::filesystem::read_symlink("/proc/self/exe", error);

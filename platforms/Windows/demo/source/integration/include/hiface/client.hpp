@@ -28,7 +28,14 @@ struct DetailedFace {
     HiFaceFaceV1 face{}; // mesh pointer always null; owned points are below / mesh 指针始终为空，独占的关键点保存在下方。
     std::vector<HiFaceMeshPointV1> mesh;
 };
-struct CaptureResult { Feature feature{}; Image preview; std::string text; };
+struct CaptureResult {
+    Feature feature{};
+    Image preview;
+    std::string text;
+    // 静态入口没有相机结束帧，JPEG 为空且宽高为 0。
+    std::vector<uint8_t> frameJpeg;
+    uint32_t frameWidth = 0, frameHeight = 0;
+};
 struct ImageFaceCapture {
     HiFaceFaceV1 face{};
     HiFaceStatus status = HIFACE_STATUS_INVALID_STATE;
@@ -44,15 +51,17 @@ struct FlowResult {
     HiFaceFlowResultV1 metadata{};
     Image preview;
     std::string feature;
-    // Full, upright terminal frame for recognition flows. Empty when Core has no image.
-    // 识别流程的完整正向结束帧；Core 无图时为空。
+    // 活体/验证的可选 RGBA 显示适配；录入通过 frameJpeg 返回整图，避免再复制一份像素。
     Image frame;
     std::optional<std::string> resultEnvelope;
     std::vector<uint8_t> frameJpeg, videoMP4;
+    // Core 统一编码的 JPEG 质量 95、宽高均 <=720；无图时两者均为 0。
+    uint32_t frameWidth = 0, frameHeight = 0;
 };
 HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* reference = nullptr);
 struct FrameUpdate {
     // Same terminal RGB sample, quality 95, <=480 per side; empty if unavailable.
+    //
     // 同一结束采样的 RGB 场景 JPEG，质量 95、宽高均 <=480；无图时为空，不缓存旧图。
     uint64_t frame_id = 0;
     std::vector<uint8_t> frame_jpeg;
@@ -73,6 +82,7 @@ struct FrameUpdate {
 
 // Demo integration helper over the stable C ABI DLL. One serialized caller per owner.
 // Results own their data; no camera, UI, file picker or application policy.
+//
 // 基于稳定 C ABI DLL 的 Demo 接入辅助层；每个持有者仅允许一个串行调用方。结果独占数据，不包含相机、UI、选图或应用策略。
 class Client {
 public:
@@ -87,6 +97,7 @@ public:
     void configureDetection(uint32_t max_faces, bool detailed);
     void useSearch(bool enabled);
     // Starts one capture/action/verification flow; cancels search until completion.
+    //
     // 启动一次采集/动作/验证，期间停止搜索；参考特征在调用内复制。
     void beginFlow(const FlowOptions& options);
     void beginFlow(const FlowOptions& options, const std::optional<FaceResultEncryption>& encryption);
@@ -94,6 +105,7 @@ public:
     bool flowActive() const { return flow_active_; }
     // Feed one frame on the owning worker. current() suppresses a stale flow result
     // after cancellation/navigation; returned images, meshes and features are owned copies.
+    //
     // 在持有者线程喂一帧；current() 拦截取消/离页后的旧结果，返回数据持有独立副本。
     FrameUpdate process(const CameraFrame& frame, const std::function<bool()>& is_current = {});
     std::vector<HiFaceFaceV1> detect(const Image& image);
@@ -102,12 +114,14 @@ public:
     CaptureResult captureWithPreview(const Image& image);
     // Detect once, largest first, without liveness. Per-face errors do not
     // suppress other faces. No faces returns an empty vector successfully.
+    //
     // 单次检测，最大脸优先，不执行活体；单张脸失败不影响其他脸，无脸时成功返回空向量。
     std::vector<ImageFaceCapture> captureFaces(const Image& image,
         uint32_t maximum = HIFACE_MAX_FACES, bool previews = true);
     void insertFeature(const std::string& id, const Feature& feature);
     std::vector<std::pair<std::string, float>> query(const Feature& feature);
     // Borrowed handle; do not destroy it or use it concurrently with this Client.
+    //
     // 借用句柄，不得由调用方销毁或与 Client 并发访问。
     HiFaceSessionHandle nativeHandle() const { return session_; }
     uint64_t count() const;

@@ -226,6 +226,7 @@ export class FaceSearchDemoImporter {
         pending.splice(completedIndex, 1);
         // Consume in completion order and replenish before decoding, preventing a slow request from blocking
         // later images.
+        //
         // 按完成顺序消费，并在解码前补位，避免慢请求阻塞后续图片。
         prefetch();
         if (downloaded.bytes === undefined) {
@@ -233,6 +234,7 @@ export class FaceSearchDemoImporter {
           processed += 1;
           // Update after each image; report the final image only after its batch is saved to avoid duplicate
           // terminal progress.
+          //
           // 每张结束立即更新；最后一张在尾批写库完成后报告，避免重复终值。
           if (processed < IMAGE_COUNT) progress(new FaceSearchImportProgress(processed, IMAGE_COUNT, imported, failed));
           continue;
@@ -280,6 +282,7 @@ export class FaceSearchDemoImporter {
       return this.invalid(`Invalid bundled image JSON: ${error}`);
     } finally {
       // Close outstanding prefetch requests even when the manifest is corrupt or a database write fails.
+      //
       // 清单损坏或写库失败也必须关闭仍在预取的请求。
       this.cancel();
     }

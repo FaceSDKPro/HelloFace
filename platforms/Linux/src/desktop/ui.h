@@ -15,10 +15,20 @@ struct Control {
     std::string id() const { return field.empty() ? action : "field:" + field; }
 };
 enum class Key { Text, Escape, Enter, Backspace, Delete, Left, Right, Up, Down, Home, End, PreviousPage, NextPage, Tab, SelectAll, OpenPhoto, Refresh, Copy, HomePage, Page1, Page2, Page3, Page4, Page5 };
+// Portable UI state and scene-command builder, independent of SDK execution. Keep editable
+// drafts/navigation here, convert actions to value Commands, and let DesktopApp serialize camera/database
+// work. The window backend renders Scene with borrowed image buffers from the supplied ViewState.
+//
+// 与 SDK 执行分离的可移植 UI 状态及绘图命令构建器；本层保存草稿/导航，将交互转为值命令，由 DesktopApp 串行处理相机/数据库；窗口后端借用 ViewState 图像绘制 Scene。
 class DemoUi {
 public:
     using Measure = std::function<int(const std::string&, Font)>;
     explicit DemoUi(Measure measure = {});
+    // Build the scene from a published worker/camera snapshot. The returned reference is replaced by the
+    // next render; keep the snapshot and its image owners alive until the backend finishes consuming
+    // borrowed draw pixels.
+    //
+    // 根据已发布的工作流/相机快照构建场景；返回引用会在下一次 render 时替换，后端消费借用像素完成前须保留快照及图像持有者。
     const Scene& render(const ViewState& state, int width, int height);
     void click(int x, int y, const ViewState& state);
     bool defersClick(int x, int y) const;
@@ -32,8 +42,17 @@ public:
     void paste(const std::string& text, const std::string& field);
     std::string selectedText() const;
     const std::string& focusedField() const { return focused_; }
+    // Transfer queued UI commands to the application loop and empty the local queue. The loop submits each
+    // value to DesktopApp; rendering itself never executes these operations.
+    //
+    // 将待执行 UI 命令交给应用循环并清空本地队列；循环把各值命令提交给 DesktopApp，绘制过程本身不执行这些操作。
     std::vector<Command> takeCommands();
     bool open() const { return running_; }
+    // Apply close protection to both locally queued saves and worker-reported pending writes. Running
+    // imports require graceful-stop confirmation; unsaved settings may require a discard prompt before
+    // marking the UI closed.
+    //
+    // 同时检查本地待提交保存与工作线程待写入状态，防止提前关闭；运行中的导入须确认平滑停止，未保存设置可能须确认丢弃后才能退出。
     void requestClose(const ViewState& state);
     void pageForSmoke(unsigned index);
     void reportError(const std::string& message) { notice_ = message; }

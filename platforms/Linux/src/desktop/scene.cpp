@@ -17,6 +17,7 @@ std::array<int, 9> DisplayTransform::inverseMatrix() const {
 std::pair<int, int> DisplayTransform::logicalPoint(int x, int y) const {
     const auto m = inverseMatrix();
     // Xrender maps pixel centres; event coordinates are integer pixel indices.
+    //
     // Xrender 映射像素中心；事件坐标为整数像素下标。
     return {m[0] * x + m[1] * y + m[2] - (m[0] < 0 || m[1] < 0 ? 1 : 0),
             m[3] * x + m[4] * y + m[5] - (m[3] < 0 || m[4] < 0 ? 1 : 0)};

@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Entries and screens share brand colors; icons and interaction details follow iOS conventions.
+///
 /// 入口与页面共用品牌色，图标与交互细节遵循 iOS 习惯。
 enum DemoTheme {
     // Home follows the public Android palette; content screens keep their own colors.

@@ -6,6 +6,7 @@ import HiFace
 /// The camera must produce clear images; for face search, a camera with a wide dynamic range above
 /// 105 dB is recommended.
 /// @unchecked Sendable relies on isolation by sessionQueue, frameQueue, and controlLock.
+///
 /// 对应 Android `CameraPreviewFragment` 的 AVFoundation 适配层。
 ///
 /// 这里只管理权限、会话、镜头、预览和同步送帧；人脸流程、模型线程与业务终态由 SDK 负责。
@@ -60,6 +61,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private var reportedFrameHeight = 0
     // Protected by controlLock; update the app gate first, then serialize AVCaptureDevice changes on
     // sessionQueue.
+    //
     // 受 controlLock 保护；先更新应用侧门禁，再由 sessionQueue 串行修改 AVCaptureDevice。
     private var targetSessionFramesPerSecond: Int32
     // Throttle SDK submission on frameQueue even if the device delivers preview frames faster.
@@ -82,6 +84,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     #if DEBUG
     // Only UI-regression processes observe raw camera frames, independent of paused SDK analysis or an
     // empty library.
+    //
     // 仅 UI 回归进程观察原始相机帧，不依赖 SDK 是否暂停分析或人脸库是否为空。
     private let observesTestFrames = ProcessInfo.processInfo.arguments.contains("--camera-lifecycle-test")
     private var lastTestFrameTimestamp: Double = -.infinity // frameQueue only / 仅限 frameQueue
@@ -161,11 +164,17 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         reportCurrentError(error?.localizedDescription ?? DemoL10n.text("相机运行失败，请重试"))
     }
 
+    /// Advance the lifecycle generation, record the requested analysis gate, and resolve camera permission.
+    /// Permission responses and queued session work must still match this generation before they can start
+    /// the camera.
+    ///
+    /// 推进生命周期代次、记录分析开关并处理相机权限；权限返回及排队中的会话任务须仍属于该代次，才能真正启动相机。
     func start(analysisEnabled: Bool = true) {
         let generation = withControlLock {
             wantsRunning = true
             self.analysisEnabled = analysisEnabled
             // A new start supersedes queued lens switches; do not carry an old switch lock into a new lifecycle.
+            //
             // 新一轮启动会取代仍在排队的镜头切换，不能把旧切换锁带入新生命周期。
             inputTransitioning = false
             sessionUnavailable = false
@@ -192,6 +201,11 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
+    /// Immediately reject further SDK frames and queued result deliveries, then enqueue AVFoundation stop
+    /// on sessionQueue. Stop remains queued even if a new start advances the generation, preserving
+    /// stop-before-start ordering.
+    ///
+    /// 立即阻止 SDK 送帧及排队结果交付，再将 AVFoundation 停止操作排入 sessionQueue；即使新启动推进代次，旧停止任务仍执行，保证先停后启。
     func stop() {
         withControlLock {
             wantsRunning = false
@@ -204,6 +218,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         // The OS may suspend the process before queued background cleanup runs, while foreground start()
         // advances the lifecycle generation. Never cancel queued stop by generation; the shared serial queue
         // guarantees stop-before-start.
+        //
         // 退后台后进程可能在队列执行前被系统挂起；此时回前台的 start() 会推进生命周期代次。
         // 已排队的停止任务不能按代次取消；停止和启动共用串行队列，确保始终先停后启。
         sessionQueue.async { [captureSession] in
@@ -212,6 +227,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     /// Pause analysis but retain preview while showing capture, liveness, or verification outcomes.
+    ///
     /// 暂停分析但保留预览，用于展示采集、活体和验证终态。
     func pauseAnalysis() {
         withControlLock {
@@ -220,6 +236,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
+    /// Allow future camera buffers to reach the SDK after the screen has prepared its request/session.
+    /// Preview and SDK analysis have separate gates; this method does not create a business request.
+    ///
+    /// 页面准备好请求/会话后允许后续相机缓冲进入 SDK；预览与分析使用独立开关，此方法不创建业务请求。
     func resumeAnalysis() {
         withControlLock {
             analysisEnabled = true
@@ -231,6 +251,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     /// Update analysis throttling immediately and request device rate asynchronously; actual preview rate
     /// depends on hardware.
+    ///
     /// 立即更新分析门禁，异步请求设备帧率；实际预览帧率取决于硬件支持。
     func setSearchIdle(_ idle: Bool) {
         guard mode == .search else { return }
@@ -250,8 +271,11 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
-    /// Returns true once the switch is reserved and SDK input is paused. Completion runs on the
-    /// main actor after frames from the previous lens drain, if this session is still current.
+    /// Return true only after reserving the switch and pausing SDK input. Reconfigure on sessionQueue,
+    /// drain old frames on frameQueue, then report usability on the main actor if the lifecycle is still
+    /// current; stopping can invalidate that completion.
+    ///
+    /// 仅成功接纳切镜头并暂停 SDK 输入后返回 true；在 sessionQueue 重配、frameQueue 排空旧帧，生命周期仍有效时再回主 actor 报告可用性，停止可使该回调失效。
     @MainActor
     func switchCamera(completion: @escaping @MainActor @Sendable (Bool) -> Void) -> Bool {
         let generation = withControlLock { () -> Int? in
@@ -269,6 +293,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             }
             let usable = reconfigureInput(to: target)
             // Drain old-camera queued frames before allowing SDK flow recovery.
+            //
             // 排空旧镜头已入队的帧，再允许调用方恢复 SDK 流程。
             frameQueue.async { [weak self] in
                 Task { @MainActor [weak self] in
@@ -369,11 +394,13 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         defer { device.unlockForConfiguration() }
         // Setting activeFormat puts iOS into inputPriority automatically, preventing a quality preset from
         // overriding the selected format.
+        //
         // iOS 在设置 activeFormat 后自动进入 inputPriority，避免质量 preset 再覆盖所选格式。
         device.activeFormat = format
         let targetFramesPerSecond = withControlLock { targetSessionFramesPerSecond }
         // Lower hardware capture where possible even without exact target support; never assign durations outside the
         // format's advertised range.
+        //
         // 不支持精确目标时也尽量降低硬件采集；不能写入格式未声明的时长。
         if let duration = Self.frameDuration(for: device.activeFormat, target: targetFramesPerSecond) {
             Self.setFrameDuration(duration, on: device)
@@ -445,6 +472,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     /// Request frame rate for the current format without rebuilding the session; app throttling still
     /// controls analysis on hardware fallback or setting failure.
+    ///
     /// 按当前格式请求设备帧率，不重建会话；硬件回退或设置失败时仍由应用门禁控制分析频率。
     private func applyDeviceFrameRate(_ framesPerSecond: Int32) {
         guard configured,
@@ -457,6 +485,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         } catch {
             // Lock contention or system policy may reject changes; captureOutput still drops frames early at the
             // same target rate.
+            //
             // 锁竞争或系统策略可能拒绝动态修改；captureOutput 仍按相同目标帧率提前丢帧。
         }
     }
@@ -495,6 +524,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         if let previous { captureSession.removeInput(previous) }
         // Use the new camera's supported format first, then reselect by user preset after adding it; never
         // reuse the old camera's resolution.
+        //
         // 新镜头先使用自身支持的格式，加入后重新按用户档位选择，不能沿用旧镜头的分辨率。
         if captureSession.canSetSessionPreset(.inputPriority) {
             captureSession.sessionPreset = .inputPriority
@@ -531,6 +561,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private static func preferredDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
         // iOS 18 can convert virtual ultrawide internal zoomFactor to system-display 0.8x. Older systems and
         // front cameras use ordinary wide cameras with a safe minimum of 1.0x.
+        //
         // iOS 18 可把虚拟超广角镜头的内部 zoomFactor 换算成系统 UI 使用的 0.8x。
         // 较早系统或前摄使用普通广角，最低安全值为 1.0x。
         if position == .back {
@@ -557,6 +588,11 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // MARK: - Frame delivery
     // 帧交付。
 
+    /// AVFoundation frameQueue entry point. Borrow the sample buffer for synchronous SDK processing only
+    /// after checking lifecycle, analysis, transition, and cadence gates; publish owned detection values
+    /// through generation-checked main-actor delivery.
+    ///
+    /// AVFoundation 的 frameQueue 送帧入口；检查生命周期、分析开关、切摄及节奏后同步借用采样缓冲调用 SDK，再通过代次校验向主 actor 交付检测值。
     func captureOutput(
         _ output: AVCaptureOutput,
         didOutput sampleBuffer: CMSampleBuffer,
@@ -609,6 +645,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 // The flow coordinator already sends processingFailed to capture/liveness/verification callbacks; the
                 // camera must not promote the same transient error into session failure. Without an active flow, drop
                 // only that frame, matching Android.
+                //
                 // 流程协调器已经把 processingFailed 交给录入/活体/验证回调；相机层不能再把
                 // 同一个瞬时错误升级成会话故障。无活动流程时也与 Android 一样只丢弃该帧。
                 break
@@ -644,6 +681,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         Task { @MainActor [weak self] in self?.deliverLatestDetection() }
     }
 
+    /// Consume the newest coalesced detection under controlLock, then invoke UI callbacks outside the lock.
+    /// A pause, stop, or lens change invalidates results from the previous frame generation.
+    ///
+    /// 在 controlLock 内取出合并后的最新检测，释放锁后再回调 UI；暂停、停止或切镜头会使旧帧代次的结果失效。
     @MainActor
     private func deliverLatestDetection() {
         let pending = withControlLock { () -> PendingDetection? in
@@ -710,6 +751,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     /// Retain session configuration during AVFoundation interruptions while preventing old frames from
     /// entering the SDK.
+    ///
     /// AVFoundation 中断期间继续保留会话配置，但阻止旧帧进入 SDK。
     private func suspendForSessionRecovery() -> (lifecycle: Int, frame: Int)? {
         withControlLock {
@@ -724,6 +766,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     /// Resume on the camera-session queue after interruptions or media-service resets, avoiding main-thread
     /// blocking.
+    ///
     /// 中断结束或媒体服务重置后在相机会话队列恢复，避免阻塞主线程。
     private func recoverSession(message: String) {
         guard let token = withControlLock({ () -> (lifecycle: Int, frame: Int)? in
@@ -741,6 +784,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 guard let self, isCurrentRecovery(token) else { return }
                 // Let the screen invalidate the old SDK flow before admitting new frames, preventing state from
                 // spanning an interruption.
+                //
                 // 先让页面作废旧 SDK 流程，再开放新帧，避免中断前后的流程状态串联。
                 onCameraAvailabilityChanged?(true, message)
                 let resumed = withControlLock { () -> Bool in
@@ -785,6 +829,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         ) else { return nil }
         let range = ranges[selected.rangeIndex]
         // Reuse exact device CMTime endpoints to avoid rounding outside fractional rates such as 7.5 FPS.
+        //
         // 端点直接复用设备给出的精确 CMTime，避免 7.5 等分数帧率的舍入越界。
         if selected.framesPerSecond == range.minFrameRate { return range.maxFrameDuration }
         if selected.framesPerSecond == range.maxFrameRate { return range.minFrameDuration }
@@ -798,6 +843,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         if CMTimeCompare(device.activeVideoMinFrameDuration, duration) == 0,
            CMTimeCompare(device.activeVideoMaxFrameDuration, duration) == 0 { return }
         // Expand the allowed interval first so min <= max throughout the rate change.
+        //
         // 先扩展允许区间再收紧另一端，切换帧率时也保持 min <= max。
         if CMTimeCompare(duration, device.activeVideoMinFrameDuration) >= 0 {
             device.activeVideoMaxFrameDuration = duration
@@ -843,7 +889,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // MARK: - Synchronization
     // 同步。
 
-    /// Call under controlLock. A queued main-actor delivery may still pick up a newer result.
+    /// Call only while holding controlLock. Advance the frame generation and drop pending detection data;
+    /// an already queued main-actor task can safely consume a newer matching result instead.
+    ///
+    /// 仅在持有 controlLock 时调用；推进帧代次并丢弃待交付检测，已排入主 actor 的任务仍可安全取得更新且匹配代次的结果。
     private func invalidatePendingFrames() {
         frameGeneration += 1
         pendingDetection = nil

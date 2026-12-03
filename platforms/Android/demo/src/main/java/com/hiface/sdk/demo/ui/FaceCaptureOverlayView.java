@@ -206,6 +206,7 @@ public final class FaceCaptureOverlayView extends View {
 
         // Invalidate only the ring area during animation instead of redrawing the fullscreen background each
         // frame.
+        //
         // 动画期间仅刷新圆环区域，避免全屏背景参与每一帧无效重绘。
         int padding = (int) Math.ceil(INVALIDATE_PADDING_DP * density);
         postInvalidateOnAnimation(
@@ -321,6 +322,7 @@ public final class FaceCaptureOverlayView extends View {
                 centerY + radius);
 
         // Paint.Style.STROKE is centered on the bounds, so insetting keeps the entire ring inside the mask.
+        //
         // Paint.Style.STROKE 会以边界为中心绘制，因此向内收缩后可让圆环完整落在遮罩内侧。
         ringBounds.set(circleBounds);
         float ringInset = RING_INSET_DP * density;
@@ -330,6 +332,7 @@ public final class FaceCaptureOverlayView extends View {
 
         // EVEN_ODD subtracts the circle from the fullscreen rectangle, revealing the CameraX preview through
         // the transparent opening.
+        //
         // EVEN_ODD 规则会从全屏矩形中减去圆形，圆内保持透明并显示底层 CameraX 预览。
         maskPath.reset();
         maskPath.setFillType(Path.FillType.EVEN_ODD);
@@ -348,6 +351,7 @@ public final class FaceCaptureOverlayView extends View {
         canvas.drawOval(ringBounds, trackPaint);
         if (countdownProgress > 0f) {
             // Draw clockwise from the top as the remaining fraction decreases from 1 to 0.
+            //
             // 从正上方开始顺时针绘制，剩余比例从 1 递减到 0。
             canvas.drawArc(
                     ringBounds,

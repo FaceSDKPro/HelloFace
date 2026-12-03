@@ -94,6 +94,8 @@ struct Index {
 
 ### 人脸录入与照片采集
 
+相机录入回调沿用 `FaceFlowResult`，通过 `frameJpeg`、`frameWidth` 和 `frameHeight` 返回与 333×333 对齐图同一采样的完整画面。五平台均由共享 Core 编码，质量 95、等比缩小且不放大，宽高均不超过 720。无图或编码失败时为 undefined/0，不改变原特征和业务结果；公开 JPEG 持有独立副本，不落盘或复用历史画面。静态 `FaceCaptureResult` 的这三个字段为 undefined/0。
+
 | 接口 | 返回结果 |
 |---|---|
 | `await sdk.capture().extractFeature(image)` | 提取最大人脸的特征，无人脸返回 `IMAGE_NO_FACE`，人脸宽或高不足 100 像素返回 `IMAGE_FACE_TOO_SMALL`。 |

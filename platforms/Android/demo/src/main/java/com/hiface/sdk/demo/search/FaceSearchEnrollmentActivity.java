@@ -132,6 +132,7 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
         confirmation = dialog;
         dialog.setOnDismissListener(d -> {
             // getAlignedFace() returns a Bitmap owned by this preview; release it when the dialog closes.
+            //
             // getAlignedFace() 返回本次预览独占的 Bitmap，关闭弹窗时释放。
             image.setImageDrawable(null);
             bitmap.recycle();
@@ -281,6 +282,7 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
         }
         // Let submitted SQL finish; close this screen's connection in the background and reopen on demand
         // after resume.
+        //
         // 已提交的 SQL 自然结束；后台关闭本页连接，恢复后再按需开库。
         if (store != null) {
             store.close();

@@ -9,6 +9,7 @@ struct DemoPage {
     char camera_mode;
 };
 // Each feature owns a route; camera rendering and SDK lifetime stay shared.
+//
 // 每个功能拥有独立路由，相机绘制与 SDK 生命周期仍共用。
 inline constexpr DemoPage demo_pages[] = {
     {"detection", "Live Detection", "View facial landmarks and contours", 'D'},

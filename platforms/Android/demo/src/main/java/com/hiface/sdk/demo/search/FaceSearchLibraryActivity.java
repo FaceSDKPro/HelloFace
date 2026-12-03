@@ -222,6 +222,7 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
         exitAfterImport = false;
         importSaved = 0;
         // Bind the image-import SDK to this screen and close it explicitly during import cleanup.
+        //
         // 批量图片导入的临时 SDK 绑定当前页面生命周期，并在导入清理时显式关闭。
         final HiFaceSdk ownedSdk = images ? HiFaceSdk.builder(this).lifecycleOwner(this).build() : null;
         status.setText(getString(R.string.search_ui_import_progress, 0, count, 0));
@@ -712,6 +713,7 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
         canLoadMore = false;
         // The next onStart queries again; do not retain list data or screen closures from asynchronous Diff
         // work in the background.
+        //
         // 下一次 onStart 会重新查询；后台不保留列表数据和异步 Diff 的页面闭包。
         adapter.submitList(null);
         super.onStop();

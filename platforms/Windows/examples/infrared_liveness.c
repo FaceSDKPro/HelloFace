@@ -1,6 +1,8 @@
-/* Evaluate one upright, unmirrored GRAY8 frame from a real IR sensor.
+/*
+ * Evaluate one upright, unmirrored GRAY8 frame from a real IR sensor.
  * Usage: hiface_infrared_liveness frame.gray W H STRIDE X Y FACE_W FACE_H THRESHOLD
-  * 对真实红外传感器采集的已归正、未镜像 GRAY8 单帧执行检测；参数依次为图像文件、宽高、行步长、人脸框与真人阈值。
+ *
+ * 对真实红外传感器采集的已归正、未镜像 GRAY8 单帧执行检测；参数依次为图像文件、宽高、行步长、人脸框与真人阈值。
  */
 #include <hiface/hiface_windows.h>
 #include <limits.h>

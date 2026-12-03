@@ -27,6 +27,7 @@ export class CameraFrameRatePolicy {
       if (range.min > targetFps) {
         // Integer multiples avoid phase mismatch between hardware and software gates: for [7,12] and 5 FPS,
         // choose 10 rather than 7.
+        //
         // 整倍数可避免硬件与软件门禁错相，如 [7,12] 对 5 FPS 选 10 而非 7。
         const multiple: number = Math.ceil(range.min / targetFps) * targetFps;
         if (multiple <= range.max) multipleFps = Math.min(multipleFps, multiple);

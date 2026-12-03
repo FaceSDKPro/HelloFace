@@ -22,6 +22,7 @@ struct ComparisonPhotoState {
 
 /// Asynchronous static-image screen model; versioning discards old task results after photo
 /// reselection.
+///
 /// 静态图片页的异步状态模型；版本号用于丢弃用户重新选图后返回的旧任务结果。
 @MainActor
 final class StaticFaceComparisonModel: ObservableObject {
@@ -32,6 +33,7 @@ final class StaticFaceComparisonModel: ObservableObject {
     @Published private(set) var isComparing = false
 
     // Keep one SDK per model; image versions reject stale results, and deinit closes the SDK.
+    //
     // 每个模型持有一个 SDK；图片版本号用于丢弃旧结果，模型销毁时关闭 SDK。
     private let sdk: HiFaceSDK
     // Each slot advances independently, so replacing one photo leaves the other extraction running.
@@ -49,7 +51,11 @@ final class StaticFaceComparisonModel: ObservableObject {
         left.feature != nil && right.feature != nil && !isComparing
     }
 
-    // Replace one slot and invalidate the old pair score while extraction runs asynchronously.
+    /// Replace only the selected slot and invalidate the pair score. Each slot has its own task/version, so
+    /// replacing photo A leaves B extraction running while preventing A's old result from overwriting the
+    /// new selection.
+    ///
+    /// 仅替换指定槽位并使成对分数失效；各槽位独立持有任务和版本，替换 A 不取消 B 的提取，同时阻止 A 的旧结果覆盖新选择。
     func load(_ image: HiFaceRGBAImage, into side: ComparisonSide) {
         photoTasks[side]?.cancel()
         cancelComparison()
@@ -88,6 +94,7 @@ final class StaticFaceComparisonModel: ObservableObject {
     }
 
     /// Retain the previous usable image and feature if selection or decoding fails, matching Android Demo.
+    ///
     /// 选图或解码失败时保留上一次可用图片和特征，与 Android Demo 行为一致。
     func reportPickerError(_ error: HiFaceError, for side: ComparisonSide) {
         photoTasks[side]?.cancel()
@@ -101,6 +108,10 @@ final class StaticFaceComparisonModel: ObservableObject {
         }
     }
 
+    /// Snapshot the two successfully extracted features and compare them asynchronously. Check the
+    /// comparison version before publication so replacing either photo invalidates the pending score.
+    ///
+    /// 固定两份已成功提取的特征后异步比对；发布前校验对比版本，任一照片更换都会使在途分数失效。
     func compare() {
         guard let leftFeature = left.feature, let rightFeature = right.feature else { return }
         cancelComparison()
@@ -120,6 +131,10 @@ final class StaticFaceComparisonModel: ObservableObject {
         }
     }
 
+    /// Cancel pending extractions/comparison and advance slot versions when leaving the screen. Retain
+    /// completed photos and scores for a temporary navigation away; an unfinished slot is reset.
+    ///
+    /// 离页时取消在途提取/比对并推进槽位版本；临时导航保留已完成的图片和分数，尚未完成的槽位重置。
     func stop() {
         photoTasks.values.forEach { $0.cancel() }
         photoTasks.removeAll()
@@ -136,6 +151,7 @@ final class StaticFaceComparisonModel: ObservableObject {
 
     /// Clear old scores on image change/recomparison; temporary navigation cancels in-flight work but
     /// retains completed results.
+    ///
     /// 换图/重新比较清掉旧分数；暂时离开页面只取消在途工作，保留已经完成的结果。
     private func cancelComparison(keepingResult: Bool = false) {
         comparisonTask?.cancel()

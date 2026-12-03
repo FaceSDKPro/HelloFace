@@ -4,6 +4,7 @@ import HiFace
 /// Cache scores only for drawing; business decisions always follow final SDK results. Match Android:
 /// boxes live 1.2 seconds, scores 1 second. Borrow scores only across continuous frames within 300 ms
 /// with mutually unique, uncrowded boxes. This affects drawing only, not identity tracking.
+///
 /// 只缓存人脸框的显示评分。业务结论始终以 SDK 的最终结果为准。
 ///
 /// 与 Android Demo 一致：检测框保留 1.2 秒，评分保留 1 秒；只有连续 300 毫秒内
@@ -39,6 +40,7 @@ struct FaceSearchOverlayState {
             self.livenessScore = livenessScore
             let faceID = face.thresholdPassed ? face.faceID : nil
             // Only an actual lookup score can establish mismatch; low scores remain in SDK results.
+            //
             // 只有实际查库评分才能判定未匹配，低分仍保留在 SDK 结果中。
             let identity = faceID ?? (face.similarity != nil ? DemoL10n.text("未匹配") : "")
             let title = livenessRejected
@@ -56,6 +58,7 @@ struct FaceSearchOverlayState {
                 : face.thresholdPassed ? .matched : .unmatched
             // Reuse formatted text throughout a score's lifetime instead of formatting floats on every Canvas
             // draw.
+            //
             // 评分生命周期内复用文案，不在每次 Canvas 绘制时重复格式化浮点数。
             box = Box(color: color, title: title, details: details.joined(separator: " · "),
                       caption: faceID != nil && !livenessRejected
@@ -68,6 +71,7 @@ struct FaceSearchOverlayState {
     private var scores: [Score?] = []
     // Search selects at most five faces; bit flags avoid clearing/rebuilding Set hash storage on every
     // frame.
+    //
     // 搜索最多五张脸；位标记避免每个新帧清空/重建 Set 的哈希存储。
     private var scoredThisFrame: UInt64 = 0
     private var rejectedThrough: UInt64?
@@ -79,6 +83,7 @@ struct FaceSearchOverlayState {
     var hasVisibleFaces: Bool { frame?.faces.isEmpty == false }
 
     // The card shares box expiry and confirmation; full IDs never come from an unrelated last result.
+    //
     // 卡片与人脸框共用到期和确认规则，完整 ID 不能取自无关的上一轮结果。
     var confirmedResults: [Box] {
         scores.compactMap { value in
@@ -98,6 +103,7 @@ struct FaceSearchOverlayState {
     }
 
     // Format: 1001=0.92, Liveness=0.97; never combine scores from different faces.
+    //
     // 五平台统一格式；只选同一份已确认采样，不能拼接不同人脸的分数。
     func bestMatchCaption(includeLiveness: Bool) -> String? {
         var best: Score?
@@ -159,6 +165,7 @@ struct FaceSearchOverlayState {
         expire(now: now)
         let sameFrame = value.frameID == newestFrameID
         // An expired frame's late score cannot revive its vanished boxes.
+        //
         // 已过期的同帧晚到评分不能使消失的框重新出现。
         if sameFrame && frame == nil { return wasVisible }
         let previousFrame = frame
@@ -175,6 +182,7 @@ struct FaceSearchOverlayState {
             let old = previousIndex.flatMap { scores.indices.contains($0) ? scores[$0] : nil }
             if face.similarity != nil && (rejectedThrough.map { value.frameID > $0 } ?? true) {
                 // Duplicate callbacks for one frame do not extend score display lifetime.
+                //
                 // 同帧重复回调不延长评分显示期限。
                 let bit = UInt64(1) << index
                 next[index] = scoredThisFrame & bit != 0 ? old
@@ -224,6 +232,7 @@ struct FaceSearchOverlayState {
         }
         // If liveness rejects before intermediate scoring, the current sole face may still display its
         // liveness score.
+        //
         // 活体拒绝未收到中途评分时，当前唯一的人脸仍可展示活体分数。
         if rejected && !updated && frameID == newestFrameID && scoredThisFrame & 1 == 0
             && resultFrame.faces.count == 1 && displayed.faces.count == 1 {
@@ -234,6 +243,7 @@ struct FaceSearchOverlayState {
             changed = true
         }
         // A current negative result remains readable without reviving an older identity.
+        //
         // 当前未匹配结果应可读，但不能恢复旧身份。
         if result.endReason == .timeout, frameID == newestFrameID,
            resultFrame.faces.count == displayed.faces.count {
@@ -332,6 +342,7 @@ struct FaceSearchOverlayState {
 
 /// Coalesce on-screen overlay expiry checks. Extending visibility keeps the earlier timer;
 /// earlier expiry or clearing replaces it immediately.
+///
 /// 合并搜索框的屏显过期检查；延长显示时复用较早定时器，提前过期或清空时立即重排。
 struct FaceSearchOverlayExpirySchedule {
     private(set) var deadline: TimeInterval?

@@ -7,6 +7,7 @@ inline std::string normalizeMetadata(const std::string& value) {
 }
 // A successful capture is only a draft. Explicit confirmation owns persistence.
 // The HF1 stays on the worker and is never published to the UI or diagnostic log.
+//
 // 采集成功仅形成草稿，必须明确确认后才持久化；HF1 留在工作线程，不交给 UI 或诊断日志。
 class EnrollmentDraft {
 public:

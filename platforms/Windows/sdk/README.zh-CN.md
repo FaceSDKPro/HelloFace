@@ -47,6 +47,8 @@ cmake --build build --config Release --target hiface_model_consumer
 
 ### 人脸录入与照片采集
 
+包含 `<hiface/hiface_result_envelope.h>`。相机引导录入、活体和验证统一通过 `hiface_session_face_flow_copy_result_with_media_v1` 返回同一结束采样的完整 JPEG。读取 `HiFaceFlowMediaV1.jpeg`、`jpeg_size`、`width` 和 `height`；由共享 Core 以质量 95 编码，等比缩小且不放大，宽高均不超过 720。无图或编码失败时为 NULL/0，特征和 333×333 对齐图继续按原结果返回。结果字节在停止或下一轮开始后仍有效，使用完调用 `hiface_flow_media_release_v1`；不落盘、不复用历史画面。静态照片接口只返回特征和可选对齐图，不额外生成相机结束帧。
+
 - `hiface_session_capture_rgba_v1` 采集最大人脸，返回用于比对的特征，可选对齐图。无人脸或人脸过小分别返回 `HIFACE_STATUS_IMAGE_NO_FACE` 或 `HIFACE_STATUS_IMAGE_FACE_TOO_SMALL`。
 - `hiface_session_capture_faces_rgba_v1` 采集多张脸。调用方提供容量 1–10，逐张读取状态，无人脸时成功返回 `count=0`。
 - 相机引导录入使用 `hiface_session_face_flow_start_v1` 与 `HIFACE_FLOW_GUIDED_CAPTURE`。照片采集无活体判定，用户确认后再保存特征。

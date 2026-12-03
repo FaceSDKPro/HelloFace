@@ -1,6 +1,7 @@
 #include "workflow.h"
 #include "image_decode.h"
 #include "face_photo_store.h"
+#include "hiface/hiface_result_envelope.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -142,6 +143,7 @@ FaceWorkflow::FaceWorkflow(const std::string&, const std::string& database)
             check(hiface_feature_decode_text_v1(text.c_str(), text.size(), reference_.data(), reference_.size()), "read saved reference");
             std::getline(input, source); reference_from_captured_ = source == "captured";
             // Restoring a selection must not enroll it into another database.
+            //
             // 恢复基准选择不应隐式录入另一张人脸库；录入仅由明确的保存操作执行。
             reference_id = id; has_reference_ = true;
         } catch (const DemoError& error) { status = "Reference ignored: " + error.message; }
@@ -155,6 +157,8 @@ void FaceWorkflow::recount() { check(hiface_search_count_v1(database_.handle, nu
 void FaceWorkflow::stop() {
     search_frame_image.reset();
     result_frame.reset();
+    result_frame_jpeg.clear();
+    result_frame_width = result_frame_height = 0;
     check(hiface_session_search_stop_v1(session_.handle), "stop search");
     check(hiface_session_face_flow_stop_v1(session_.handle), "stop flow");
     mode_ = 'D'; boxes.clear();
@@ -220,11 +224,12 @@ void FaceWorkflow::pauseSearch() {
 }
 void FaceWorkflow::enterPausedSearch() {
     // Restore the user's pause without briefly starting recognition or warming its cache.
+    //
     // 恢复用户暂停状态，不先启动识别或预热搜索缓存。
     stop(); check(hiface_search_release_memory_v1(database_.handle), "release search cache");
     mode_ = 'P'; status = "Search paused";
 }
-void FaceWorkflow::applyRecognitionOptions(const DemoSettings& settings) {
+void FaceWorkflow::applyFaceFlowOptions(const DemoSettings& settings) {
     settings_ = parseSettings(settingsFields(settings));
 }
 void FaceWorkflow::applySettings(const DemoSettings& settings) {
@@ -245,6 +250,7 @@ void FaceWorkflow::saveReference(const Feature& feature, const std::string& id) 
     const auto text = encodeFeature(feature);
     // Use the same persisted HF1 for the current and future process, avoiding a
     // full-precision current reference that differs after a restart.
+    //
     // 当前进程与后续进程使用同一份持久化 HF1，避免当前全精度基准与重启后基准不一致。
     Feature persisted{};
     check(hiface_feature_decode_text_v1(text.data(), HIFACE_FEATURE_TEXT_LENGTH, persisted.data(), persisted.size()), "decode saved reference");
@@ -257,6 +263,7 @@ void FaceWorkflow::selectReference(const std::string& id) {
     Feature feature{};
     check(hiface_feature_decode_text_v1(row.feature.c_str(), row.feature.size(), feature.data(), feature.size()), "decode reference");
     // Preserve the original Q7 text verbatim; do not quantize an existing HF1 again.
+    //
     // 原样保留 Q7 文本，不对已有 HF1 再次量化。
     atomicWrite((data_directory_ / "reference.hf1").string(), std::string(HIFACE_FEATURE_SPACE_ID) + '\n' + row.id + '\n' + row.feature + '\n');
     reference_ = feature; reference_id = row.id; has_reference_ = true; reference_from_captured_ = false; aligned_preview.reset(); status = "Reference selected: " + id;
@@ -316,12 +323,25 @@ void FaceWorkflow::action(char key) {
 void FaceWorkflow::finishFlow() {
     HiFaceFlowResultV1 result{}; result.struct_size = sizeof(result);
     Feature feature{}; std::vector<uint8_t> preview(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES);
-    check(hiface_session_face_flow_copy_result_v1(session_.handle, &result, feature.data(), feature.size(), preview.data(), preview.size()), "copy flow result");
+    HiFaceFlowMediaV1 media{};
+    auto release = std::unique_ptr<HiFaceFlowMediaV1, decltype(&hiface_flow_media_release_v1)>(
+        &media, hiface_flow_media_release_v1);
+    check(hiface_session_face_flow_copy_result_with_media_v1(session_.handle, &result, feature.data(),
+        feature.size(), preview.data(), preview.size(), nullptr, 0, &media), "copy flow result");
     const char finished_mode = mode_;
+    // Enrollment uses the aligned preview and JPEG; only recognition cards need an extra RGBA image.
     auto frame = finished_mode == 'V' || finished_mode == 'L' ? copyFlowFrame(session_.handle) : nullptr;
     // Always release the completed Core flow, including when a later disk write fails.
+    //
     // 即使后续磁盘写入失败，也必须释放已经结束的 Core 流程。
     stop();
+    result_frame = std::move(frame);
+    if (media.jpeg_size) {
+        // Copy before releasing Core media; this single result survives stop() without writing a file.
+        result_frame_jpeg.assign(media.jpeg, media.jpeg + media.jpeg_size);
+        result_frame_width = media.width;
+        result_frame_height = media.height;
+    }
     std::string message = outcome(result.outcome);
     if (result.flags & HIFACE_FLOW_RESULT_HAS_LIVENESS) message += " | liveness " + score(result.liveness_score);
     if (result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) message += " | similarity " + score(result.similarity);
@@ -342,7 +362,6 @@ void FaceWorkflow::finishFlow() {
     }
     status = message;
     if (finished_mode == 'C' || finished_mode == 'E' || finished_mode == 'L' || finished_mode == 'V') {
-        result_frame = std::move(frame);
         result_passed = result.outcome == HIFACE_FLOW_OUTCOME_PASSED;
         result_title = finished_mode == 'V' ? "1:1 Face Verification" : finished_mode == 'L' ? "Liveness" : "Face Capture";
         result_pending_ = true; result_can_retry = true; ++flow_result_generation;
@@ -444,6 +463,7 @@ bool FaceWorkflow::process(const CameraFrame& input) {
         check(processed, "process camera frame"); boxes = detectionBoxes(faces.data(), result.count);
         // Core emits progress only when it changes. An empty event must not
         // replace the current action/hold instruction with its default stage.
+        //
         // Core 仅在进度变化时发送事件；空事件不能覆盖当前动作或保持姿态提示。
         if (mode_ != 'D' && event.kind != HIFACE_FLOW_EVENT_NONE) {
             status = stage(event.stage);
@@ -474,6 +494,7 @@ void FaceWorkflow::imageOperation(const std::string& operation, const std::strin
     require(!importing_, "Stop the import before processing an image");
     require(operation=="detect" || operation=="reference" || operation=="enroll" || operation=="search", "Unknown image operation");
     // Decode before discarding the last usable photo; a cancelled/broken selection must be retryable.
+    //
     // 先读新照片再替换旧结果，坏图或错误路径不应清空上一次可用照片。
     auto selected_image=std::make_shared<Image>(readImage(first.c_str()));
     stop();

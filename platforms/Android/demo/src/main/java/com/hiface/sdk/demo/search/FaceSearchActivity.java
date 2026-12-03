@@ -39,6 +39,7 @@ public final class FaceSearchActivity extends AppCompatActivity {
     private AlertDialog settingsDialog;
     private HiFaceError lastSearchError;
     // Display policy is active only while visible; face presence controls the idle countdown.
+    //
     // 仅在页面可见时应用显示策略；最新人脸状态控制待机倒计时。
     private boolean searchDisplayApplied;
     private boolean searchFacePresent;
@@ -92,6 +93,7 @@ public final class FaceSearchActivity extends AppCompatActivity {
         HiFaceSdk hiFaceSdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
 
         // Continuously submit analysis frames; the SDK drops them during preparation or backpressure.
+        //
         // 持续送入相机分析帧，准备和背压期间由 SDK 丢帧。
         camera.setFrameListener(hiFaceSdk::processFrame);
 
@@ -105,10 +107,12 @@ public final class FaceSearchActivity extends AppCompatActivity {
             public void onFrame(@NonNull FaceSearchFrame frame) {
                 // Progress is deduplicated; synchronize the selected-face state each frame so stale state cannot block
                 // idle timing.
+                //
                 // 进度会去重，逐帧同步选中人脸状态，避免旧状态阻止待机计时。
                 updateSearchDisplayFacePresence(!frame.getFaces().isEmpty());
                 // Empty frames need no coordinate transform; the overlay still advances frame IDs to prevent late
                 // identities from redrawing old boxes.
+                //
                 // 空画面没有坐标需要变换；Overlay 仍更新帧号，阻止晚到身份重画旧框。
                 overlay.show(frame, frame.getFaces().isEmpty() ? null
                         : camera.analysisToPreview(frame.getImageWidth(), frame.getImageHeight()));
@@ -174,6 +178,7 @@ public final class FaceSearchActivity extends AppCompatActivity {
             clearOverlay();
             // setConfig restarts a running session automatically but only stores settings while paused; explicitly
             // resume a valid session.
+            //
             // setConfig 在运行中自动重启，暂停时只保存配置；显式恢复有效会话。
             resumeSearch();
         });
@@ -208,6 +213,7 @@ public final class FaceSearchActivity extends AppCompatActivity {
     private void resumeSearch() {
         // A rejected session cannot resume; retain nonrecoverable errors instead of replacing them with a
         // preparing message.
+        //
         // 被拒绝的会话不能 resume；不可恢复错误保留提示，避免被覆盖成“准备中”。
         if (lastSearchError != null && !SearchUi.canResumeSearch(lastSearchError)) {
             statusUi.showError(lastSearchError);

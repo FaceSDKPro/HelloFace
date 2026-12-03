@@ -25,6 +25,7 @@ int main(int argc, char** argv) {
         for (;;) {
             // This executable has no SDK dependency. Even an ELF loader failure
             // can therefore render the same mouse/keyboard-accessible error UI.
+            //
             // 启动器不链接 SDK；即使 ELF 加载失败，也能显示同一套可用鼠标/键盘操作的错误页。
             ViewState state; state.failed = true; state.runtime.sdk_loaded = false;
             std::unique_ptr<void, decltype(&dlclose)> library(dlopen(sdk.c_str(), RTLD_NOW | RTLD_LOCAL), dlclose);

@@ -439,6 +439,7 @@ public final class FaceSearchStore implements AutoCloseable {
     }
 
     // Allow host tests to control task and callback ordering without a camera or Android Looper.
+    //
     // 允许主机测试控制任务与回调时序，不依赖相机或 Android Looper。
     FaceSearchStore(ExecutorService worker, Dispatcher main, Opener opener) {
         this(worker, main, opener, null);
@@ -622,6 +623,7 @@ public final class FaceSearchStore implements AutoCloseable {
             tag = existing.isSuccess() ? existing.requireValue().getTag() : null;
         }
         // The screen may leave during lookup; do not start a subsequent write afterward.
+        //
         // 查询期间页面可能已经离开；不再启动后续写入。
         if (request.cancelled) {
             return HiFaceResult.failure(HiFaceErrorCode.CLOSED, "Enrollment save cancelled");
@@ -813,6 +815,7 @@ public final class FaceSearchStore implements AutoCloseable {
                         // Check cancellation periodically so the screen can read the library again without waiting
                         // for a slow-
                         // download timeout.
+                        //
                         // 定时检查取消，不能等慢下载超时后才允许页面重新读库。
                         Future<DownloadedImage> ready = completed.poll(200, TimeUnit.MILLISECONDS);
                         if (ready == null) {
@@ -836,6 +839,7 @@ public final class FaceSearchStore implements AutoCloseable {
                     // Consume in completion order and replenish before decoding, preventing a slow request from
                     // blocking
                     // later images.
+                    //
                     // 按完成顺序消费，并在解码前补位，避免慢请求阻塞后续图片。
                     pending = prefetchImages(reader, completed, pending - 1, request);
                     ImageEntry entry = downloaded.entry;
@@ -846,6 +850,7 @@ public final class FaceSearchStore implements AutoCloseable {
                         // Update after each image; report the final image only after its batch is saved to avoid
                         // duplicate
                         // terminal progress.
+                        //
                         // 每张结束立即更新；最后一张在尾批写库完成后报告，避免重复终值。
                         if (processed < IMAGE_DEMO_COUNT) {
                             request.postProgress(processed, IMAGE_DEMO_COUNT, imported, failed);
@@ -1074,6 +1079,7 @@ public final class FaceSearchStore implements AutoCloseable {
             }
             // getContentLengthLong() requires API 24. The download cap is only 20 MB,
             // so the API 1 int variant is sufficient and keeps the Demo compatible with minSdk 23.
+            //
             // getContentLengthLong() 要求 API 24；下载上限仅 20 MB，API 1 的 int 版本足够，并兼容 Demo 的 minSdk 23。
             int contentLength = connection.getContentLength();
             if (contentLength > MAX_IMAGE_BYTES) {
@@ -1205,6 +1211,7 @@ public final class FaceSearchStore implements AutoCloseable {
             }
             // Opening may take time; revalidate afterward to avoid executing a queued deletion after the screen
             // leaves.
+            //
             // 开库也可能耗时，返回后再次校验，避免离开页面后执行排队的删除。
             if (request.cancelled) {
                 return;

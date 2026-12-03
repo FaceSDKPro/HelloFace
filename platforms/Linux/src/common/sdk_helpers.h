@@ -128,6 +128,7 @@ struct CameraSearchScores {
 };
 
 // Own one SDK session; configure the runtime before creation and destroy the handle on scope exit.
+//
 // 管理单个 SDK 会话；创建前配置运行时，离开作用域时销毁句柄。
 struct Session {
     HiFaceSessionHandle handle = nullptr;
@@ -154,6 +155,7 @@ struct Session {
 };
 
 // Own one database handle; callers serialize access and never copy the owner.
+//
 // 管理单个数据库句柄；调用方串行访问，持有者不可复制。
 struct Database {
     HiFaceSearchDatabaseHandle handle = nullptr;

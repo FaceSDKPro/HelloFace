@@ -23,7 +23,13 @@ import { FacePhotoStore, FacePhotoThumbnail } from '../verification/FacePhotoSto
 const LOAD_SIZE: number = 100;
 const PREFETCH_REMAINING: number = 10;
 
-/** 人脸库管理示例：精确查询、滚动加载、删除以及两种批量导入。 */
+/**
+ * Face-library management UI borrowing the root SDK and owning a separate management database connection.
+ * Coordinate exact lookup, paging, deletion, and imports with page/operation tokens; foreground entry
+ * opens a connection and page suspension waits for an active import tail before closing it.
+ *
+ * 借用根页 SDK、独立持有管理数据库连接的人脸库 UI；通过页面/操作标记协调精确查询、分页、删除和导入，前台进入时开库，挂起页面时待活动导入尾批结束后关闭。
+ */
 @Component
 export struct FaceSearchLibraryDemo {
   @Require
@@ -81,7 +87,12 @@ export struct FaceSearchLibraryDemo {
     this.openAndLoad(lifecycle);
   }
 
-  /** 切后台停止新输入，等待当前提取和尾批写库结束，再关闭管理连接。 */
+  /**
+   * Invalidate page/query tokens and request import stop before closing its management connection. When
+   * import is running, defer close until extraction and its final save finish; committed data is retained.
+   *
+   * 先作废页面/查询标记并请求停止导入，再关闭管理连接；导入中须等提取及最后写库结束后再关闭，已提交数据保留。
+   */
   private stopPage(): void {
     if (!this.active) return;
     this.active = false;
@@ -313,7 +324,12 @@ export struct FaceSearchLibraryDemo {
     }
   }
 
-  /** 完整 Face ID 精确查询；NOT_FOUND 是正常空结果。 */
+  /**
+   * Run exact Face ID lookup or restore the first page for an empty query. Token checks keep late query
+   * responses from replacing rows after another lookup, refresh, or page exit.
+   *
+   * 按 Face ID 精确查询，空查询恢复首批列表；标记检查阻止晚到查询在再次查询、刷新或离页后覆盖展示行。
+   */
   private async lookup(): Promise<void> {
     const database: FaceSearchDatabase | undefined = this.database;
     const query: string = this.faceId.trim();
@@ -380,7 +396,13 @@ export struct FaceSearchLibraryDemo {
     });
   }
 
-  /** Repeated confirmations share the pending import so background cleanup waits for the real writer. */
+  /**
+   * Own one import Promise for this page and coalesce repeated starts onto it. Keep saved-count/error
+   * handling attached to the requesting lifecycle and release only the matching import task when it
+   * settles.
+   *
+   * 当前页面仅持有一份导入 Promise，重复启动复用它；成功计数/错误处理归属发起生命周期，结束时仅释放匹配的导入任务。
+   */
   private startImport(images: boolean): Promise<void> {
     if (this.importTask !== undefined) return this.importTask;
     if (!this.active || this.database === undefined || this.busy) return Promise.resolve();

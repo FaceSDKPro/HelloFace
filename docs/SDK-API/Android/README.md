@@ -96,6 +96,10 @@ Provide `Yuv420Frame` with actual plane strides, color range/matrix, and rotatio
 | `capture().facesFromBitmap(bitmap, callback)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
 | `capture().startCameraCapture(listener)` | Guides the user through camera enrollment and delivers the result to the callback. |
 
+The camera enrollment callback's `FaceCaptureResult` also exposes `getFrameJpeg()`, `getFrameWidth()`, and `getFrameHeight()`.
+The JPEG contains the full scene from the same terminal frame as the 333×333 aligned crop, at quality 95, scaled proportionally to at most 720 pixels on either side. Each read returns an independent copy.
+Static-image APIs, missing frames, or encoding failures produce a `null` JPEG and zero dimensions; valid features and aligned crops remain usable. The SDK creates no files or frame history.
+
 Apply photo orientation first. Each SDK has one active static-image job and room for four waiting jobs. Submit batch photos one at a time. Photo APIs require no camera permission and perform no liveness check.
 
 Use `extractFeature` when no preview is needed. For bulk import, call `extractFeatureBlocking` sequentially on a worker and retain the input until return. Each `getAlignedFace()` allocates a separate `Bitmap`; release it when unused and avoid repeated reads. Strict single-face enrollment requires exactly one `facesFromBitmap` entry with successful `getCapture()`. The largest-face APIs do not reject multi-person photos.

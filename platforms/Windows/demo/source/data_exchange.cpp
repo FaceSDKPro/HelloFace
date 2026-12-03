@@ -36,6 +36,7 @@ void GalleryListing::append(const Gallery& database, const std::function<void(co
         person.feature.clear();
         // Keep an ID index across pages: repeatedly scanning all loaded rows is
         // quadratic for large libraries. Overlapping pages still update one row.
+        //
         // 跨页维护 ID 索引，避免大库反复扫描；重叠分页仍只更新已有一行。
         const auto id = person.id;
         const auto found = positions_.find(id);
@@ -54,6 +55,7 @@ namespace {
 // The interchange format is Android's JSON envelope, parsed without a runtime
 // dependency. Bounds, escaped Unicode, duplicate keys and trailing input matter
 // here because a malformed import must never silently change identity metadata.
+//
 // 交换格式采用 Android 的 JSON 外层结构，无额外运行时依赖；严格处理边界、Unicode 转义、重复键和尾部输入，避免损坏的导入静默改变身份元数据。
 struct Json {
     enum Kind { Object, Array, String, Number, Other } kind = Other;
@@ -169,6 +171,7 @@ private:
         value.text = text_.substr(begin, at_ - begin);
         if (value.text == "null" || value.text == "true" || value.text == "false") return value;
         // Interchange files use integer fields only; reject non-JSON spellings.
+        //
         // 交换文件只使用整数字段，拒绝不符合 JSON 的数值写法。
         if (value.text.empty()) fail();
         size_t i = value.text.front() == '-' ? 1 : 0;

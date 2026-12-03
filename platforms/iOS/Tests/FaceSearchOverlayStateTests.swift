@@ -1,6 +1,7 @@
 import Foundation
 
 // Host-only SDK value stubs: the script compiles the real Demo state source on macOS.
+//
 // 仅供宿主测试的 SDK 值类型桩；脚本在 macOS 编译真实 Demo 状态源码。
 struct FaceBounds {
     let x: Float
@@ -46,6 +47,7 @@ struct FaceSearchOverlayStateTests {
         }
 
         // Result cards must keep full IDs, preserve real zero scores and clear stale identities.
+        //
         // 结果卡片保留完整 ID 与真实零分，并清除过期身份。
         let longID = String(repeating: "人员编号-", count: 80) + "END"
         let longFace = FaceSearchFace(bounds: a, thresholdPassed: true, similarity: 0.98, faceID: longID)
@@ -115,6 +117,7 @@ struct FaceSearchOverlayStateTests {
         precondition(idle.box(at: 0).title.isEmpty)
         // If a late callback expires a frame, publish cleanup once; cancelling the timer must not leave old
         // boxes visible.
+        //
         // 迟到回调使帧到期时仍需发布一次清理，不能撤销定时器后留下旧框。
         precondition(idle.complete(FaceSearchResult(endReason: .timeout, livenessScore: nil,
                                                     frame: appeared), now: 2003))

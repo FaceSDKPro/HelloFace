@@ -18,6 +18,7 @@ import java.util.Objects;
 public final class FaceFeatureStore {
     // HF1 contains no model identity; store references by feature space and display only the current space
     // after model changes.
+    //
     // HF1 本身不携带模型身份；按特征空间分开保存，换模型后只展示当前空间的参考特征。
     private static final String KEY_PREFIX = "face:" + FaceFeatureFormat.FEATURE_SPACE_ID + ":";
     private final MMKV mmkv = HiFaceDemoApplication.getMMKV();

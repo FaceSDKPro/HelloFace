@@ -64,6 +64,9 @@ public struct FaceCaptureCallbacks : Swift.Sendable {
 public struct FaceCaptureResult : Swift.Sendable, Swift.Equatable {
   public let feature: Swift.String
   public let alignedFace: HiFace.HiFaceAlignedImage?
+  public let frameJPEG: Foundation.Data?
+  public let frameWidth: Swift.Int
+  public let frameHeight: Swift.Int
   public init(feature: Swift.String, alignedFace: HiFace.HiFaceAlignedImage?)
   public static func == (a: HiFace.FaceCaptureResult, b: HiFace.FaceCaptureResult) -> Swift.Bool
 }

@@ -6,6 +6,7 @@
 
 namespace hiface_linux_demo {
 // One owned terminal RGB scene; no camera buffer, disk cache or frame history.
+//
 // 独占一份结束采样的 RGB 场景；不持有相机缓冲，不落盘或缓存历史。
 struct SearchFrameImage {
     uint64_t frame_id = 0;

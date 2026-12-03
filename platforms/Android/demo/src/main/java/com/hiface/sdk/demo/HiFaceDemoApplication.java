@@ -22,6 +22,7 @@ public final class HiFaceDemoApplication extends Application {
         MMKV.initialize(this);
         // The fixed key only demonstrates the encryption API; production apps should use Keystore or their own
         // key-management system.
+        //
         // 固定密钥仅演示加密 API；生产应用应从 Keystore 或业务密钥系统获取。
         mmkv = Objects.requireNonNull(MMKV.mmkvWithID(
                 "hiface_demo_faces", MMKV.SINGLE_PROCESS_MODE, "HiFaceDemoKey_16"));

@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// Capture a clear frontal face for 1:1 references and search-library enrollment.
-/// 清晰正脸采集；用于 1:1 参考身份和搜索库录入。
+/// Compose camera guidance and confirmation for a 1:1 reference or search-library capture. A staged feature
+/// switches the UI to CaptureConfirmation; CameraDemoModel owns extraction, retry, and explicit save while
+/// this view owns presentation.
+///
+/// 组合 1:1 基准或搜索库采集的相机引导与确认界面；出现待确认特征时切换到 CaptureConfirmation，CameraDemoModel 负责提取、重试及明确保存，本 View 负责展示。
 struct FaceCaptureView: View {
     @ObservedObject var model: CameraDemoModel
     let onClose: () -> Void
@@ -10,6 +13,7 @@ struct FaceCaptureView: View {
             FaceCaptureCameraView(model: model, onClose: onClose)
                 // The keyboard adjusts only the confirmation card; keep the camera fullscreen so retaking does not
                 // resize it during keyboard dismissal.
+                //
                 // 键盘只调整确认框；底层相机始终保持全屏尺寸，避免重新拍摄时随键盘退场缩放。
                 .ignoresSafeArea(.keyboard, edges: .bottom)
                 .allowsHitTesting(model.pendingReferenceFeature == nil)
@@ -24,6 +28,11 @@ struct FaceCaptureView: View {
     }
 }
 
+/// Edit Face ID/group for the currently staged sample and invoke the model's explicit save path. Search
+/// enrollment may require overwrite confirmation; a 1:1 save closes only after the feature store reports
+/// success.
+///
+/// 编辑当前待确认样本的 Face ID/分组，并调用模型的明确保存路径；搜索录入可能需确认覆盖，1:1 保存仅在特征库成功后关闭。
 struct CaptureConfirmation: View {
     @ObservedObject var model: CameraDemoModel
     let onRetry: () -> Void

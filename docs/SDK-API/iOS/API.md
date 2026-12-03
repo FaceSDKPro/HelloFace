@@ -73,6 +73,10 @@ Build a `HiFaceCameraFrame` from two-plane NV12 (`420v` or `420f`) with a BT.601
 | `await sdk.captureFaces(image)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
 | `sdk.startCameraCapture(callbacks:)` | Guides the user through camera enrollment and delivers the result to the callback. |
 
+The camera enrollment callback's `FaceCaptureResult` also exposes `frameJPEG`, `frameWidth`, and `frameHeight`.
+The JPEG contains the full scene from the same terminal frame as the 333×333 aligned crop, at quality 95, scaled proportionally to at most 720 pixels on either side.
+Static-image APIs, missing frames, or encoding failures produce a `nil` JPEG and zero dimensions; valid features and aligned crops remain usable. The SDK creates no files or frame history.
+
 Apply photo orientation first. Each SDK has one active static-image job and room for four waiting jobs. Submit batch photos one at a time. Photo APIs require no camera permission and perform no liveness check.
 
 `HiFaceRGBAImage(rgba:width:height:)` accepts tightly packed RGBA8888 with exactly `width * height * 4` bytes and snapshots pixels on construction; the convenience APIs also accept `CGImage`. Display an aligned preview with `alignedFace?.makeCGImage()`. Strict single-face enrollment requires exactly one `captureFaces` entry with successful `capture`; largest-face APIs do not reject multi-person photos.

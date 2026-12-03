@@ -2,6 +2,7 @@ import { image } from '@kit.ImageKit';
 import { Yuv420Frame, YuvColorMatrix, YuvColorRange, YuvPlane } from 'hiface';
 
 // System NativeBuffer format OH_NativeBuffer_Format::NATIVEBUFFER_PIXEL_FMT_YCRCB_420_SP (NV21).
+//
 // 系统 NativeBuffer 格式 OH_NativeBuffer_Format::NATIVEBUFFER_PIXEL_FMT_YCRCB_420_SP（NV21）。
 const NV21_BUFFER_FORMAT: number = 25;
 
@@ -37,6 +38,7 @@ export class CameraFrameAdapter {
     }
     // The HAR accepts ArrayBuffer rather than offset views; separate Y/VU offsets explicitly and preserve
     // padding and pixelStride.
+    //
     // HAR 接收 ArrayBuffer 而非带 offset 的视图；明确分离 Y、VU 的偏移，保留 padding 和 pixelStride。
     const frame = new Yuv420Frame(new YuvPlane(buffer.slice(0, yBytes), rowStride, 1),
       new YuvPlane(buffer.slice(yBytes + 1, yBytes + chromaBytes), rowStride, 2),

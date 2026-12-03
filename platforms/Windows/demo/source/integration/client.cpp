@@ -20,6 +20,7 @@ int32_t HIFACE_CALL receiveSearchImage(const uint8_t* jpeg, size_t size, uint32_
     } catch (...) { update.frame_jpeg.clear(); update.frame_width = update.frame_height = 0; return 0; }
 }
 // Scratch references are cleared on success, cancellation and exceptions.
+//
 // 临时参考特征在成功、取消和异常退出时都清理；返回结果另持有自身数据。
 struct ClearFeature {
     Feature& value;
@@ -44,6 +45,7 @@ void validateImage(const Image& image) {
 }
 // Configure CPU, open the gallery and load only detection capabilities.
 // Flow/search-specific models are loaded lazily by their start methods.
+//
 // 创建 CPU 会话并打开人脸库；动作/活体能力到实际使用时再加载。
 Client::Client(const std::filesystem::path& database) {
     const auto path = database.u8string();
@@ -74,6 +76,7 @@ Client::Client(const std::filesystem::path& database) {
             clear();
             if (error.status != HIFACE_STATUS_BUSY || attempt >= 3) throw;
             // Release failed handles before a bounded retry, off the UI thread.
+            //
             // 仅重试临时占用；先释放失败句柄，后台退避期间不持有会话或数据库。
             std::this_thread::sleep_for(std::chrono::milliseconds(delays[attempt]));
         } catch (...) { clear(); throw; }
@@ -276,6 +279,7 @@ Image copyFlowFrame(HiFaceSessionHandle session) {
 }
 // Copy the SDK-owned result before stopping the flow. A page change may still
 // cancel publication; required result flags are checked before exposing data.
+//
 // 停止流程前复制 SDK 结果；旧页面取消后不发布，必要标志缺失时不伪造成功。
 void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& current) {
     FlowResult completed; completed.metadata.struct_size = sizeof(completed.metadata);
@@ -289,6 +293,7 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
         session_, &completed.metadata, feature.data(), feature.size(),
         completed.preview.rgba.data(), completed.preview.rgba.size(), envelope.data(), envelope.size(), &media);
     const auto mode = flow_mode_;
+    // JPEG 是五端统一的照片结果；仅旧活体/验证显示路径还需 RGBA，录入不重复保留整帧。
     if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE && (!current || current()))
         completed.frame = copyFlowFrame(session_);
     stopFlow();
@@ -297,7 +302,11 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     update.flow_active = false;
     if (current && !current()) { update.cancelled = true; return; }
     if (envelope[0] != '\0') completed.resultEnvelope.emplace(envelope.data());
-    if (media.jpeg_size) completed.frameJpeg.assign(media.jpeg, media.jpeg + media.jpeg_size);
+    if (media.jpeg_size) {
+        completed.frameJpeg.assign(media.jpeg, media.jpeg + media.jpeg_size);
+        completed.frameWidth = media.width;
+        completed.frameHeight = media.height;
+    }
     if (media.video_size) completed.videoMP4.assign(media.video_mp4, media.video_mp4 + media.video_size);
     const auto flags = completed.metadata.flags;
     if (!(flags & HIFACE_FLOW_RESULT_HAS_PREVIEW)) completed.preview = {};
@@ -321,6 +330,7 @@ FrameUpdate Client::process(const CameraFrame& input, const std::function<bool()
             cancelFlow(); update.flow_active = false; update.cancelled = true; return update;
         }
         // Detection and guided/action flows share the Core camera pipeline.
+        //
         // 检测与采集/动作流程复用 Core 相机管线；返回前拷贝借用的 mesh 数据。
         std::array<HiFaceFaceV1, HIFACE_MAX_FACES> faces{};
         auto result = frameResult(faces.data(), detection_max_);
@@ -339,6 +349,7 @@ FrameUpdate Client::process(const CameraFrame& input, const std::function<bool()
     }
     // Search has three stages: prepare frames, resolve against the gallery, then
     // complete liveness/interval state. The batch owns all borrowed C result pointers.
+    //
     // 搜索依次准备帧、查询人脸库、完成本轮；结果指针只在 batch 存活期间有效。
     HiFaceSearchBatchHandle raw = nullptr;
     const auto status = hiface_session_search_prepare_yuv420_v1(session_, database_, &frame, nowMilliseconds(), &raw);
@@ -409,6 +420,7 @@ std::vector<ImageFaceCapture> Client::captureFaces(const Image& image, uint32_t 
     std::vector<HiFaceStatus> statuses(maximum);
     std::vector<float> features(maximum * HIFACE_FACE_FEATURE_DIMENSION);
     // Feature buffers are temporary; the returned successful captures own copies.
+    //
     // 特征缓冲仅临时使用；成功返回的采集结果持有独立副本。
     struct Clear { std::vector<float>& values; ~Clear() { std::fill(values.begin(), values.end(), 0); } } clear{features};
     std::vector<uint8_t> pixels(previews ? maximum * size_t{HIFACE_ALIGNED_PREVIEW_RGBA_BYTES} : 0);

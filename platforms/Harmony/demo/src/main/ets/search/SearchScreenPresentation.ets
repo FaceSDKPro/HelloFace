@@ -97,6 +97,7 @@ export class SearchScreenPresentation {
       }
       try {
         // Screens share the Ability window; release keep-awake when leaving search.
+        //
         // 页面共用 Ability 窗口，离开搜索页后释放常亮。
         await target.setWindowKeepScreenOn(false);
       } catch (_) {
@@ -112,6 +113,7 @@ export class SearchScreenPresentation {
       if (this.visible && !this.facePresent) {
         // Match Android/iOS: require ten continuous seconds without faces before reducing backlight and
         // camera-session rate together.
+        //
         // 与 Android/iOS 一致：确认连续 10 秒无人脸后再同时降低背光与相机会话帧率。
         this.queueBrightness(SearchScreenPresentation.IDLE_BRIGHTNESS);
         this.onIdleStateChanged(true);

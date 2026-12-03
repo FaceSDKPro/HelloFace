@@ -5,6 +5,7 @@
 
 namespace hiface_linux_demo {
 // Desktop and board defaults are explicit; a small desktop monitor is still a desktop.
+//
 // 桌面与板端显式选择，不能仅凭屏幕分辨率推断运行环境。
 bool embeddedDisplay();
 int initialCameraRotation();

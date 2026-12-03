@@ -53,7 +53,10 @@ enum Control {
     HomeVersion = 4998, WebsiteToast, ParameterPane = 5000, NavBase = 6000, HomeBase = 7000
 };
 constexpr int kLabelOffset = 1000;
-enum class RecognitionOutcome { Passed, Rejected, Canceled, Error };
+// Demo presentation status also covers cancellation and technical errors.
+//
+// Demo 展示状态也包含取消和技术错误。
+enum class DemoFlowOutcome { Passed, Rejected, Canceled, Error };
 RECT workingArea(HWND window) {
     MONITORINFO monitor{}; monitor.cbSize = sizeof(monitor);
     if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor)) return monitor.rcWork;
@@ -66,8 +69,11 @@ LandscapeSize landscapeWindow(HWND window,int width,int height){
     const auto size=landscapeSize(MulDiv(std::max(1,width-dx),96,dpi),MulDiv(std::max(1,height-dy),96,dpi),MulDiv(std::max(1,static_cast<int>(work.right-work.left)-dx),96,dpi),MulDiv(std::max(1,static_cast<int>(work.bottom-work.top)-dy),96,dpi));
     return {MulDiv(size.width,dpi,96)+dx,MulDiv(size.height,dpi,96)+dy};
 }
-// UI owns controls and editable drafts; App owns native resources on its worker.
-// UI 持有控件和每页草稿，App 工作线程持有 SDK/相机/数据库资源。
+// UI-thread owner of controls, drafts, dialogs, and rendered snapshots. App is the asynchronous worker
+// boundary: submit value commands and render current snapshots instead of invoking SDK/database work from
+// window events.
+//
+// UI 线程持有控件、草稿、弹窗及展示快照；App 是异步工作线程边界，窗口事件提交值命令并读取当前快照，不直接执行 SDK/数据库任务。
 struct Ui {
     struct Draft {
         std::wstring max_faces = L"3", threshold = L"0.80", actions = L"2,1,0", interval = L"0", timeout = L"3000";
@@ -95,7 +101,7 @@ struct Ui {
     int recognition_offset=0,recognition_visible=1;
     // Avoid posting duplicate navigation while a flow result is on its way back to the recognition page.
     bool recognition_return_pending = false;
-    RecognitionOutcome recognition_outcome = RecognitionOutcome::Canceled;
+    DemoFlowOutcome recognition_outcome = DemoFlowOutcome::Canceled;
     std::wstring recognition_result_message;
     std::shared_ptr<const Image> recognition_result_frame;
     UiRect recognition_strip;
@@ -125,6 +131,7 @@ struct Ui {
     bool search_overlay_fresh = false;
     int card_top = 160, main_left = 24, parameter_width = 296;
     // Last member dies first: stop/join even on exceptions before releasing UI state.
+    //
     // 最后声明、最先析构：异常退出也先停止工作线程，再释放主题与页面状态。
     HIMAGELIST face_icons = nullptr;
     ~Ui() { if (face_icons) ImageList_Destroy(face_icons); }
@@ -213,6 +220,7 @@ constexpr wchar_t kJson[] = L"HiFace HF1 dataset (*.json)\0*.json\0";
 constexpr wchar_t kFeature[] = L"HiFace HF1 feature (*.hf1;*.txt)\0*.hf1;*.txt\0";
 // Camera switching keeps the applied SDK parameters; a draft threshold/action
 // must neither block switching nor silently become active with the new device.
+//
 // 切换相机沿用已应用的 SDK 参数，不校验或偷偷应用尚未确认的阈值/动作草稿。
 void readCameraSettings(Ui& ui, Settings& settings) {
     const auto window = ui.app.window;
@@ -226,9 +234,11 @@ void readCameraSettings(Ui& ui, Settings& settings) {
     settings.height = size.height;
     settings.rotation = std::max(0, selection(window, Rotation)) * 90; settings.mirror = checked(window, Mirror);
 }
-// Validate one immutable command payload. Navigation separately preserves invalid
-// draft text so editing errors cannot trap a user on the current page.
-// 校验后生成命令参数；导航单独保留无效输入，避免参数错误阻止返回。
+// Build and validate one settings snapshot from the active page's controls. This reads draft values and
+// can throw before enqueueing; SDK operations must use the accepted snapshot rather than rereading
+// editable controls later.
+//
+// 从当前页面控件生成并校验一份设置快照；此处读取草稿，可在入队前抛错，SDK 操作须使用已接纳快照，不能稍后再读取可编辑控件。
 Settings readSettings(Ui& ui) {
     const auto window = ui.app.window;
     Settings settings; settings.page = ui.page;
@@ -276,6 +286,7 @@ Settings readSettings(Ui& ui) {
 void refreshDevices(Ui& ui, bool prefer_default = false);
 // Validate/persist the draft before enqueueing. The queue advances the view epoch
 // only on successful admission, so invalid edits cannot silently stop analysis.
+//
 // 先校验参数再入队，成功入队才推进代次，避免错误输入静默停止当前分析。
 void submit(Ui& ui, Action action, std::vector<std::filesystem::path> files = {}) {
     if (action == Action::OpenCamera && selection(ui.app.window, Device) < 0)
@@ -481,6 +492,7 @@ int scrollTarget(HWND scrollbar, int code, int current, int line, int page) {
 }
 // Lay out in logical pixels, then scale once for the current monitor DPI.
 // Capture confirmation actions stay outside the scrolling parameter pane.
+//
 // 先用逻辑像素布局，再统一按 DPI 缩放；采集确认操作不随参数区滚动。
 void layout(Ui& ui) {
     if(!ui.pane)return;
@@ -490,7 +502,7 @@ void layout(Ui& ui) {
     auto rect=[&](int x,int y,int w,int h){return RECT{px(x),px(y),px(x+w),px(y+h)};};
     auto move=[&](int id,int x,int y,int w,int h=34){MoveWindow(child(window,id),px(x),px(y),px(std::max(1,w)),px(std::max(1,h)),TRUE);};
     const bool menu=menuPage(ui.page),home=ui.page==Page::Home,gallery=ui.page==Page::Gallery,comparison=ui.page==Page::Comparison,settings=ui.page==Page::CameraSettings;
-    const bool recognition = ui.page == Page::Recognition, guided = guidedRecognition(ui.page);
+    const bool recognition = ui.page == Page::Recognition, guided = isFaceFlowPage(ui.page);
     const bool capture=isCapturePage(ui.page);
     const bool pane=!menu&&!gallery&&!comparison&&!settings&&ui.page!=Page::ImageSearch&&(!capture||ui.capture_preview)&&(!hasFeatureParameters(ui.page)||ui.parameters_open);
     ui.main_left=24;ui.parameter_width=width<1100?272:296;
@@ -705,6 +717,7 @@ std::wstring updatedTime(int64_t milliseconds) {
 }
 // Render a worker snapshot. Only matching page/request generations may expose
 // identities or schedule a confirmation/result dialog. No SDK calls occur here.
+//
 // 仅根据快照更新 UI；页面/请求代次匹配后才显示身份或弹窗，此处不调用 SDK。
 void update(Ui& ui) {
     const auto state = ui.app.current(); const auto window = ui.app.window;
@@ -838,7 +851,7 @@ void update(Ui& ui) {
         ui.handled_conflict = state->completed_command;
         PostMessageW(window, WM_COMMAND, MAKEWPARAM(ConfirmReplacement, BN_CLICKED), 0);
     }
-    if (current_view && !ui.recognition_return_pending && guidedRecognition(ui.page) && !state->busy && !state->flow_active &&
+    if (current_view && !ui.recognition_return_pending && isFaceFlowPage(ui.page) && !state->busy && !state->flow_active &&
         (state->error || (!state->flow_summary.empty() && state->flow_completion > ui.handled_flow_completion))) {
         // Return after this control update. The handler must recheck the worker snapshot.
         ui.recognition_return_pending = PostMessageW(window, WM_COMMAND, MAKEWPARAM(ShowFlowResult, BN_CLICKED), 0) != 0;
@@ -864,7 +877,7 @@ void update(Ui& ui) {
         setText(window, Primary, state->pending_enrollment ? L"确认保存" : L"开始 / 重新采集");
         EnableWindow(child(window, Primary), ready && (state->pending_enrollment || state->camera_open || !ui.app.cameras.empty()));
         setText(window, Cancel, state->pending_enrollment ? L"丢弃本次预览" : L"取消采集");
-    } else setText(window, Cancel, ui.page==Page::Reference&&state->pending_reference?L"丢弃本次预览":ui.page==Page::ImageSearch?L"取消搜索":guidedRecognition(ui.page)?L"取消检测":L"取消流程");
+    } else setText(window, Cancel, ui.page==Page::Reference&&state->pending_reference?L"丢弃本次预览":ui.page==Page::ImageSearch?L"取消搜索":isFaceFlowPage(ui.page)?L"取消检测":L"取消流程");
     if (ui.page == Page::Search && !current_view) {
         ui.last_search_results.clear();setText(window,SearchCaption,L"RGB 人脸搜索");setText(window,SearchResults,L"正在切换流程，等待新结果…");
     }
@@ -949,7 +962,7 @@ void paint(Ui& ui) {
     auto px = [&](int value) { return ui.theme.px(value); };
     auto rect = [&](int x, int y, int w, int h) { return RECT{px(x), px(y), px(x + w), px(y + h)}; };
     const bool is_home = ui.page == Page::Home;
-    const bool guided = guidedRecognition(ui.page);
+    const bool guided = isFaceFlowPage(ui.page);
     fill(dc, client, is_home ? home_colors::background : colors::background);
     const int logical_width = MulDiv(client.right, 96, ui.theme.dpi);
     const int title_left = ui.page == Page::Home ? 32 : ui.page == Page::Recognition ? 104 : 128;
@@ -985,7 +998,7 @@ void paint(Ui& ui) {
             card(dc,nativeRect(result),colors::surface,colors::line,px(16));
             const auto status = ui.recognition_outcome;
             label(dc,ui.recognition_result_message.c_str(),nativeRect(view.result_summary),ui.theme.recognition,
-                status == RecognitionOutcome::Passed ? colors::success : status == RecognitionOutcome::Canceled ? colors::muted : colors::error,
+                status == DemoFlowOutcome::Passed ? colors::success : status == DemoFlowOutcome::Canceled ? colors::muted : colors::error,
                 wrapped);
             if (ui.recognition_result_frame && view.result_frame.width() > 0)
                 bitmap(dc, *ui.recognition_result_frame, nativeRect(view.result_frame));
@@ -1356,6 +1369,7 @@ void create(Ui& ui) {
     button(ui, PickSearchImage, L"选择图片并搜索"); button(ui, SearchImageAgain, L"重新搜索当前图片"); button(ui, GoGallery, L"打开人脸库");
     control(ui, L"STATIC", L"最多 10 张脸 · 阈值 0.80", SearchGuide);
     // Two fixed single-line controls; copying keeps the full, unabridged result.
+    //
     // 固定两个单行控件，复制时保留未缩略的完整结果。
     control(ui, L"EDIT", L"", SearchCaption, ES_READONLY | ES_AUTOHSCROLL | WS_TABSTOP);
     control(ui, L"EDIT", L"", SearchResults, ES_READONLY | ES_AUTOHSCROLL | WS_TABSTOP);
@@ -1449,7 +1463,7 @@ bool prepareRecognitionDraft(Ui& ui,bool verification){
 }
 
 void action(Ui& ui, int id, int notification);
-void showRecognitionResult(Ui& ui, RecognitionOutcome outcome, std::wstring message,
+void showRecognitionResult(Ui& ui, DemoFlowOutcome outcome, std::wstring message,
     std::shared_ptr<const Image> frame = {}) {
     ui.recognition_result_message = std::move(message);
     ui.recognition_outcome = outcome;
@@ -1463,6 +1477,7 @@ void showRecognitionResult(Ui& ui, RecognitionOutcome outcome, std::wstring mess
 
 // Route native events to navigation or worker commands. Successful queue admission
 // invalidates the old page before its in-flight capture/search can publish again.
+//
 // 分派导航与工作线程命令；成功入队时使旧页失效，拒绝旧采集/搜索结果。
 void action(Ui& ui, int id, int notification) {
     const auto window = ui.app.window;
@@ -1495,14 +1510,14 @@ void action(Ui& ui, int id, int notification) {
         if (ui.page == Page::Home) return;
         if ((ui.return_after_save || ui.return_after_reference) && ui.pending_command) return;
         if (ui.app.current()->importing && MessageBoxW(window, L"停止导入并返回上一级？已保存的批次会保留。", L"停止导入并返回", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
-        if (guidedRecognition(ui.page)) {
-            showRecognitionResult(ui,RecognitionOutcome::Canceled,L"本次检测已取消。");
+        if (isFaceFlowPage(ui.page)) {
+            showRecognitionResult(ui,DemoFlowOutcome::Canceled,L"本次检测已取消。");
             return;
         }
         id = NavBase + static_cast<int>(ui.history.parent(ui.page));
     }
-    if (id == Cancel && guidedRecognition(ui.page)) {
-        showRecognitionResult(ui,RecognitionOutcome::Canceled,L"本次检测已取消。");
+    if (id == Cancel && isFaceFlowPage(ui.page)) {
+        showRecognitionResult(ui,DemoFlowOutcome::Canceled,L"本次检测已取消。");
         return;
     }
     if (ui.page == Page::Home && id >= HomeBase && id < HomeBase + kFeatureCount)
@@ -1543,6 +1558,7 @@ void action(Ui& ui, int id, int notification) {
         try { settings = readSettings(ui); }
         catch (const std::exception&) {
             // A saved invalid draft must not trap navigation or silently change the text.
+            //
             // 已保存的无效草稿不能阻止导航，也不能静默修改输入文字。
             settings = ui.app.current()->settings; settings.page = ui.page; settings.parameters_valid = false; ui.dirty = true;
             ui.parameter_notice = L"已保留未应用的参数，请修正后再执行操作。";
@@ -1635,15 +1651,15 @@ void action(Ui& ui, int id, int notification) {
             if (!ui.recognition_return_pending) break;
             ui.recognition_return_pending = false;
             const auto state=ui.app.current();
-            if (!guidedRecognition(ui.page) || state->settings.page != ui.page ||
+            if (!isFaceFlowPage(ui.page) || state->settings.page != ui.page ||
                 state->view_generation != ui.app.generation || state->flow_active || state->busy) break;
             if (!state->error && (state->flow_summary.empty() || state->flow_completion <= ui.handled_flow_completion)) break;
             // Only consume a completion once the current page can display it.
             ui.handled_flow_completion = state->flow_completion;
-            const auto outcome = state->error || state->fatal ? RecognitionOutcome::Error
-                : state->flow_passed ? RecognitionOutcome::Passed : RecognitionOutcome::Rejected;
+            const auto outcome = state->error || state->fatal ? DemoFlowOutcome::Error
+                : state->flow_passed ? DemoFlowOutcome::Passed : DemoFlowOutcome::Rejected;
             showRecognitionResult(ui, outcome, widen(state->flow_summary.empty() ? state->update.message : state->flow_summary),
-                outcome == RecognitionOutcome::Error ? nullptr : state->flow_frame);
+                outcome == DemoFlowOutcome::Error ? nullptr : state->flow_frame);
             break;
         }
         case SaveReference: {
@@ -1804,6 +1820,11 @@ bool shortcut(Ui& ui, const MSG& message) {
     }
     return true;
 }
+// Native UI event dispatcher for command submission, worker notifications, paint, and shutdown. Keep SDK
+// calls on App's worker, consume coalesced snapshot notifications, and respect save-completion/import-exit
+// guards before closing the window.
+//
+// 原生 UI 事件分派入口，处理命令提交、工作线程通知、绘制和退出；SDK 调用留在 App 工作线程，消费合并快照通知，并在关闭窗口前遵守保存完成和导入退出保护。
 LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     auto* ui = reinterpret_cast<Ui*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (message == WM_NCCREATE) {
@@ -1845,6 +1866,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                         const bool fresh=searchOverlayFresh(std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::steady_clock::now().time_since_epoch()).count(),state->preview_at_ms,state->analysis_at_ms);
                         // New snapshots trigger their own paint; the timer only expires old overlays.
+                        //
                         // 新快照自行触发绘制；定时器只负责清除过期叠加层，避免重复重绘。
                         if(fresh!=ui->search_overlay_fresh)update(*ui);
                     }
@@ -2033,6 +2055,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
 }
 // Startup: UI COM/DPI -> controls -> worker -> Windows message loop. App::stop
 // joins the worker before UI/COM teardown, including failure/early-exit paths.
+//
 // 启动顺序：UI COM/DPI、控件、工作线程、消息循环；销毁 UI/COM 前等待工作线程退出。
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     try {

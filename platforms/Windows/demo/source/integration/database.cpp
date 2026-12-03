@@ -4,6 +4,7 @@ namespace hiface {
 namespace {
 // std::string owns its full length, while the C metadata API uses NUL termination.
 // Reject embedded NUL before crossing that boundary, rather than selecting another ID/scope.
+//
 // std::string 可含 NUL；传给 C 接口前必须拒绝，防止身份或筛选范围被静默截断。
 void validateText(const std::string& text, bool required = false) {
     if ((required && text.empty()) || text.size() > HIFACE_SEARCH_MAX_TEXT_BYTES
@@ -13,6 +14,7 @@ void validateText(const std::string& text, bool required = false) {
 using Results = std::unique_ptr<HiFaceSearchResultsOpaque, decltype(&hiface_search_results_destroy_v1)>;
 std::vector<Person> copyResults(HiFaceSearchResultsHandle raw) {
     // Copy borrowed C strings before releasing the result handle.
+    //
     // 在释放结果句柄前复制 C 字符串，列表/详情不依赖 SDK 缓冲的寿命。
     Results results(raw, hiface_search_results_destroy_v1);
     std::vector<Person> people;
@@ -66,6 +68,7 @@ void Database::save(const std::vector<Person>& people, bool overwrite) {
         throw std::invalid_argument("Gallery batch must contain 1-1000 entries");
     // Build and validate the complete batch before calling the atomic SDK write.
     // reserve keeps entry addresses stable until the synchronous C call returns.
+    //
     // 先验证完整批次，再执行 SDK 原子写入；reserve 保证 C 结构指针在调用期间稳定。
     std::vector<HiFaceSearchFeatureEntryV1> entries;
     std::vector<const HiFaceSearchFeatureEntryV1*> pointers;

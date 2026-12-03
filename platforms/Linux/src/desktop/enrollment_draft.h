@@ -2,6 +2,7 @@
 #include "gallery.h"
 namespace hiface_linux_demo {
 // Worker-owned HF1; only the aligned preview and pending flag reach the UI.
+//
 // 工作线程持有 HF1；仅将对齐预览和待确认标记交给界面。
 class EnrollmentDraft {
 public:

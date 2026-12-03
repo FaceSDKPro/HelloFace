@@ -2,19 +2,24 @@ import SwiftUI
 import UIKit
 import HiFace
 
+/// Recognition-menu UI for independent liveness and reference-based verification. Keep separate option
+/// drafts, snapshot each navigation request, and accept a camera result only for that request ID. Album
+/// references use the same explicit sample-confirmation path as camera capture.
+///
+/// 独立活体与参考人脸验证的识别主页；分别保存选项草稿，导航时固定请求快照，并仅接收匹配请求 ID 的相机结果；相册基准复用相机采集的明确确认流程。
 @MainActor
 struct FaceRecognitionView: View {
     @Environment(\.dismiss) private var dismiss
     // Keep separate option drafts for verification and standalone liveness.
-    @State private var verification = RecognitionOptions()
-    @State private var liveness = RecognitionOptions()
+    @State private var verification = FaceFlowOptions()
+    @State private var liveness = FaceFlowOptions()
     @State private var references: [String] = []
     @State private var photoRevision = 0
     @State private var referenceError: String?
     // A request snapshots the options and reference ID for the next camera destination.
-    @State private var request: RecognitionRequest?
+    @State private var request: FaceFlowRequest?
     // Show this result inline after the camera screen returns.
-    @State private var result: RecognitionInlineResult?
+    @State private var result: FaceFlowInlineResult?
     @State private var deletingReference: ReferenceDeletion?
     @State private var pickingReference = false
     // The page cancels extraction on exit. The confirmation owns only the staged sample.
@@ -29,7 +34,7 @@ struct FaceRecognitionView: View {
             VStack(alignment: .leading, spacing: 12) {
                 recognitionCard(bottomPadding: 6) {
                     Text(DemoL10n.text("1:1人脸验证+活体检测")).font(.headline).padding(.bottom, 7)
-                    RecognitionOptionsEditor(options: $verification, standalone: false)
+                    FaceFlowOptionsEditor(options: $verification, standalone: false)
                     Text(DemoL10n.text(references.isEmpty ? "暂无已录入的人脸。" : "点击头像开始验证，长按删除（左右滑动列表）"))
                         .font(.caption).foregroundStyle(DemoTheme.contentSecondaryText)
                     if !references.isEmpty { referenceList }
@@ -54,9 +59,9 @@ struct FaceRecognitionView: View {
                 }
                 recognitionCard {
                     Text(DemoL10n.text("独立活体检测")).font(.headline)
-                    RecognitionOptionsEditor(options: $liveness, standalone: true)
+                    FaceFlowOptionsEditor(options: $liveness, standalone: true)
                     Button {
-                        startRecognition(liveness)
+                        startFlow(liveness)
                     } label: {
                         Text(DemoL10n.text("开始活体检测"))
                             .foregroundStyle(Color.white)
@@ -150,8 +155,8 @@ struct FaceRecognitionView: View {
                 LazyDestination {
                     if let request {
                         CameraDemoView(mode: request.faceID == nil ? .liveness : .verification,
-                            recognitionActions: request.options.actions, recognitionSilent: request.options.silent,
-                            recognitionReferenceID: request.faceID, onRecognitionResult: { returned in
+                            flowActions: request.options.actions, flowSilentLiveness: request.options.silent,
+                            verificationReferenceID: request.faceID, onFaceFlowResult: { returned in
                                 guard self.request?.id == request.id else { return }
                                 result = returned
                             }).id(request.id)
@@ -166,7 +171,7 @@ struct FaceRecognitionView: View {
             LazyHStack(alignment: .top, spacing: 14) {
                 ForEach(references, id: \.self) { faceID in
                     Button {
-                        startRecognition(verification, faceID: faceID)
+                        startFlow(verification, faceID: faceID)
                     } label: {
                         VStack(spacing: 8) {
                             FacePhotoThumbnail(faceID: faceID, library: .reference, revision: photoRevision,
@@ -207,7 +212,11 @@ struct FaceRecognitionView: View {
         }
     }
 
-    // Build the shared confirmation from a photo without starting the camera.
+    /// Extract a selected album photo into a temporary capture model and check cancellation before showing
+    /// confirmation. The page owns this task and cancels it on exit; extraction itself never saves a
+    /// reference.
+    ///
+    /// 将所选相册照片提取到临时采集模型，检查取消后才显示确认；任务由页面持有并在离页取消，提取本身不保存基准。
     private func pickedReference(_ selection: Result<HiFaceRGBAImage, HiFaceError>?) {
         pickingReference = false
         guard let selection else { return }
@@ -225,19 +234,25 @@ struct FaceRecognitionView: View {
         }
     }
 
-    // A Face ID selects 1:1 verification. An absent ID starts standalone liveness.
-    private func startRecognition(_ options: RecognitionOptions, faceID: String? = nil) {
+    /// Validate the selected action draft, clear the old display result, and snapshot a new request. A
+    /// reference ID selects verification; an absent ID selects standalone liveness.
+    ///
+    /// 校验动作草稿、清除旧展示结果并固定新请求快照；提供参考 ID 时进入验证，未提供时进入独立活体。
+    private func startFlow(_ options: FaceFlowOptions, faceID: String? = nil) {
         guard options.valid else { return }
         result = nil
-        request = RecognitionRequest(options: options, faceID: faceID)
+        request = FaceFlowRequest(options: options, faceID: faceID)
     }
 
-    // A back gesture can pop the camera without an SDK terminal callback.
+    /// Release the pending navigation request. If the user returned without a terminal callback, publish
+    /// cancellation rather than leaving the previous result visible as the latest run.
+    ///
+    /// 释放待返回的导航请求；用户未收到终态回调就返回时，展示取消状态，避免将上次结果误作最新流程结果。
     private func cameraDidReturn() {
         guard request != nil else { return }
         self.request = nil
         if result == nil {
-            result = RecognitionInlineResult(message: DemoL10n.text("检测已取消"), outcome: .canceled)
+            result = FaceFlowInlineResult(message: DemoL10n.text("检测已取消"), outcome: .canceled)
         }
     }
 
@@ -247,7 +262,7 @@ struct FaceRecognitionView: View {
             references.removeAll { $0 == faceID }
             Task { await FacePhotoStore.remove(faceID: faceID, library: .reference) }
         } catch {
-            result = RecognitionInlineResult(message: [DemoL10n.text("删除失败"), error.localizedDescription]
+            result = FaceFlowInlineResult(message: [DemoL10n.text("删除失败"), error.localizedDescription]
                 .joined(separator: "\n"), outcome: .error)
         }
     }
@@ -261,7 +276,10 @@ struct FaceRecognitionView: View {
     }
 }
 
-struct RecognitionInlineResult {
+/// Demo presentation result for liveness or verification, including errors and cancellation.
+///
+/// 活体或验证流程的 Demo 展示结果，也包含技术错误与取消状态。
+struct FaceFlowInlineResult {
     enum Outcome {
         case passed, rejected, error, canceled
 
@@ -293,13 +311,18 @@ private struct ReferenceDeletion: Identifiable {
 }
 
 /// A value snapshot prevents UI edits from changing a running camera request.
-private struct RecognitionRequest {
+///
+/// 活体与验证共用的值快照，避免 UI 编辑改变运行中的相机请求。
+private struct FaceFlowRequest {
     let id = UUID()
-    let options: RecognitionOptions
+    let options: FaceFlowOptions
     let faceID: String?
 }
 
-private struct RecognitionOptions {
+/// Shared challenge options for standalone liveness and 1:1 verification.
+///
+/// 独立活体与 1:1 验证共用的动作和静默活体选项。
+private struct FaceFlowOptions {
     var silent = true
     var enabled = true
     var selected = [true, false, false, true]
@@ -308,8 +331,8 @@ private struct RecognitionOptions {
     var valid: Bool { !enabled || selected.contains(true) }
 }
 
-private struct RecognitionOptionsEditor: View {
-    @Binding var options: RecognitionOptions
+private struct FaceFlowOptionsEditor: View {
+    @Binding var options: FaceFlowOptions
     let standalone: Bool
     private let titles = ["眨眼", "张嘴", "摇头", "点头"]
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 1:N/M:N search example: the screen owns session state while the shared coordinator owns frame
 /// delivery and camera lifecycle.
+///
 /// 1:N/M:N 搜索接入示例：页面持有会话状态，送帧和相机生命周期由共享协调器负责。
 struct FaceSearchView: View {
     @ObservedObject var model: CameraDemoModel
@@ -55,6 +56,7 @@ struct FaceSearchView: View {
                     }
                 }
                 // Two fixed rows keep the preview stable as scores and errors change.
+                //
                 // 状态、评分和错误切换时始终固定两行，不挤动摄像头预览。
                 .frame(height: 56)
                 .padding(.horizontal, 12).padding(.vertical, 8)

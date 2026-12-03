@@ -262,6 +262,7 @@ final class SearchSettingsDialog {
             }
         } catch (NumberFormatException ignored) {
             // Ignore hidden incomplete input in single-face mode and preserve the previous multi-face limit.
+            //
             // 单人模式下忽略隐藏的未完成输入，保留原有多人采样上限。
         }
         return FaceSearchSessionConfig.builder()

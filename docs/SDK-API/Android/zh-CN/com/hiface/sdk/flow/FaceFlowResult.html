@@ -232,6 +232,7 @@ loadScripts(document, 'script');</script>
 <div class="member-signature"><span class="annotations">@Nullable
 </span><span class="modifiers">public</span>&nbsp;<span class="return-type">android.graphics.Bitmap</span>&nbsp;<span class="element-name">getAlignedFace</span>()</div>
 <div class="block">333×333 aligned face from the same terminal frame as the JPEG; null if unavailable.
+
   返回本轮结束帧的独立 333x333 对齐人脸，与帧 JPEG 同帧。
   无可裁剪人脸时为 null；失败结果也可能有图，画面不保证是正脸。
   图片不按多帧最高相似度选取，分数仍按流程规则聚合。</div>
@@ -243,6 +244,7 @@ loadScripts(document, 'script');</script>
 <div class="member-signature"><span class="annotations">@Nullable
 </span><span class="modifiers">public</span>&nbsp;<span class="return-type">java.lang.Float</span>&nbsp;<span class="element-name">getLivenessScore</span>()</div>
 <div class="block">Aggregated liveness score in [0,1]; null if not produced.
+
   分数范围为 [0,1]。
 
   <p>
@@ -259,6 +261,7 @@ loadScripts(document, 'script');</script>
 <div class="member-signature"><span class="annotations">@Nullable
 </span><span class="modifiers">public</span>&nbsp;<span class="return-type">java.lang.Float</span>&nbsp;<span class="element-name">getSimilarity</span>()</div>
 <div class="block">Highest similarity in [0,1]; null if no comparison result.
+
   最高的 [0,1] 映射相似度。本次没有做身份比对（纯活体），或流程在比对之前就结束时为
   null。是否达标已经体现在 <a href="#getOutcome()"><code>getOutcome()</code></a> 里，这个值只用于展示和埋点。</div>
 </section>

@@ -201,6 +201,7 @@ public final class SearchUi {
         LinearLayout form = new LinearLayout(context);
         form.setOrientation(LinearLayout.VERTICAL);
         // Open long forms at their heading instead of automatically scrolling to the first input.
+        //
         // 打开长表单时停在标题处，避免自动滚到第一个输入框。
         form.setFocusableInTouchMode(true);
         form.setPadding(dp(context, 16), dp(context, 4), dp(context, 16), dp(context, 12));
@@ -309,6 +310,7 @@ public final class SearchUi {
     @StringRes
     static int errorText(HiFaceError error) {
         // Distinguish SDK availability from database errors.
+        //
         // SDK 不可用与数据库错误分别处理。
         int accessMessageRes = DemoErrorUi.accessMessage(error.getCode());
         if (accessMessageRes != 0) {
@@ -365,6 +367,7 @@ public final class SearchUi {
             box.setError(box.getContext().getString(label));
             // Advanced fields may be hidden; wait for the caller to expand and lay out the section before
             // focusing.
+            //
             // 高级字段可能仍隐藏，等调用方展开并布局后再定位。
             edit.post(() -> {
                 edit.requestFocus();
@@ -388,6 +391,7 @@ public final class SearchUi {
                 }
             } catch (NumberFormatException ignored) {
                 // Empty input and integer overflow also produce field errors.
+                //
                 // 空输入或超出整数范围同样显示字段错误。
             }
             return error(error);

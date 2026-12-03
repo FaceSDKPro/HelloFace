@@ -9,6 +9,7 @@
 
 namespace hiface_linux_demo {
 // Preview is independent of the SDK's unchanged 200 ms idle analysis cadence.
+//
 // 预览独立于 SDK 保持不变的 200 ms 待机分析节奏。
 inline constexpr int kSearchActivePreviewFps = 20;
 inline constexpr int kSearchIdlePreviewFps = 10;
@@ -17,6 +18,7 @@ inline int captureFrameRate(int configured, bool idle) {
     return std::min(configured, idle ? kSearchIdlePreviewFps : kSearchActivePreviewFps);
 }
 // Observe completed detections only. Skipped/failed/stale frames never prove absence.
+//
 // 只观察成功完成的检测；跳帧、错误和断流不能证明持续无人脸。
 class SearchPowerPolicy {
 public:
@@ -50,6 +52,7 @@ private:
 };
 
 // sysfs backlight is global: use an unambiguous writable device and restore on exit.
+//
 // sysfs 背光属于系统；仅使用唯一可写设备，离开搜索或析构时恢复，不覆盖外部亮度修改。
 class SearchBacklight {
 public:

@@ -20,6 +20,7 @@ struct SearchLibraryPerson: Identifiable, Sendable, Equatable {
 
 /// Face-library management with exact lookup, paging, deletion, and two bulk-import modes; screen
 /// lifecycle owns connections and tasks.
+///
 /// 人脸库管理：精确查询、滚动加载、删除和两种批量导入；连接与任务由页面生命周期管理。
 @MainActor
 final class SearchLibraryModel: ObservableObject {
@@ -63,7 +64,10 @@ final class SearchLibraryModel: ObservableObject {
         lookup()
     }
 
-    // An empty query restores paging; a nonempty query performs an exact Face ID lookup.
+    /// Trim the query and perform exact Face ID lookup; an empty query restores paged browsing. Operation
+    /// generations prevent a slow lookup from overwriting a newer query or refreshed list.
+    ///
+    /// 去除查询首尾空白后按 Face ID 精确查询，空查询恢复分页浏览；操作代次防止慢查询覆盖更新的查询或刷新列表。
     func lookup() {
         let faceID = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !faceID.isEmpty else {
@@ -101,6 +105,7 @@ final class SearchLibraryModel: ObservableObject {
     }
 
     /// Prefetch when the final ten rows become visible, checking only that small window.
+    ///
     /// 最后 10 条记录进入可见范围时预加载下一批，只检查这个小窗口。
     func loadMoreIfNeeded(current person: SearchLibraryPerson) {
         guard !isWorking, !isLookup, pendingDeleteFaceID == nil, pendingImport == nil, canLoadMore,
@@ -131,6 +136,11 @@ final class SearchLibraryModel: ObservableObject {
         pendingDeleteFaceID = faceID
     }
 
+    /// Delete only the user-confirmed ID, then remove its optional portrait and reload visible metadata. UI
+    /// updates require the current operation generation; failures remain visible instead of pretending
+    /// deletion succeeded.
+    ///
+    /// 仅删除用户已确认的 ID，随后清理可选头像并刷新展示资料；UI 更新须匹配当前操作代次，失败时保留错误提示。
     func confirmDelete() {
         guard let faceID = pendingDeleteFaceID else { return }
         pendingDeleteFaceID = nil
@@ -168,6 +178,11 @@ final class SearchLibraryModel: ObservableObject {
     }
     func cancelImport() { pendingImport = nil }
 
+    /// Start the confirmed feature/image import with its own stop control and keep the database alive
+    /// through the final batch. Progress and result updates belong to this operation generation; committed
+    /// batches remain after a stop.
+    ///
+    /// 确认后为特征/图片导入创建独立停止控制，尾批结束前持续持有数据库；进度和结果须属于本次操作代次，停止后已提交批次保留。
     func confirmImport() {
         guard let kind = pendingImport, !isImporting else { return }
         pendingImport = nil
@@ -250,6 +265,11 @@ final class SearchLibraryModel: ObservableObject {
         }
     }
 
+    /// Invalidate visible operations when leaving. During import request a graceful stop and defer
+    /// connection cleanup until its tail batch finishes; otherwise cancel tasks and close even a connection
+    /// that finishes opening late.
+    ///
+    /// 离页时作废展示操作；导入中先请求平滑停止，待尾批结束再清理连接；其余情况取消任务，并负责关闭晚到的开库连接。
     func stop() {
         operationGeneration &+= 1
         pendingDeleteFaceID = nil
@@ -274,6 +294,10 @@ final class SearchLibraryModel: ObservableObject {
         canLoadMore = false
     }
 
+    /// Request cooperative import stop without cancelling its final save. Keep the UI in a stopping state
+    /// until the importer reports completion, preserving accurate saved/failed counts.
+    ///
+    /// 协作式停止导入，不取消最后一次保存；导入器报告结束前保持“正在停止”状态，保留真实成功/失败计数。
     func requestStopImport() {
         guard isImporting else { return }
         isStoppingImport = true
@@ -311,6 +335,7 @@ final class SearchLibraryModel: ObservableObject {
 
     /// Lookup, deletion, import, and refresh share first-page state updates to keep totals, offsets, and
     /// list mode consistent.
+    ///
     /// 查询、删除、导入和刷新共用首批状态更新，避免总数、偏移和列表模式不一致。
     private func apply(_ snapshot: ListSnapshot, lookup: Bool = false) {
         photoRevision &+= 1
@@ -346,6 +371,7 @@ final class SearchLibraryModel: ObservableObject {
 
     /// Updates change recent ordering; merge pages by ID to refresh visible metadata and avoid duplicate
     /// rows.
+    ///
     /// 数据更新会改变 recent 排序；按 ID 合并分页结果，刷新已展示的元数据并避免重复行。
     private nonisolated static func merge(
         _ current: [SearchLibraryPerson],
@@ -365,9 +391,11 @@ final class SearchLibraryModel: ObservableObject {
         return merged
     }
 
-    /// Reuse one connection for the screen lifetime instead of reopening SQLite and rebuilding caches every
-    /// 100 rows.
-    /// 页面生命周期内复用同一连接，避免每加载 100 条就重复打开 SQLite 和重建连接缓存。
+    /// Share one background connection-opening task for this screen. A failed old open may clear only its
+    /// own database generation, so it cannot discard a replacement connection created after
+    /// navigation/retry.
+    ///
+    /// 当前页面共用一个后台开库任务；旧开库失败只能清理自身数据库代次，不能清除导航或重试后新建的替代连接。
     private func database() async throws -> FaceSearchDatabase {
         let opening = databaseTask ?? Task.detached { try HiFaceSDK.openSearchDatabase() }
         databaseTask = opening
@@ -379,6 +407,7 @@ final class SearchLibraryModel: ObservableObject {
         } catch {
             // Allow retries after open failure; a finishing old task must not clear a connection created by the
             // new screen.
+            //
             // 打开失败允许重试；旧页面任务结束时不能清空新页面已建立的连接。
             if generation == databaseGeneration, !(error is CancellationError) {
                 databaseGeneration &+= 1

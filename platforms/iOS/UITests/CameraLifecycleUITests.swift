@@ -1,6 +1,7 @@
 import XCTest
 
 /// Run on a real device: verify recovery from raw capture timestamps, not isRunning or screen presence.
+///
 /// 必须在真机执行：通过原始采集帧时间戳验证恢复，不能以 isRunning 或页面存在代替出帧。
 final class CameraLifecycleUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -46,6 +47,7 @@ final class CameraLifecycleUITests: XCTestCase {
             waitForRunningFlow(app)
         }
         // Repeated transitions cover active to inactive to background to inactive to active.
+        //
         // 多轮切换覆盖 active → inactive → background → inactive → active。
         for _ in 0..<3 {
             XCUIDevice.shared.press(.home)
@@ -85,6 +87,7 @@ final class CameraLifecycleUITests: XCTestCase {
 }
 
 /// Check the ordinary search page without test-only camera diagnostics.
+///
 /// 验证普通搜索页面，不启用仅供测试的相机诊断文字。
 final class SearchPresentationUITests: XCTestCase {
     @MainActor
@@ -118,6 +121,7 @@ final class SearchPresentationUITests: XCTestCase {
 }
 
 /// Keep the recognition controls compact and readable on a physical iPhone.
+///
 /// 人脸识别参数保持紧凑，并在真机白色卡片上使用清晰的文字对比度。
 final class RecognitionLayoutUITests: XCTestCase {
     @MainActor
@@ -227,6 +231,7 @@ final class RecognitionLayoutUITests: XCTestCase {
 }
 
 /// Static image search works without a camera and can run on a simulator.
+///
 /// 静态图片搜索无需相机，可在模拟器运行。
 final class ImageFaceSearchUITests: XCTestCase {
     @MainActor

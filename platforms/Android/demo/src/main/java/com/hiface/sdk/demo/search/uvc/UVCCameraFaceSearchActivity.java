@@ -63,6 +63,7 @@ import com.hiface.sdk.search.InfraredSearchInfo;
  *
  * <p>Main owns lifecycle and UI; UVC-pairs synchronously borrows pixels and applies analysis throttling.
  * A generation change rejects old callbacks. Logs contain no images, features, identities or scores.</p>
+ *
  * 中文：主线程管理会话，帧回调只同步借用像素；停止后拒绝旧回调并等待资源排空。
  */
 public final class UVCCameraFaceSearchActivity extends AppCompatActivity {

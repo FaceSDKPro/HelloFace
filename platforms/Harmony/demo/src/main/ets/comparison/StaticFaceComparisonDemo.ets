@@ -12,7 +12,13 @@ import { PixelMapResource } from '../ui/PixelMapResource';
 import { DemoErrorUi } from '../ui/DemoErrorUi';
 import { FacePhotoPicker } from './FacePhotoPicker';
 
-/** Android 双槽位对比页的 ArkTS 对应实现：每张图片只提取一次特征，再同步比较 HF1。 */
+/**
+ * Two-slot image-comparison UI using the root-owned SDK by reference. Extract each selected image once,
+ * keep slot features locally, and compare the resulting HF1 pair synchronously through the public
+ * verification API. Page/slot generations isolate old extraction results and previews.
+ *
+ * 按引用使用根页 SDK 的双槽位图片对比 UI；每张所选图片只提取一次，槽位本地保存特征，再经公开验证 API 同步比对 HF1 对；页面/槽位代次隔离旧提取结果及预览。
+ */
 @Component
 export struct StaticFaceComparisonDemo {
   @Require
@@ -181,6 +187,13 @@ export struct StaticFaceComparisonDemo {
     .layoutWeight(1)
   }
 
+  /**
+   * Own picker/extraction work for one slot while the other slot remains independent. Check page and slot
+   * generations after asynchronous decode/extraction, releasing obsolete previews instead of publishing
+   * them into a replacement selection.
+   *
+   * 持有一个槽位的选图/提取任务，另一槽位保持独立；异步解码/提取后复核页面及槽位代次，过期预览直接释放，不发布到已替换的选择中。
+   */
   private async pickPhoto(slot: number): Promise<void> {
     // 两个槽位可分别选择和排队处理；同一槽位处理期间避免重复堆积无意义请求。
     if (this.pickerOpen || (slot === 0 ? this.leftProcessing : this.rightProcessing)) {
@@ -316,6 +329,12 @@ export struct StaticFaceComparisonDemo {
     }
   }
 
+  /**
+   * Compare the two successfully extracted feature strings and format the SDK similarity. Reuse those
+   * features without re-extracting photos or writing either reference/search store.
+   *
+   * 比对两份已成功提取的特征字符串并展示 SDK 相似度；复用特征，不重新提取照片，也不写入参考库或搜索库。
+   */
   private compareFaces(): void {
     const left: string | undefined = this.leftFeature;
     const right: string | undefined = this.rightFeature;
@@ -348,7 +367,13 @@ export struct StaticFaceComparisonDemo {
       generation === (slot === 0 ? this.leftGeneration : this.rightGeneration);
   }
 
-  /** Transfer preview ownership to the slot before releasing the old native image. */
+  /**
+   * Transfer the new PixelMap to its slot before awaiting release of the previous image. Each slot owns
+   * its displayed native image; callers must release a decoded image themselves if it becomes stale before
+   * transfer.
+   *
+   * 先把新 PixelMap 交给槽位，再等待释放上一张图；各槽位持有自己的原生展示图，若交接前已过期，解码图应由调用方自行释放。
+   */
   private async replacePreview(slot: number, preview: image.PixelMap | undefined): Promise<void> {
     const previous: image.PixelMap | undefined = slot === 0 ? this.leftPreview : this.rightPreview;
     if (slot === 0) {

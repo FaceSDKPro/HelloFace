@@ -13,8 +13,11 @@
 
 namespace hiface_demo {
 constexpr UINT kFrameReady = WM_APP + 1;
-// Read-only UI snapshot; SDK handles and camera objects remain on the worker thread.
-// UI 只读取状态快照；SDK 句柄和相机对象保留在工作线程。
+// Published UI state shared through const snapshots. Images and display metadata may outlive a worker
+// iteration, while SDK handles, features, camera objects, and mutable database state remain on the worker
+// thread.
+//
+// 通过 const 快照发布给 UI 的状态；图像与展示资料可跨工作线程迭代保留，SDK 句柄、特征、相机对象和可变数据库状态留在工作线程。
 struct Snapshot {
     Settings settings;
     std::shared_ptr<const Image> preview, image_a, image_b, aligned_a, aligned_b, captured; // Comparison slots contain display-ready BGRA.
@@ -49,6 +52,7 @@ struct Snapshot {
     double capture_fps = 0, analysis_fps = 0, inference_ms = 0;
 };
 // One worker owns SDK, database, and camera resources; the UI submits bounded commands.
+//
 // 工作线程统一管理 SDK、数据库和相机资源；UI 通过有界队列提交命令。
 class App {
 public:
@@ -57,17 +61,32 @@ public:
     std::vector<CameraDevice> cameras; // UI thread only / 仅限 UI 线程。
     // Admitted commands advance the epoch; typing an ID query invalidates immediately.
     // The worker checks this before publishing or writing.
+    //
     // 命令入队后推进代次；ID 输入立即失效旧查询。工作线程在发布/写库前检查。
     std::atomic<uint64_t> generation{0};
     // Coalesce snapshots into one pending UI message. The UI reads the latest snapshot when it runs.
     std::atomic<bool> notification_pending{false};
     ~App();
+    // Start the worker once after window and database are configured. The worker creates its own native
+    // resources; pair this with stop() before destroying the UI that receives notifications.
+    //
+    // 配置 window 与 database 后启动一次工作线程；原生资源由该线程创建，销毁接收通知的 UI 前须配对调用 stop()。
     void start();
-    // Wake and join the worker before destroying its camera, database, or SDK resources.
+    // Invalidate in-flight view work, wake the queue, and join the worker. Shutdown waits for worker-owned
+    // camera/SDK/database cleanup before the UI may release its window and COM state.
+    //
+    // 作废在途页面任务、唤醒队列并等待工作线程退出；待其相机、SDK 与数据库清理完成后，UI 才可释放窗口和 COM 状态。
     void stop();
-    // Return the admitted command sequence used by the UI to await its completion.
+    // Submit a value snapshot and return its admitted sequence for UI acknowledgment. Admission may throw
+    // when unavailable/full; view generations advance only after admission, so callers must handle failure
+    // before treating a new run as active.
+    //
+    // 提交值快照并返回已接纳序号，供 UI 确认完成；线程不可用或队列满时可能抛错，页面代次仅在接纳后推进，调用方须先处理入队失败。
     uint64_t enqueue(Command command);
-    // Share an immutable snapshot; callers never lock or access the worker-owned SDK directly.
+    // Read the latest shared snapshot under a short lock, then render without holding that lock. Existing
+    // snapshots remain alive for their readers and expose no direct SDK access.
+    //
+    // 在短锁内取得最新共享快照，释放锁后再绘制；读者持有的旧快照仍然有效，不通过快照直接访问 SDK。
     std::shared_ptr<const Snapshot> current();
 private:
     std::atomic<bool> stopping_{false};
@@ -78,7 +97,17 @@ private:
     WorkerCommands commands_;
     // Replaced under mutex_ by publish(); existing readers keep their previous snapshot alive.
     std::shared_ptr<const Snapshot> snapshot_ = std::make_shared<Snapshot>();
+    // Worker-only publication: copy state before taking the queue lock, swap the snapshot pointer, and
+    // coalesce native UI notifications. A notification means read current(), not one message per processed
+    // frame.
+    //
+    // 仅由工作线程发布：先复制状态，再短暂加锁交换快照，并合并原生 UI 通知；收到通知后读取 current()，不依赖每帧都有一条消息。
     void publish(const Snapshot& state);
+    // Own native resources inside the worker scope, serialize UI commands, and process preview/inference
+    // between commands. Check view and photo-request generations before exposing asynchronous results or
+    // applying cancellable work.
+    //
+    // 在工作线程作用域内持有原生资源，串行执行 UI 命令并穿插预览/推理；发布异步结果或执行可取消任务前检查页面及图片请求代次。
     void run();
 };
 std::shared_ptr<const Image> bgraImage(Image image);

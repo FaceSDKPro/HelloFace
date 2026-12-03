@@ -22,6 +22,7 @@ final class FaceSearchOverlayState {
     private FaceSearchFrame displayed;
     // Search selects at most five faces; double buffering avoids allocating a score array for every
     // detection.
+    //
     // 搜索最多选中五张脸，双缓冲避免每次检测都新建评分数组。
     private Score[] scores = new Score[5], scratch = new Score[5];
     // Bit i marks a fresh score already accepted for face slot i in the current frame.
@@ -66,6 +67,7 @@ final class FaceSearchOverlayState {
             this.livenessScore = livenessScore;
             boolean matched = face.isThresholdPassed() && face.getFaceId() != null;
             // Only a database score can establish an identity mismatch; low scores remain in SDK results.
+            //
             // 只有查库给出分数，才能断言身份未匹配；低分仍保留在 SDK 结果中。
             String identity = matched ? face.getFaceId()
                     : face.getSimilarity() != null ? unmatchedLabel : "";
@@ -95,6 +97,7 @@ final class FaceSearchOverlayState {
     }
 
     // Borrow only this sample's score and ID for drawing, never old coordinates or business authorization.
+    //
     // 只借用该采样的评分和 ID 绘制，不能借用旧框坐标，也不能作为业务放行依据。
     FaceSearchFace score(int index) {
         return scores[index] == null ? null : scores[index].face;
@@ -113,6 +116,7 @@ final class FaceSearchOverlayState {
     }
 
     // Read full, confirmed identities from the same expiring samples as the boxes.
+    //
     // 完整身份与人脸框共用同一份到期采样，不能把旧身份留在结果卡片中。
     String resultText() {
         StringBuilder text = new StringBuilder();
@@ -142,6 +146,7 @@ final class FaceSearchOverlayState {
     }
 
     // Format: 1001=0.92, Liveness=0.97; both scores belong to the same confirmed sample.
+    //
     // 五平台统一格式；身份、相似度和活体分数必须来自同一份已确认采样。
     String bestMatchCaption(boolean includeLiveness) {
         Score best = null;
@@ -240,6 +245,7 @@ final class FaceSearchOverlayState {
         expire(now);
         boolean sameFrame = value.getFrameId() == newestFrameId;
         // A late score for the same frame must not resurrect an already expired image.
+        //
         // 同帧评分晚到也不能让已经超时消失的画面重新出现。
         if (sameFrame && displayed == null) {
             return wasVisible;
@@ -255,6 +261,7 @@ final class FaceSearchOverlayState {
         for (int i = 0; i < current.size(); i++) {
             // Detection and scoring callbacks for the same SDK frame have identical face order and coordinates, so
             // indices correspond.
+            //
             // SDK 同一帧的检测和评分回调具有相同人脸顺序与坐标，可以按索引对应。
             int previous = sameFrame ? i : continuous && associationEnabled
                                            ? associate(current, i, displayed.getFaces()) : -1;
@@ -262,6 +269,7 @@ final class FaceSearchOverlayState {
             FaceSearchFace face = current.get(i);
             if (face.getSimilarity() != null && value.getFrameId() > rejectedThrough) {
                 // Duplicate scoring callbacks must not extend a score's display lifetime.
+                //
                 // 重复的评分回调不能延长本次评分的显示期限。
                 next[i] = (scoredThisFrame & (1 << i)) != 0 ? old
                         : new Score(face, value.getFrameId(), now + SCORE_HOLD_MILLIS, null, false, false);
@@ -280,6 +288,7 @@ final class FaceSearchOverlayState {
         scores = next;
         Arrays.fill(scratch, null);
         // Do not redraw repeated empty frames; clear old boxes once when transitioning from faces to no faces.
+        //
         // 连续空帧不刷新画布；有人变无人仍必须清除一次旧框。
         return wasVisible || !current.isEmpty();
     }
@@ -309,12 +318,14 @@ final class FaceSearchOverlayState {
         if (rejected) {
             // Keep this batch's identity match for display, clear earlier scores, and prevent green boxes without
             // terminal confirmation.
+            //
             // 本批的身份匹配仍用于展示；清掉更早的评分，且禁止重画本批为未经终态确认的绿框。
             rejectScoresThrough(frameId - 1);
             rejectedThrough = Math.max(rejectedThrough, frameId);
         } else if (!matched) {
             // On timeout, preserve this frame's actual low similarity; clear old colors and identities for other
             // failures.
+            //
             // 超时保留本帧真实低相似度；其他失败先清掉旧的颜色和身份。
             rejectScoresThrough(result.getEndReason() == FaceSearchResult.EndReason.TIMEOUT
                     ? frameId - 1 : frameId);
@@ -329,6 +340,7 @@ final class FaceSearchOverlayState {
             if (score != null && score.frameId == frameId) {
                 // Complete a score already associated with newer coordinates without extending its original display
                 // deadline.
+                //
                 // 可补全已经沿用到新坐标的同一份评分，但不能延长原来的显示期限。
                 scores[i] = new Score(score.face, frameId, score.deadline,
                         result.getLivenessScore(), rejected, true);
@@ -337,6 +349,7 @@ final class FaceSearchOverlayState {
         }
         // Display this frame's liveness rejection even if no lookup score arrives before the deadline; never
         // apply it to a newer face.
+        //
         // 截止前没拿到查库分数时，也能显示当前帧的活体拒绝；不能为较新的人脸补画旧结果。
         if (rejected && !updated && frameId == newestFrameId && (scoredThisFrame & 1) == 0
                 && frame.getFaces().size() == 1 && displayed.getFaces().size() == 1) {
@@ -345,6 +358,7 @@ final class FaceSearchOverlayState {
             scoredThisFrame |= 1;
         }
         // Keep this exact frame's negative outcome visible after old positive scores are invalidated.
+        //
         // 旧匹配评分失效后，仍展示当前这一帧的未匹配结果；不能借给新的人脸。
         if (result.getEndReason() == FaceSearchResult.EndReason.TIMEOUT && frameId == newestFrameId
                 && frame.getFaces().size() == displayed.getFaces().size()) {

@@ -354,7 +354,7 @@ loadScripts(document, 'script');</script>
 </dd>
 <dt><a href="com/hiface/sdk/capture/FaceCaptureResult.html" class="type-name-link" title="com.hiface.sdk.capture中的类">FaceCaptureResult</a> - <a href="com/hiface/sdk/capture/package-summary.html">com.hiface.sdk.capture</a>中的类</dt>
 <dd>
-<div class="block">不可变采集结果：333x333 对齐预览与 HF1 特征，由宿主决定是否持久化。</div>
+<div class="block">不可变采集结果：333x333 对齐预览、HF1 特征及可选的相机结束帧 JPEG，由宿主决定是否持久化。</div>
 </dd>
 <dt><a href="com/hiface/sdk/detection/FaceDetectionConfig.html" class="type-name-link" title="com.hiface.sdk.detection中的类">FaceDetectionConfig</a> - <a href="com/hiface/sdk/detection/package-summary.html">com.hiface.sdk.detection</a>中的类</dt>
 <dd>
@@ -677,6 +677,10 @@ loadScripts(document, 'script');</script>
 <dd>
 <div class="block">返回产生本次最终结果的采样帧，可用 frameId 对应显示记录，不能当作当前相机的最新画面。</div>
 </dd>
+<dt><a href="com/hiface/sdk/capture/FaceCaptureResult.html#getFrameHeight()" class="member-name-link">getFrameHeight()</a> - 类中的方法 com.hiface.sdk.capture.<a href="com/hiface/sdk/capture/FaceCaptureResult.html" title="com.hiface.sdk.capture中的类">FaceCaptureResult</a></dt>
+<dd>
+<div class="block">JPEG 高度（像素），无图时为 0。</div>
+</dd>
 <dt><a href="com/hiface/sdk/flow/FaceFlowResult.html#getFrameHeight()" class="member-name-link">getFrameHeight()</a> - 类中的方法 com.hiface.sdk.flow.<a href="com/hiface/sdk/flow/FaceFlowResult.html" title="com.hiface.sdk.flow中的类">FaceFlowResult</a></dt>
 <dd>
 <div class="block">JPEG height in pixels; 0 if no JPEG. / JPEG 高度（像素），无图时为 0。</div>
@@ -689,6 +693,11 @@ loadScripts(document, 'script');</script>
 <dd>
 <div class="block">用于对应同一帧的检测、评分和最终结果；不能用于跨帧判断人员身份。</div>
 </dd>
+<dt><a href="com/hiface/sdk/capture/FaceCaptureResult.html#getFrameJpeg()" class="member-name-link">getFrameJpeg()</a> - 类中的方法 com.hiface.sdk.capture.<a href="com/hiface/sdk/capture/FaceCaptureResult.html" title="com.hiface.sdk.capture中的类">FaceCaptureResult</a></dt>
+<dd>
+<div class="block">共享 SDK 生成的相机结束帧完整画面 JPEG，与对齐图同帧、已旋转且未镜像；
+  质量 95，等比缩小且不放大，宽高均不超过 720。</div>
+</dd>
 <dt><a href="com/hiface/sdk/flow/FaceFlowResult.html#getFrameJpeg()" class="member-name-link">getFrameJpeg()</a> - 类中的方法 com.hiface.sdk.flow.<a href="com/hiface/sdk/flow/FaceFlowResult.html" title="com.hiface.sdk.flow中的类">FaceFlowResult</a></dt>
 <dd>
 <div class="block">返回本轮结束帧完整画面 JPEG 的独立副本。</div>
@@ -696,6 +705,10 @@ loadScripts(document, 'script');</script>
 <dt><a href="com/hiface/sdk/search/FaceSearchResult.html#getFrameJpeg()" class="member-name-link">getFrameJpeg()</a> - 类中的方法 com.hiface.sdk.search.<a href="com/hiface/sdk/search/FaceSearchResult.html" title="com.hiface.sdk.search中的类">FaceSearchResult</a></dt>
 <dd>
 <div class="block">本轮结束采样的完整 RGB 画面 JPEG，质量 95，等比缩小且宽高均不超过 480，不放大。</div>
+</dd>
+<dt><a href="com/hiface/sdk/capture/FaceCaptureResult.html#getFrameWidth()" class="member-name-link">getFrameWidth()</a> - 类中的方法 com.hiface.sdk.capture.<a href="com/hiface/sdk/capture/FaceCaptureResult.html" title="com.hiface.sdk.capture中的类">FaceCaptureResult</a></dt>
+<dd>
+<div class="block">JPEG 宽度（像素），无图时为 0。</div>
 </dd>
 <dt><a href="com/hiface/sdk/flow/FaceFlowResult.html#getFrameWidth()" class="member-name-link">getFrameWidth()</a> - 类中的方法 com.hiface.sdk.flow.<a href="com/hiface/sdk/flow/FaceFlowResult.html" title="com.hiface.sdk.flow中的类">FaceFlowResult</a></dt>
 <dd>

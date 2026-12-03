@@ -5,6 +5,7 @@
 
 namespace hiface_linux_demo {
 // Paint and hit-testing sample the same pixel centres, including fractional DPI scales.
+//
 // 绘制和命中测试使用相同像素中心，避免小数倍 DPI 下边界点击偏移。
 struct ScaledDisplayTransform {
     DisplayTransform scene;

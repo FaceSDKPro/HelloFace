@@ -165,6 +165,7 @@ void runSelfTest() {
     }
     // Open a new Session/connection against the on-disk, Unicode path. This
     // exercises the persistence contract used by the camera Demo after restart.
+    //
     // 对磁盘上的 Unicode 路径重新打开 Session 和连接，验证相机 Demo 重启后使用的持久化契约。
     {
         DemoService reopened(database);

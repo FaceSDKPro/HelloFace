@@ -59,6 +59,7 @@ void writeLog(const std::string& message) noexcept {
         std::lock_guard<std::mutex> lock(log_mutex);
         OutputDebugStringW((widen(message) + L"\n").c_str());
         // Bound each run's diagnostic output; never log pixels or feature bytes.
+        //
         // 限制每次运行的诊断输出，绝不记录像素或特征字节。
         if (log_output && log_bytes < 4 * 1024 * 1024) {
             SYSTEMTIME time{}; GetLocalTime(&time);
@@ -76,6 +77,7 @@ std::string readFeatureFile(const std::filesystem::path& path) {
     if (size <= 0 || size > HIFACE_FEATURE_TEXT_LENGTH + 16) throw std::runtime_error("Invalid HF1 file size");
     input.seekg(0);
     // Read only the observed, bounded size even if the file grows concurrently.
+    //
     // 仅读取已检查的长度；读取期间文件增长也不会形成无界分配。
     std::string text(static_cast<size_t>(size), '\0');
     if (!input.read(text.data(), static_cast<std::streamsize>(text.size())))
@@ -152,6 +154,7 @@ Image readImage(const std::filesystem::path& path, bool fit_to_sdk_limit) {
         throw std::runtime_error("Image dimensions must be between 2 and 4096");
 
     // Apply JPEG/TIFF EXIF orientation before producing the public RGBA input.
+    //
     // 生成公开 RGBA 输入前先应用 JPEG/TIFF EXIF 方向。
     ComPtr<IWICBitmapSource> source = frame;
     ComPtr<IWICMetadataQueryReader> metadata;

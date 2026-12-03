@@ -94,6 +94,8 @@ An undefined `tryProcessFrame()` return means the frame was not accepted and may
 
 ### Face enrollment and photo capture
 
+Camera enrollment retains its `FaceFlowResult` callback, exposing the full scene from the same sample as the 333×333 aligned crop through `frameJpeg`, `frameWidth`, and `frameHeight`. All five platforms use the shared Core encoder at quality 95, preserving aspect ratio without upscaling and limiting both dimensions to 720. Missing images or encoding failures return undefined/0 without changing features or the business result. The public JPEG owns an independent copy; no files or image history are created. Static `FaceCaptureResult` objects leave these three fields undefined/0.
+
 | API | Result |
 |---|---|
 | `await sdk.capture().extractFeature(image)` | Extracts a feature for the largest face. Returns `IMAGE_NO_FACE` if no face is found, or `IMAGE_FACE_TOO_SMALL` if either face dimension is under 100 pixels. |

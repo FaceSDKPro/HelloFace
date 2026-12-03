@@ -96,6 +96,10 @@ HiFaceSdk
 | `capture().facesFromBitmap(bitmap, callback)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
 | `capture().startCameraCapture(listener)` | 引导用户采集人脸，通过回调交付结果。 |
 
+相机录入回调的 `FaceCaptureResult` 同时提供 `getFrameJpeg()`、`getFrameWidth()` 和 `getFrameHeight()`。
+JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等比缩小且宽高均不超过 720；每次读取返回独立副本。
+静态图片入口、无有效帧或编码失败时 JPEG 为 `null`，宽高为 0；有效特征与对齐图仍可使用。SDK 不落盘或缓存历史画面。
+
 照片调用前先处理图像方向。每个 SDK 的静态队列可同时处理一个任务，另有四个等待名额。批量处理时逐张提交。照片接口无需相机权限，无活体判定。
 
 只要特征时优先使用 `extractFeature`；批量任务在工作线程逐张调用 `extractFeatureBlocking`，返回前不得修改或回收输入。每次 `getAlignedFace()` 都创建独立 `Bitmap`，应用不用时释放，避免反复取图。严格单人录入须用 `facesFromBitmap` 确认结果恰好一条且该条 `getCapture().isSuccess()`；最大脸接口本身不会拒绝多人照片。

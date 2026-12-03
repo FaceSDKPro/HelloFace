@@ -8,7 +8,13 @@ export class CameraFlowStartQueue {
   // Shared across pages because an old start may resolve after the user navigates away.
   private static tail: Promise<void> = Promise.resolve();
 
-  // Check ownership before starting and again after await. Discard a handle returned to an old page.
+  /**
+   * Check ownership before starting and after await; return undefined for obsolete work and dispose any
+   * handle it produced through discard(). Both success and failure settle the shared tail so one failed
+   * start cannot block later pages.
+   *
+   * 启动前及 await 后均检查归属；过期任务返回 undefined，并通过 discard() 清理其已产生句柄；成功和失败都会推进共享队尾，避免一次失败堵塞后续页面。
+   */
   static run<T>(start: () => Promise<T>, isCurrent: () => boolean,
     discard: (result: T) => void): Promise<T | undefined> {
     const task: Promise<T | undefined> = CameraFlowStartQueue.tail.then(async (): Promise<T | undefined> => {

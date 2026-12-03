@@ -84,8 +84,8 @@ loadScripts(document, 'script');</script>
 implements java.lang.AutoCloseable</span></div>
 <div class="block">Android HiFace SDK 根对象。
 
-  <p>根对象负责配置、实时送帧和统一关闭；采集、活体、1:1 验证与连续搜索通过四个能力对象分组暴露。
-  <a href="HiFaceSdk.Builder.html#build()"><code>HiFaceSdk.Builder.build()</code></a> 会自动在后台初始化 SDK，SDK 不管理相机。</p></div>
+ <p>根对象负责配置、实时送帧和统一关闭。采集、活体、1:1 验证和连续搜索通过四个能力对象提供。<a href="HiFaceSdk.Builder.html#build()"><code>HiFaceSdk.Builder.build()</code></a> 在后台初始化 SDK。SDK 不管理相机。</p>
+ <p>许可证导入是可选的独立操作。SDK 自行保存和恢复授权状态。</p></div>
 </section>
 <section class="summary">
 <ul class="summary-list">

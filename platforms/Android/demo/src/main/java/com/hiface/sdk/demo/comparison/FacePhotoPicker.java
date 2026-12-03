@@ -377,6 +377,7 @@ public final class FacePhotoPicker implements AutoCloseable {
         executor.shutdownNow();
         // Already queued results must still enter deliver, which observes closed and releases the newly
         // decoded Bitmap.
+        //
         // 已投递的结果仍需进入 deliver；它会看到 closed 并释放刚解码出的 Bitmap。
     }
 }

@@ -57,6 +57,7 @@ class HeldSearchScore {
     const color: string = this.spoofRejected ? '#FF3C3C' : matched && !this.finalResult ?
       '#A4B4C9' : matched ? '#28DC64' : this.face.similarity === undefined ? '#A4B4C9' : '#FF3C3C';
     // Only an actual lookup score can establish mismatch; low scores remain in SDK results.
+    //
     // 只有实际查库评分才能判定未匹配，低分仍保留在 SDK 结果中。
     const identity: string = matched ? this.face.faceId! :
       this.face.similarity !== undefined ? DemoL10n.text("未匹配") : '';
@@ -100,6 +101,7 @@ export class FaceSearchOverlayState {
   frame(): FaceSearchFrame | undefined { return this.displayed; }
 
   // Share confirmation and expiry with the overlay; never truncate a Face ID in the result card.
+  //
   // 与人脸框共用确认和到期规则，结果卡片不截断 Face ID。
   resultText(): string {
     let text: string = '';
@@ -117,6 +119,7 @@ export class FaceSearchOverlayState {
   }
 
   // Format: 1001=0.92, Liveness=0.97; scores stay tied to one confirmed, unexpired sample.
+  //
   // 五平台统一格式；身份和两项评分始终属于同一份已确认且未过期的采样。
   bestMatchCaption(includeLiveness: boolean): string {
     let best: HeldSearchScore | undefined = undefined;
@@ -175,6 +178,7 @@ export class FaceSearchOverlayState {
     const expired: boolean = this.expire(now);
     const sameFrame: boolean = frame.frameId === this.newestFrameId;
     // A late score for the same frame must not redisplay already expired imagery.
+    //
     // 已超时消失的画面不能被同一帧晚到的评分回调重新显示。
     if (sameFrame && this.displayed === undefined) return expired;
     const previous: FaceSearchFrame | undefined = this.displayed;
@@ -192,6 +196,7 @@ export class FaceSearchOverlayState {
       if (face.similarity !== undefined && frame.frameId > this.rejectedThrough) {
         const bit: number = 1 << index;
         // Duplicate scoring for the same frame must not extend label lifetime indefinitely.
+        //
         // 同一帧可能重复上报评分，不能借此无限延长标签显示时间。
         next[index] = (this.scoredThisFrame & bit) !== 0 ? old :
           new HeldSearchScore(face, frame.frameId, now + SCORE_HOLD_MILLIS);
@@ -213,6 +218,7 @@ export class FaceSearchOverlayState {
     }
     // Empty frames still advance frameId to prevent late scores from reviving boxes, without repeatedly
     // submitting empty Canvas draws.
+    //
     // 空帧仍推进 frameId，防止晚到评分复活旧框，但无需不断提交空 Canvas 绘制。
     return expired || wasVisible || frame.faces.length > 0;
   }
@@ -229,6 +235,7 @@ export class FaceSearchOverlayState {
     if (spoofRejected) {
       // Retain this batch's identity score for display, but do not associate old identity or color with the
       // current box.
+      //
       // 保留本批身份分数用于展示，但旧身份和颜色不能继续关联到当前框。
       changed = this.rejectScoresThrough(frameId - 1) || changed;
       this.rejectedThrough = Math.max(this.rejectedThrough, frameId);
@@ -249,6 +256,7 @@ export class FaceSearchOverlayState {
     }
     // Liveness rejection may finish before lookup scoring; supplement the current box only for a single
     // face in the same frame.
+    //
     // 活体拒绝可能在查库评分前结束；只允许单人同帧结果补到当前框。
     if (spoofRejected && !updated && frameId === this.newestFrameId &&
       (this.scoredThisFrame & 1) === 0 && frame.faces.length === 1 &&
@@ -259,6 +267,7 @@ export class FaceSearchOverlayState {
       changed = true;
     }
     // Preserve only the current frame's negative result after clearing an older identity.
+    //
     // 清除旧身份后，只保留当前这一帧的未匹配结果。
     if (result.endReason === FaceSearchEndReason.TIMEOUT && frameId === this.newestFrameId &&
       frame.faces.length === this.displayed.faces.length) {

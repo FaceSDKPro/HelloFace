@@ -54,6 +54,7 @@ int wmain(int argc, wchar_t** argv) {
             return 0;
         }
         // Metadata commands open only the database; inference is created only for image work.
+        //
         // 资料管理只开数据库；仅图片能力创建推理会话。
         const bool database_command = command == L"count" || command == L"list" || command == L"get" || command == L"delete"
             || command == L"metadata" || command == L"import-json" || command == L"export-json";

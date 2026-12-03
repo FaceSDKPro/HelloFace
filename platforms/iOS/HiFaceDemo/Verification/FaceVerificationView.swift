@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// Select a reference Face ID, then perform actions, passive liveness, and 1:1 comparison.
-/// 先选择参考 Face ID，再完成动作、静默活体和 1:1 比对。
+/// Compose shared camera guidance with reference-ID selection for 1:1 verification. Selecting an ID
+/// delegates to CameraDemoModel for validation/startup; thresholds, action/liveness evaluation, and
+/// terminal decisions remain in the SDK flow.
+///
+/// 组合共用相机引导及 1:1 参考 ID 选择；选中 ID 后交由 CameraDemoModel 校验和启动，阈值、动作/活体评估及终态判定仍由 SDK 流程负责。
 struct FaceVerificationView: View {
     @ObservedObject var model: CameraDemoModel
     let onClose: () -> Void

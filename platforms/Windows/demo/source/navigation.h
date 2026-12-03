@@ -28,13 +28,17 @@ inline constexpr Page feature_pages[] = {Page::Detection, Page::Recognition,
 inline constexpr Page recognition_pages[] = {Page::Verification, Page::Liveness};
 inline bool menuPage(Page page) { return page == Page::Home || page == Page::Recognition; }
 // Route inventory for validation, not a global navigation sidebar.
+//
 // 完整路由用于检查，不生成全局侧栏。
 inline constexpr Page navigation_pages[] = {Page::Home, Page::Detection, Page::Reference, Page::Verification, Page::Liveness,
     Page::Search, Page::Comparison, Page::ImageSearch, Page::CameraSettings, Page::Enrollment, Page::Gallery, Page::Recognition};
 static_assert(sizeof(feature_pages) / sizeof(Page) == kFeatureCount);
 static_assert(sizeof(navigation_pages) / sizeof(Page) == kPageCount);
 inline bool isCapturePage(Page page) { return page == Page::Reference || page == Page::Enrollment; }
-inline bool guidedRecognition(Page page) { return page == Page::Verification || page == Page::Liveness; }
+// Both verification and standalone liveness use the one-shot face-flow pages.
+//
+// 验证与独立活体共用单次人脸流程的页面处理逻辑。
+inline bool isFaceFlowPage(Page page) { return page == Page::Verification || page == Page::Liveness; }
 inline bool usesCamera(Page page) { return page_info[static_cast<std::size_t>(page)].camera; }
 inline bool startsCameraOnEntry(Page page, bool parameters_valid = true) {
     return parameters_valid && usesCamera(page) && page != Page::CameraSettings && page != Page::Verification;
@@ -50,7 +54,7 @@ struct PageHistory {
     std::vector<Page> pages;
     Page parent(Page current) const {
         if (!pages.empty()) return pages.back();
-        if (guidedRecognition(current)) return Page::Recognition;
+        if (isFaceFlowPage(current)) return Page::Recognition;
         return current == Page::Enrollment || current == Page::Gallery ? Page::Search : Page::Home;
     }
     void moved(Page from, Page next) {
@@ -59,7 +63,7 @@ struct PageHistory {
         else if (next == Page::Home) pages.clear();
         else if (homeIndex(next) >= 0) pages = {Page::Home};
         else if (from == Page::Home) pages = {Page::Home,
-            guidedRecognition(next) ? Page::Recognition : Page::Search};
+            isFaceFlowPage(next) ? Page::Recognition : Page::Search};
         else pages.push_back(from);
     }
 };

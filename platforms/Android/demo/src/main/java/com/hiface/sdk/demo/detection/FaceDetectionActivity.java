@@ -45,6 +45,7 @@ public final class FaceDetectionActivity extends CameraBrightnessActivity {
         findViewById(R.id.backButton).setOnClickListener(view -> finish());
         findViewById(R.id.switchCameraButton).setOnClickListener(view -> cameraPreview.switchCamera());
         // Bind this screen's SDK to its lifecycle; destruction stops detection and releases resources.
+        //
         // 页面直接创建 SDK 并绑定生命周期；页面销毁时自动停止检测和释放资源。
         HiFaceSdk sdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
 
@@ -62,6 +63,7 @@ public final class FaceDetectionActivity extends CameraBrightnessActivity {
                 if (DemoErrorUi.isAccessError(result.requireError())
                         && licenseFailurePosted.compareAndSet(false, true)) {
                     // Stop analysis and clear stale overlays; display the error only once.
+                    //
                     // 停止分析并清除旧框，只提示一次错误。
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) {
@@ -98,6 +100,7 @@ public final class FaceDetectionActivity extends CameraBrightnessActivity {
                 overlayUpdatePosted = true;
                 // Posting and cancellation share a lock so no old Activity refresh can be posted after onStop clears
                 // the queue.
+                //
                 // 投递和取消共用锁，不能在 onStop 清空后才补投旧 Activity 的刷新。
                 detectionOverlay.postOnAnimation(overlayUpdater);
             }

@@ -69,6 +69,7 @@ std::string bestSearchMatchCaption(const Update& update, bool include_liveness) 
     }
     if (!best) return {};
     // Format: 1001=0.92, Liveness=0.97; keep both scores on the selected result row.
+    //
     // 五平台统一格式；结果第二行不能混用不同人脸的身份和分数。
     std::ostringstream text;
     text.imbue(std::locale::classic());
@@ -129,6 +130,7 @@ void DemoService::cancelFlow() {
     progress_ = {};
 }
 // Translate structured SDK outcomes; never persist a person while processing a frame.
+//
 // 逐帧调用只解释 SDK 状态，人员保存必须由确认命令执行。
 Update DemoService::process(const CameraFrame& frame, const std::function<bool()>& current) {
     Update update;

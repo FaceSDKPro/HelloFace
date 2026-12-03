@@ -48,6 +48,7 @@ public final class FaceComparisonActivity extends AppCompatActivity {
         similarityValue = findViewById(R.id.similarityValue);
         photoPicker = new FacePhotoPicker(this);
         // Bind image requests to this screen; destruction closes the SDK and discards pending callbacks.
+        //
         // 图片请求绑定当前页面生命周期；页面销毁时关闭 SDK 并丢弃未执行回调。
         hiFaceSdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
     }
@@ -101,6 +102,7 @@ public final class FaceComparisonActivity extends AppCompatActivity {
         similarityValue.setVisibility(View.GONE);
         slot.request = hiFaceSdk.capture().fromBitmap(bitmap, result -> {
             // Ignore both success and error from an old image after the photo is replaced or its slot is released.
+            //
             // 已更换照片或释放槽位时，旧图片的成功结果和错误都不再更新界面。
             if (slot.bitmap != bitmap || slot.request == null) {
                 return;

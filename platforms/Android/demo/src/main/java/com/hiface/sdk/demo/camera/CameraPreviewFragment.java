@@ -96,6 +96,7 @@ public final class CameraPreviewFragment extends Fragment {
     private Runnable cameraReadyListener;
     // Object identity identifies this binding; unbinding invalidates its old camera callbacks, analysis
     // tasks, and timeouts.
+    //
     // 对象身份就是本次绑定的凭据；解绑后旧相机回调、分析任务和超时任务自然失效。
     private volatile Binding binding;
     private final View.OnLayoutChangeListener previewLayoutListener =
@@ -288,6 +289,7 @@ public final class CameraPreviewFragment extends Fragment {
                 ? PreviewView.ImplementationMode.COMPATIBLE : PreviewView.ImplementationMode.PERFORMANCE);
         previewView.setScaleType(PreviewView.ScaleType.FIT_CENTER);
         // Wait for actual layout events instead of repeatedly posting tasks to wait for ViewPort.
+        //
         // 等待真实布局事件，不循环 post 等待 ViewPort。
         previewView.addOnLayoutChangeListener(previewLayoutListener);
         analysisExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "HiFaceDemo-CameraAnalysis"));
@@ -303,6 +305,7 @@ public final class CameraPreviewFragment extends Fragment {
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(context);
         // CameraProvider initialization belongs to the process; leaving the screen neither cancels it nor
         // allows it to retain the Fragment strongly.
+        //
         // CameraProvider 初始化属于进程级任务，页面退出不取消它，也不能让它强持有 Fragment。
         WeakReference<CameraPreviewFragment> owner = new WeakReference<>(this);
         future.addListener(() -> {
@@ -474,6 +477,7 @@ public final class CameraPreviewFragment extends Fragment {
         boolean retry = isResolutionError(error);
         // CameraInfo can replay an earlier error; use the startup timeout until the newly bound camera
         // actually opens.
+        //
         // CameraInfo 会重放上一轮错误；新绑定实际打开前，交给启动超时处理。
         if (retry && !current.opened) {
             return;

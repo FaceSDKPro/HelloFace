@@ -2,6 +2,7 @@ import Foundation
 
 /// Quality presets for face analysis; dimensions are selection budgets, not exact camera-format
 /// requirements.
+///
 /// 面向人脸分析的画质档位；尺寸是选型预算，不要求镜头提供完全相同的格式。
 enum CameraAnalysisResolution: String, CaseIterable, Identifiable, Sendable {
     case low
@@ -71,6 +72,7 @@ enum CameraFrameRatePolicy {
 
     /// Preserve supported target rates; prefer the lowest integer-multiple fallback to avoid extra drops
     /// from phases such as 7.5/5.
+    ///
     /// 保持支持的目标帧率；回退优先选最低的目标整倍数，避免 7.5/5 等相位导致多丢帧。
     static func select(target: Double, ranges: [CameraFrameRateRange]) -> Selection? {
         guard target.isFinite, target > 0 else { return nil }
@@ -86,6 +88,7 @@ enum CameraFrameRatePolicy {
                 }
                 // Without a usable integer multiple, retain the range ceiling rather than worsening sampling intervals
                 // to reduce capture.
+                //
                 // 没有可用整倍数时保留该范围上限，不能为了少采集而进一步恶化探测间隔。
                 if above == nil || range.maximum < above!.framesPerSecond {
                     above = Selection(rangeIndex: index, framesPerSecond: range.maximum)
@@ -190,6 +193,7 @@ struct CameraZoomRanges: Equatable {
 }
 
 /// Demo device-capture preferences, outside HiFace SDK inference configuration.
+///
 /// Demo 的设备采集偏好；不属于 HiFace SDK 推理配置。
 struct DemoCameraSettings: Sendable {
     static let resolutionKey = "HiFaceDemo.camera.analysisResolution"

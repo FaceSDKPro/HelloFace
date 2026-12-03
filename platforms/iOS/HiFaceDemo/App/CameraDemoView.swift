@@ -3,6 +3,7 @@ import UIKit
 import HiFace
 
 /// Keep search awake in the foreground; restore brightness and allow automatic lock on exit.
+///
 /// 搜索页在前台时始终常亮；离开时恢复亮度并允许系统自动锁屏。
 @MainActor
 private final class SearchScreenPresentation: ObservableObject {
@@ -48,6 +49,7 @@ private final class SearchScreenPresentation: ObservableObject {
         onIdleStateChanged?(false)
         UIScreen.main.brightness = brightness
         // The idle-lock setting affects the whole app; release it when leaving search.
+        //
         // 防锁屏开关作用于整个应用，离开搜索页后必须释放。
         UIApplication.shared.isIdleTimerDisabled = false
     }
@@ -60,6 +62,7 @@ private final class SearchScreenPresentation: ObservableObject {
                   previousBrightness != nil, !facePresent else { return }
             // Match Android/Harmony: reduce backlight and camera-session rate only after ten continuous seconds
             // without faces.
+            //
             // 与 Android/Harmony 一致：确认连续 10 秒无人脸后再同时降低背光与相机会话帧率。
             setBrightness(Self.idleBrightness)
             onIdleStateChanged?(true)
@@ -75,6 +78,7 @@ private final class SearchScreenPresentation: ObservableObject {
 
 /// Non-search camera screens temporarily use 90% on each foreground entry and restore that entry's
 /// previous brightness on exit.
+///
 /// 非搜索相机页每次进入前台时临时设为 90% 亮度，离开前台时恢复当次进入前的值。
 @MainActor
 private final class CameraScreenBrightnessPresentation: ObservableObject {
@@ -94,11 +98,19 @@ private final class CameraScreenBrightnessPresentation: ObservableObject {
     }
 }
 
-/// Manage camera-screen lifecycle centrally; feature screens and overlays remain in their own groups.
-/// 统一管理相机页面生命周期；各能力的页面和 Overlay 位于对应功能分组。
+/// Shared SwiftUI camera-page host. Own the model with StateObject, compose the selected feature view, and
+/// connect visibility/scene transitions to camera cleanup and brightness/keep-awake restoration.
+///
+/// A supplied result callback returns liveness/verification text and the terminal JPEG to the recognition
+/// menu before cleanup clears the model copy. SDK configuration and outcome decisions remain in the model
+/// and SDK.
+///
+/// 共用的 SwiftUI 相机页面宿主；以 StateObject 持有模型，组合所选能力 View，并将可见性/前后台变化连接到相机清理、亮度及防锁屏恢复。
+///
+/// 提供结果回调时，在清理模型副本前将活体/验证文案及结束帧 JPEG 返回识别主页；SDK 配置与终态判断仍由模型和 SDK 负责。
 struct CameraDemoView: View {
     let mode: CameraDemoMode
-    private let onRecognitionResult: (@MainActor (RecognitionInlineResult) -> Void)?
+    private let onFaceFlowResult: (@MainActor (FaceFlowInlineResult) -> Void)?
     @StateObject private var model: CameraDemoModel
     @StateObject private var searchScreenPresentation = SearchScreenPresentation()
     @StateObject private var cameraScreenBrightness = CameraScreenBrightnessPresentation()
@@ -110,14 +122,14 @@ struct CameraDemoView: View {
     @Environment(\.openURL) private var openURL
 
     init(mode: CameraDemoMode, enrollsInSearchLibrary: Bool = false,
-         recognitionActions: [FaceAction]? = nil, recognitionSilent: Bool = true,
-         recognitionReferenceID: String? = nil,
-         onRecognitionResult: (@MainActor (RecognitionInlineResult) -> Void)? = nil) {
+         flowActions: [FaceAction]? = nil, flowSilentLiveness: Bool = true,
+         verificationReferenceID: String? = nil,
+         onFaceFlowResult: (@MainActor (FaceFlowInlineResult) -> Void)? = nil) {
         self.mode = mode
-        self.onRecognitionResult = onRecognitionResult
+        self.onFaceFlowResult = onFaceFlowResult
         _model = StateObject(wrappedValue: CameraDemoModel(mode: mode, enrollsInSearchLibrary: enrollsInSearchLibrary,
-            recognitionActions: recognitionActions, recognitionSilent: recognitionSilent,
-            recognitionReferenceID: recognitionReferenceID))
+            flowActions: flowActions, flowSilentLiveness: flowSilentLiveness,
+            verificationReferenceID: verificationReferenceID))
     }
 
     private var isGuidedFlow: Bool { mode != .detection && mode != .search }
@@ -142,6 +154,7 @@ struct CameraDemoView: View {
                     .accessibilityValue(String(model.cameraTestFrameTimestamp))
                     .allowsHitTesting(false)
                 // Fresh camera frames alone do not prove the SDK flow recovered.
+                //
                 // 只有相机新帧不能证明 SDK 流程也已恢复。
                 Text("Camera phase")
                     .font(.caption2)
@@ -180,6 +193,7 @@ struct CameraDemoView: View {
             } else {
                 // For calls, Control Center, permission prompts, and backgrounding, stop the camera before restoring
                 // the foreground-entry display policy.
+                //
                 // 来电、控制中心、权限弹窗和后台都先停相机，再恢复进入前台前的显示策略。
                 suspendCameraPage()
             }
@@ -191,16 +205,17 @@ struct CameraDemoView: View {
             guard mode == .search else { return }
             // Face-count progress is deduplicated; synchronize empty/nonempty state each frame so resume or
             // callback coalescing cannot leave idle timing blocked.
+            //
             // 人数进度会去重；逐帧同步空/非空状态，避免恢复或回调合并后旧状态阻止待机计时。
             searchScreenPresentation.updateFacePresence(model.searchFrame?.faces.isEmpty == false)
         }
         .onChange(of: shouldPresentResult) { ready in
             guard ready else { presentsResultAlert = false; return }
-            if let onRecognitionResult {
+            if let onFaceFlowResult {
                 let completed = model.phase == .completed
                 // Transfer the terminal image before closing the camera clears its copy.
                 let message = [model.status, model.detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
-                onRecognitionResult(RecognitionInlineResult(message: message,
+                onFaceFlowResult(FaceFlowInlineResult(message: message,
                     outcome: completed ? (model.completedPassed ? .passed : .rejected) : .error,
                     frameJPEG: completed ? model.completedFrameJPEG : nil))
                 closePage()
@@ -257,6 +272,7 @@ struct CameraDemoView: View {
     private func activateCameraPage(for phase: ScenePhase) {
         // The single-argument onChange invokes an old closure whose scenePhase may still be inactive. Use the
         // event's new state to resume camera and display policy correctly.
+        //
         // 单参数 onChange 调用旧闭包，捕获的 scenePhase 仍可能是 inactive。
         // 必须使用事件传入的新状态，否则回前台时会跳过相机和显示策略的恢复。
         guard isVisible, phase == .active else { return }
@@ -298,10 +314,15 @@ struct CameraDemoView: View {
         }
     }
 
+    /// Close the result layer and mark this page invisible before navigation dismissal. Perform cleanup
+    /// immediately so another scene callback cannot restart resources while the pop animation is running.
+    ///
+    /// 导航退出前先关闭结果层并标记页面不可见，立即清理资源，避免返回动画期间其他 scene 回调重新启动相机。
     private func closePage() {
         guard isVisible else { return }
         // Dismiss result presentation before navigation animation starts; do not wait for onDisappear to
         // change derived state.
+        //
         // 导航动画开始前立即关闭结果层，不能等待 onDisappear 再改变派生状态。
         presentsResultAlert = false
         isVisible = false
@@ -309,6 +330,10 @@ struct CameraDemoView: View {
         dismiss()
     }
 
+    /// Dismiss the previous result and retry through the appropriate model entry point. A ready
+    /// verification page can reuse its selected reference; other cases rebuild through camera readiness.
+    ///
+    /// 关闭上次结果后经对应模型入口重试；已就绪的验证页可沿用选中基准，其他情况经相机就绪流程重建。
     private func retryFlow() {
         presentsResultAlert = false
         if mode == .verification, model.cameraReady, model.selectedReferenceID != nil {
@@ -316,6 +341,7 @@ struct CameraDemoView: View {
         } else {
             // Use a full restart if the camera has not resumed, avoiding a dismissed dialog with the page still
             // completed/failed.
+            //
             // 相机尚未恢复时走完整重启，避免弹框已关闭但页面仍停在 completed/failed。
             model.restartFlow()
         }

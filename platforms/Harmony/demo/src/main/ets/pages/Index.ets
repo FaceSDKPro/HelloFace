@@ -2,7 +2,7 @@ import { DemoL10n } from '../ui/DemoL10n';
 import { DemoErrorUi } from '../ui/DemoErrorUi';
 import { DemoPageHeader } from '../ui/DemoPageHeader';
 import { PixelMapResource } from '../ui/PixelMapResource';
-import { RecognitionOptionsPanel } from '../recognition/RecognitionOptionsPanel';
+import { FaceFlowOptionsPanel } from '../recognition/FaceFlowOptionsPanel';
 import { FacePhoto, FacePhotoLibrary, FacePhotoStore, FacePhotoThumbnail } from '../verification/FacePhotoStore';
 import { FaceReference, FaceFeatureStore } from '../verification/FaceFeatureStore';
 import { DemoTheme } from '../ui/DemoTheme';
@@ -11,7 +11,7 @@ import { FaceVerificationFlow } from '../verification/FaceVerificationFlow';
 import { FaceAction, FaceCaptureResult, FaceSearchSessionConfig, HiFaceResult, HiFaceSdk } from 'hiface';
 import { CameraSettingsDemo } from '../camera/CameraSettingsDemo';
 import { CameraPageLifecycle } from '../camera/CameraPageLifecycle';
-import { RecognitionOutcome } from '../camera/DemoCallbacks';
+import { DemoFlowOutcome } from '../camera/DemoCallbacks';
 import { RealtimeCameraDemo } from './RealtimeCameraDemo';
 import { RealtimeMode } from '../camera/RealtimeMode';
 import { FaceImageSearchDemo } from '../search/FaceImageSearchDemo';
@@ -31,7 +31,18 @@ enum DemoPage {
 
 const WEBSITE_URL: string = 'https://helloface.pages.dev/';
 
-/** 根页面拥有 SDK 和功能导航；1:1 基准文件仅用于 Demo。 */
+/**
+ * Root Demo owner for the shared SDK, feature navigation, and confirmed 1:1 references. Child pages call
+ * public SDK APIs directly; this page coordinates lifecycle events and bounded display results rather than
+ * wrapping SDK business rules.
+ *
+ * SDK readiness, reference-store operations, camera pages, and JPEG decoding have separate lifetime
+ * tokens. Late work must match its owner before changing state or taking resource ownership.
+ *
+ * Demo 根页面，持有共享 SDK、功能导航及已确认的 1:1 基准；子页面直接调用 SDK 公开 API，本页协调生命周期与展示结果。
+ *
+ * SDK 初始化、参考库操作、相机页面和 JPEG 解码分别使用生命周期标记；晚到任务须匹配所属标记，才可更新状态或接管资源。
+ */
 @Entry
 @Component
 struct Index {
@@ -61,7 +72,7 @@ struct Index {
   // Keep a separate action mask for standalone liveness, with the same bit order as verification.
   @State private livenessActionMask: number = 9;
   @State private recognitionMessage: string = '';
-  @State private recognitionOutcome: RecognitionOutcome = RecognitionOutcome.CANCELED;
+  @State private recognitionOutcome: DemoFlowOutcome = DemoFlowOutcome.CANCELED;
   @State private recognitionFrame: image.PixelMap | undefined = undefined;
   @State private recognitionFrameSize: image.Size = { width: 0, height: 0 };
   @State private sdkState: string = DemoL10n.text("正在准备识别模型…");
@@ -153,7 +164,13 @@ struct Index {
     }
   }
 
-  /** 重试前关闭旧实例；token 防止已退出或被替换的初始化结果重新挂回页面。 */
+  /**
+   * Close any prior SDK, create a candidate, and wait for readiness before exposing it to child pages.
+   * Close stale/failed candidates and allow only the current lifecycle token to publish initialization
+   * state.
+   *
+   * 关闭旧 SDK 后创建候选，等待就绪再交给子页；过期或失败候选须关闭，仅当前生命周期标记可发布初始化状态。
+   */
   private async initializeSdk(): Promise<void> {
     const token: number = ++this.lifecycleToken;
     this.closeSdk();
@@ -200,6 +217,12 @@ struct Index {
     this.sdk = undefined;
   }
 
+  /**
+   * Invalidate SDK and reference tasks before pausing child-page resources and closing the shared SDK.
+   * Clear in-memory references and release the displayed terminal-frame image on root-page exit.
+   *
+   * 根页退出时先作废 SDK 与参考库异步任务，再暂停子页资源并关闭共享 SDK；清除内存基准并释放已展示的结束帧图像。
+   */
   aboutToDisappear(): void {
     // 先使异步结果失效，再停止相机并关闭 SDK 资源。
     ++this.lifecycleToken;
@@ -226,7 +249,13 @@ struct Index {
     return true;
   }
 
-  /** 离开当前功能前先停止相机生命周期，再创建新的页面实例。 */
+  /**
+   * Check SDK availability, stop the current child through the shared lifecycle, and advance the page key
+   * before creating its replacement. The key distinguishes callbacks even when retries open the same mode
+   * again.
+   *
+   * 检查 SDK 可用性，经共享生命周期停止当前子页，再推进页面编号并创建替代页；即使重试进入同一模式，也能据编号区分新旧回调。
+   */
   private navigate(page: DemoPage): void {
     if (this.sdk === undefined && page !== DemoPage.CAMERA_SETTINGS && page !== DemoPage.RECOGNITION) {
       this.showToast(this.sdkState);
@@ -248,7 +277,7 @@ struct Index {
     if (previous === DemoPage.RECOGNITION) this.clearRecognitionResult();
     if (this.activePage === DemoPage.RECOGNITION && this.recognitionMessage.length === 0 &&
       (previous === DemoPage.VERIFICATION || previous === DemoPage.LIVENESS)) {
-      this.recognitionOutcome = RecognitionOutcome.CANCELED;
+      this.recognitionOutcome = DemoFlowOutcome.CANCELED;
       this.recognitionMessage = DemoL10n.text('检测已取消');
       this.scrollToRecognitionResult(this.recognitionGeneration);
     }
@@ -262,7 +291,14 @@ struct Index {
     PixelMapResource.release(previous);
   }
 
-  private receiveRecognitionResult(pageKey: number, message: string, outcome: RecognitionOutcome,
+  /**
+   * Accept a terminal result only from the current liveness/verification page key, then return to the
+   * menu. Decode an optional JPEG separately so text/status remains usable if the image is absent or
+   * unreadable.
+   *
+   * 仅接纳当前活体/验证页面编号返回的终态，再回到主页；可选 JPEG 独立解码，缺图或不可读时文案和状态仍可使用。
+   */
+  private receiveFaceFlowResult(pageKey: number, message: string, outcome: DemoFlowOutcome,
     frameJpeg?: ArrayBuffer): void {
     // The same camera mode can already be open for a retry when an older page returns.
     if (pageKey !== this.cameraPageKey ||
@@ -275,6 +311,12 @@ struct Index {
     if (frameJpeg !== undefined) this.showRecognitionFrame(frameJpeg, token);
   }
 
+  /**
+   * Decode the JPEG into an owned PixelMap and reject stale result tokens after await. Validate dimensions
+   * before display, and release decoded maps that no longer belong to the recognition menu.
+   *
+   * 将 JPEG 解码为独立 PixelMap，await 后拒绝过期结果标记；展示前校验尺寸，并释放已不属于当前识别主页的解码图像。
+   */
   private async showRecognitionFrame(jpeg: ArrayBuffer, token: number): Promise<void> {
     const frame: image.PixelMap | undefined = await PixelMapResource.createJpeg(jpeg);
     if (token !== this.recognitionGeneration || this.activePage !== DemoPage.RECOGNITION) {
@@ -380,11 +422,11 @@ struct Index {
           RealtimeCameraDemo({
             sdk: this.sdk!, cameraLifecycle: this.cameraLifecycle,
             initialMode: this.cameraMode(), initialReferenceFeature: this.selectedFeature,
-            recognitionConfigured: this.activePage === DemoPage.VERIFICATION || this.activePage === DemoPage.LIVENESS,
-            recognitionActions: this.selectedActions,
-            recognitionSilent: this.verificationSilent,
-            onRecognitionResult: (message: string, outcome: RecognitionOutcome,
-              frameJpeg?: ArrayBuffer): void => this.receiveRecognitionResult(key, message, outcome, frameJpeg),
+            flowConfigured: this.activePage === DemoPage.VERIFICATION || this.activePage === DemoPage.LIVENESS,
+            flowActions: this.selectedActions,
+            flowSilentLiveness: this.verificationSilent,
+            onFaceFlowResult: (message: string, outcome: DemoFlowOutcome,
+              frameJpeg?: ArrayBuffer): void => this.receiveFaceFlowResult(key, message, outcome, frameJpeg),
             referenceFaceId: this.selectedFaceId, initialSearchConfig: this.searchConfig,
             onReferenceConfirmed: (id: string, feature: string, photo?: FacePhoto): Promise<boolean> =>
               this.saveReference(id, feature, photo),
@@ -443,7 +485,7 @@ struct Index {
     }.width('100%').height('100%').scrollBar(BarState.Off)
   }
 
-  private recognitionActions(verification: boolean): FaceAction[] {
+  private flowActions(verification: boolean): FaceAction[] {
     const enabled: boolean = verification ? this.verificationActionsEnabled : this.livenessActionsEnabled;
     const mask: number = verification ? this.verificationActionMask : this.livenessActionMask;
     const order: FaceAction[] = [FaceAction.BLINK, FaceAction.MOUTH_OPEN, FaceAction.SHAKE_HEAD, FaceAction.NOD_HEAD];
@@ -454,14 +496,21 @@ struct Index {
     return actions;
   }
 
-  private startRecognition(reference: FaceReference | undefined = undefined): void {
+  /**
+   * Validate the selected action list and snapshot it before navigating. A supplied reference selects 1:1
+   * verification; no reference selects standalone liveness, with independent option drafts for the two
+   * modes.
+   *
+   * 导航前校验并固定所选动作列表；提供基准进入 1:1 验证，否则进入独立活体，两种模式分别保留自己的选项草稿。
+   */
+  private startFaceFlow(reference: FaceReference | undefined = undefined): void {
     if (this.sdk === undefined) {
       this.showToast(this.sdkState);
       return;
     }
     const verification: boolean = reference !== undefined;
     const enabled: boolean = verification ? this.verificationActionsEnabled : this.livenessActionsEnabled;
-    const actions: FaceAction[] = this.recognitionActions(verification);
+    const actions: FaceAction[] = this.flowActions(verification);
     if (enabled && actions.length === 0) {
       this.showToast(DemoL10n.text('请至少勾选一个动作'));
       return;
@@ -504,6 +553,7 @@ struct Index {
       if (token === this.referenceStoreToken) this.references = remaining;
       // The encrypted feature snapshot is authoritative. A stale thumbnail must not
       // make a completed identity deletion look as though it failed.
+      //
       // 加密特征快照是权威数据；旧头像清理失败不能把已完成的身份删除显示成失败。
       try {
         await FacePhotoStore.remove(context, faceId, FacePhotoLibrary.REFERENCE);
@@ -564,7 +614,7 @@ struct Index {
         Column({ space: 11 }) {
           Text(DemoL10n.text('1:1人脸验证+活体检测')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(DemoTheme.contentText)
             .margin({ bottom: 7 })
-          RecognitionOptionsPanel({ silent: $verificationSilent, actionsEnabled: $verificationActionsEnabled,
+          FaceFlowOptionsPanel({ silent: $verificationSilent, actionsEnabled: $verificationActionsEnabled,
             actionMask: $verificationActionMask })
           Column({ space: 4 }) {
             Text(DemoL10n.text(this.references.length === 0 ? '暂无已录入的人脸。' :
@@ -581,7 +631,7 @@ struct Index {
                   }.priorityGesture(GestureGroup(GestureMode.Exclusive,
                     LongPressGesture({ repeat: false, duration: 500 })
                       .onAction((): void => this.confirmDeleteReference(entry.faceId)),
-                    TapGesture().onAction((): void => this.startRecognition(entry))))
+                    TapGesture().onAction((): void => this.startFaceFlow(entry))))
                     .accessibilityText(DemoL10n.text('验证 {0}，长按删除', [entry.faceId]))
                 }, (entry: FaceReference): string => String(entry.rowId))
               }.listDirection(Axis.Horizontal).width('100%').height(116)
@@ -599,17 +649,17 @@ struct Index {
           .borderRadius(16).border({ width: 1, color: '#E2E8E5' })
         Column({ space: 11 }) {
           Text(DemoL10n.text('独立活体检测')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(DemoTheme.contentText)
-          RecognitionOptionsPanel({ silent: $livenessSilent, actionsEnabled: $livenessActionsEnabled,
+          FaceFlowOptionsPanel({ silent: $livenessSilent, actionsEnabled: $livenessActionsEnabled,
             actionMask: $livenessActionMask, standalone: true })
           Button(DemoL10n.text('开始活体检测')).width('100%').height(48)
             .backgroundColor(DemoTheme.contentAccent).fontColor(DemoTheme.textOnDark)
-            .onClick(() => this.startRecognition())
+            .onClick(() => this.startFaceFlow())
         }.width('100%').alignItems(HorizontalAlign.Start).padding(14).backgroundColor('#FFFFFF')
           .borderRadius(16).border({ width: 1, color: '#E2E8E5' })
         if (this.recognitionMessage.length > 0) {
           Row({ space: 12 }) {
-            Text(this.recognitionMessage).fontSize(14).fontColor(this.recognitionOutcome === RecognitionOutcome.PASSED
-              ? DemoTheme.contentAccent : this.recognitionOutcome === RecognitionOutcome.CANCELED
+            Text(this.recognitionMessage).fontSize(14).fontColor(this.recognitionOutcome === DemoFlowOutcome.PASSED
+              ? DemoTheme.contentAccent : this.recognitionOutcome === DemoFlowOutcome.CANCELED
               ? DemoTheme.contentSecondary : DemoTheme.contentError).layoutWeight(1)
             if (this.recognitionFrame !== undefined) {
               Image(this.recognitionFrame).width(this.recognitionFrameSize.width).height(this.recognitionFrameSize.height)

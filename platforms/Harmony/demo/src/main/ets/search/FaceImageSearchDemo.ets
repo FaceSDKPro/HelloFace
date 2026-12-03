@@ -27,7 +27,13 @@ class ImageSearchFace {
   }
 }
 
-/** SDK 负责多脸采集和特征搜索；页面只持有原图、缩略图及展示标签。 */
+/**
+ * Offline multi-face image-search page using the shared SDK. Own the source preview, per-face PixelMaps,
+ * and display labels while SDK APIs perform capture and feature search; requests have a photo generation
+ * separate from camera flows.
+ *
+ * 使用共享 SDK 的离线多脸图片搜索页；本页持有原图预览、逐脸 PixelMap 和展示标签，SDK API 执行采集与特征搜索，图片请求代次独立于相机流程。
+ */
 @Component
 export struct FaceImageSearchDemo {
   @Require sdk: HiFaceSdk;
@@ -133,6 +139,13 @@ export struct FaceImageSearchDemo {
     if (input !== undefined) await this.load(input);
   }
 
+  /**
+   * Replace the selected photo, capture its faces, and search with a task-local database connection.
+   * Publish only a current generation; finally close the connection and release thumbnails not transferred
+   * to the visible result list.
+   *
+   * 替换所选照片、采集人脸并通过任务本地数据库连接搜索；仅发布当前图片代次，最终关闭连接并释放未交给可见结果列表的缩略图。
+   */
   private async load(input: RgbaImage): Promise<void> {
     const token: number = ++this.generation;
     const preview: image.PixelMap | undefined = await PixelMapResource.createRgba(input.data, input.width, input.height);

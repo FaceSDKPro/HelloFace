@@ -153,7 +153,13 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         });
     }
 
-    /** Stage a single aligned face for confirmation. Saving stays in ReferenceConfirmation. */
+    /**
+     * Extract an album candidate through the page-owned SDK, require exactly one detection, and show
+     * ReferenceConfirmation only for a successful sample. Extraction does not save the feature; the
+     * confirmation component owns that explicit action.
+     *
+     * 通过页面持有的 SDK 提取相册候选，要求检测结果恰有一张脸，且仅成功样本进入 ReferenceConfirmation；提取不保存特征，保存由确认组件明确执行。
+     */
     private void extractReference(Bitmap photo) {
         if (photoSdk == null) {
             photoSdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
@@ -198,7 +204,13 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         super.onStop();
     }
 
-    // Clear the previous result only after the next run's options pass validation.
+    /**
+     * Validate the selected draft before clearing the old result, then snapshot actions/silent-liveness
+     * options into the camera Intent. The launched child owns its camera request and returns through
+     * RecognitionFlowContract.
+     *
+     * 先校验所选草稿，再清除旧结果，将动作/静默活体选项固定到相机 Intent；子页持有相机请求，并经 RecognitionFlowContract 返回。
+     */
     private void launchCameraFlow(Intent intent, Options options) {
         List<FaceAction> actions = options.actionsForLaunch();
         if (actions == null) {
@@ -210,6 +222,13 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         cameraFlow.launch(RecognitionFlowContract.configure(intent, actions, options.silentEnabled()));
     }
 
+    /**
+     * Read the returned display text, explicit status, and bounded optional JPEG; RESULT_OK is transport
+     * success rather than recognition acceptance. A back/cancelled child without payload becomes CANCELED,
+     * then the page scrolls to the latest result after layout.
+     *
+     * 读取返回文案、明确状态及受限的可选 JPEG；RESULT_OK 表示页面返回成功，不等于识别通过。子页返回/取消且无数据时记为 CANCELED，待布局完成再滚动到最新结果。
+     */
     private void onCameraResult(ActivityResult result) {
         Intent data = result.getData();
         if (result.getResultCode() == RESULT_OK && data != null) {

@@ -31,6 +31,7 @@ public final class CaptureStatusUi {
         if (text == null) {
             // PERFORM_ACTION and FACE_FORWARD belong to liveness/dynamic verification, not guided capture. If
             // received here, retain the previous prompt rather than showing incorrect guidance.
+            //
             // PERFORM_ACTION / FACE_FORWARD 属于活体与动态验证；引导采集不会走到，
             // 真出现时保持上一条提示，而不是显示一句语义不对的文案。
             return;

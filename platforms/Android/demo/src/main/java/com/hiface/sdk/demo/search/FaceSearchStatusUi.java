@@ -47,6 +47,7 @@ final class FaceSearchStatusUi {
     }
 
     // Keep exactly two fixed rows; a dialog retains every ID character and all diagnostic text.
+    //
     // 固定两行不增高，完整 ID 和诊断提示在点击后查看/复制。
     private void renderCaption() {
         String text = !errorVisible && !matchCaption.isEmpty() ? matchCaption : !errorVisible && !fullResult.isEmpty()
@@ -97,6 +98,7 @@ final class FaceSearchStatusUi {
     void showError(HiFaceError error) {
         boolean canRetry = SearchUi.canResumeSearch(error);
         // Show generic guidance for unavailable SDK state; do not offer ineffective retries.
+        //
         // SDK 不可用时显示统一提示，不提供无效重试。
         int accessMessageRes = com.hiface.sdk.demo.ui.DemoErrorUi.accessMessage(error.getCode());
         showState(R.string.search_ui_paused,
@@ -129,6 +131,7 @@ final class FaceSearchStatusUi {
      */
     void renderProgress(FaceSearchProgress progress, FaceSearchSessionConfig config) {
         // Map explicit enum meanings rather than relying on ordinal order matching two resource arrays.
+        //
         // 按枚举含义映射，不依赖 ordinal 与两份资源数组保持相同顺序。
         switch (progress.getStage()) {
             case WAITING_FOR_FACE:

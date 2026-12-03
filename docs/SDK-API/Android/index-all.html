@@ -351,7 +351,7 @@ loadScripts(document, 'script');</script>
 </dd>
 <dt><a href="com/hiface/sdk/capture/FaceCaptureResult.html" class="type-name-link" title="class in com.hiface.sdk.capture">FaceCaptureResult</a> - Class in <a href="com/hiface/sdk/capture/package-summary.html">com.hiface.sdk.capture</a></dt>
 <dd>
-<div class="block">Immutable capture result with a 333 x 333 aligned preview and face feature.</div>
+<div class="block">An immutable capture result with a 333 × 333 aligned preview, a face feature string, and an optional terminal-frame JPEG.</div>
 </dd>
 <dt><a href="com/hiface/sdk/detection/FaceDetectionConfig.html" class="type-name-link" title="class in com.hiface.sdk.detection">FaceDetectionConfig</a> - Class in <a href="com/hiface/sdk/detection/package-summary.html">com.hiface.sdk.detection</a></dt>
 <dd>
@@ -674,6 +674,10 @@ loadScripts(document, 'script');</script>
 <dd>
 <div class="block">Return the sample frame that produced this final result.</div>
 </dd>
+<dt><a href="com/hiface/sdk/capture/FaceCaptureResult.html#getFrameHeight()" class="member-name-link">getFrameHeight()</a> - Method in class com.hiface.sdk.capture.<a href="com/hiface/sdk/capture/FaceCaptureResult.html" title="class in com.hiface.sdk.capture">FaceCaptureResult</a></dt>
+<dd>
+<div class="block">JPEG height in pixels; 0 if no JPEG.</div>
+</dd>
 <dt><a href="com/hiface/sdk/flow/FaceFlowResult.html#getFrameHeight()" class="member-name-link">getFrameHeight()</a> - Method in class com.hiface.sdk.flow.<a href="com/hiface/sdk/flow/FaceFlowResult.html" title="class in com.hiface.sdk.flow">FaceFlowResult</a></dt>
 <dd>
 <div class="block">JPEG height in pixels; 0 if no JPEG.</div>
@@ -686,6 +690,10 @@ loadScripts(document, 'script');</script>
 <dd>
 <div class="block">Associates detection, scores, and final results from the same frame.</div>
 </dd>
+<dt><a href="com/hiface/sdk/capture/FaceCaptureResult.html#getFrameJpeg()" class="member-name-link">getFrameJpeg()</a> - Method in class com.hiface.sdk.capture.<a href="com/hiface/sdk/capture/FaceCaptureResult.html" title="class in com.hiface.sdk.capture">FaceCaptureResult</a></dt>
+<dd>
+<div class="block">Returns the complete terminal-frame JPEG from the same frame as the aligned crop.</div>
+</dd>
 <dt><a href="com/hiface/sdk/flow/FaceFlowResult.html#getFrameJpeg()" class="member-name-link">getFrameJpeg()</a> - Method in class com.hiface.sdk.flow.<a href="com/hiface/sdk/flow/FaceFlowResult.html" title="class in com.hiface.sdk.flow">FaceFlowResult</a></dt>
 <dd>
 <div class="block">Returns a fresh copy of the complete terminal-frame JPEG at quality 95, with both dimensions at most 720 pixels.</div>
@@ -693,6 +701,10 @@ loadScripts(document, 'script');</script>
 <dt><a href="com/hiface/sdk/search/FaceSearchResult.html#getFrameJpeg()" class="member-name-link">getFrameJpeg()</a> - Method in class com.hiface.sdk.search.<a href="com/hiface/sdk/search/FaceSearchResult.html" title="class in com.hiface.sdk.search">FaceSearchResult</a></dt>
 <dd>
 <div class="block">Complete RGB scene JPEG from the round's terminal sample, quality 95.</div>
+</dd>
+<dt><a href="com/hiface/sdk/capture/FaceCaptureResult.html#getFrameWidth()" class="member-name-link">getFrameWidth()</a> - Method in class com.hiface.sdk.capture.<a href="com/hiface/sdk/capture/FaceCaptureResult.html" title="class in com.hiface.sdk.capture">FaceCaptureResult</a></dt>
+<dd>
+<div class="block">JPEG width in pixels; 0 if no JPEG.</div>
 </dd>
 <dt><a href="com/hiface/sdk/flow/FaceFlowResult.html#getFrameWidth()" class="member-name-link">getFrameWidth()</a> - Method in class com.hiface.sdk.flow.<a href="com/hiface/sdk/flow/FaceFlowResult.html" title="class in com.hiface.sdk.flow">FaceFlowResult</a></dt>
 <dd>

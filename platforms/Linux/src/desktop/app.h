@@ -25,6 +25,7 @@ inline bool writesData(const Command& command) {
         type=="reference" || type=="clear-reference" || type=="uvc-save-settings";
 }
 // UI reads published snapshots; mutable SDK/database state stays on the workflow thread.
+//
 // UI 读取已发布的状态快照；可变的 SDK 和数据库状态留在工作流线程。
 struct ViewState {
     std::shared_ptr<const SearchFrameImage> search_frame_image;
@@ -80,6 +81,7 @@ struct ViewState {
     std::shared_ptr<Image> image_first, image_second, aligned_preview;
     std::vector<Box> boxes;
     // Live overlays are immutable and shared across preview-only snapshots.
+    //
     // 实时叠加层不可变；仅更新预览时共享它，不反复复制轮廓和标签。
     std::shared_ptr<const std::vector<Box>> camera_boxes;
     // Overlays carry the source time, camera generation, and preview size to reject incompatible frames.
@@ -99,13 +101,23 @@ struct ViewState {
 // The capture thread owns V4L2 and continuously publishes only its newest frame.
 // The workflow thread owns the SDK/database and analyzes snapshots independently,
 // so a slow model call cannot reduce the live-preview cadence.
+//
 // 采集线程持有 V4L2 并持续发布最新帧；工作流线程持有 SDK/数据库并独立分析快照，
 // 因此缓慢的模型调用不会降低实时预览的刷新频率。
 class DesktopApp {
 public:
     DesktopApp(std::string models, std::string database, std::string device, bool smoke, std::string assets = {});
     ~DesktopApp();
+    // Queue a UI command under mutex_ and assign its page/photo/slot lifetime. Navigation supersedes
+    // cancellable work while admitted writes retain close protection; repeated ordinary commands are
+    // bounded by the queue policy.
+    //
+    // 在 mutex_ 内排入 UI 命令，并记录页面/图片/槽位代次；导航作废可取消任务，已接纳写入继续保留关闭保护，普通重复命令受队列策略限制。
     void post(Command command);
+    // Combine the latest workflow state with the newest capture snapshot for UI rendering. Suppress stale
+    // overlays when camera generation, dimensions, or source timestamps no longer agree.
+    //
+    // 合并最新工作流状态与采集快照供 UI 绘制；相机代次、尺寸或来源时间不再匹配时，隐藏过期叠加层。
     std::shared_ptr<const ViewState> snapshot();
 private:
     struct CaptureRequest {
@@ -136,12 +148,24 @@ private:
         }
         bool stalled(int64_t now) const { return active && ready && !hasFreshFrames(now); }
     };
+    // Own V4L2 and board lighting on the capture thread, honoring configuration generations and stop
+    // requests. Publish only recent preview/analysis frames so model latency cannot build a camera-frame
+    // backlog.
+    //
+    // 在采集线程持有 V4L2 与板级灯控，按配置代次和停止请求运行；只发布近期预览/分析帧，避免模型延迟造成相机帧积压。
     void captureLoop();
+    // Submit a new camera configuration generation and wait for the capture thread acknowledgment or
+    // shutdown. Device access stays on the capture thread; never call this while holding mutex_ elsewhere.
+    //
+    // 提交新的相机配置代次，等待采集线程确认或退出；设备访问仍在采集线程执行，调用时不能在外层重复持有 mutex_。
     void configureCapture(const std::string& device, const DemoSettings& settings, bool open, bool search = false);
     void setCapturePolicy(bool idle, int64_t white_light_until);
     CaptureState captureSnapshot();
     void run(const std::string& models, const std::string& database, std::string device, bool smoke, const std::string& assets);
-    // Change the wait predicate under mutex_ before waking either worker.
+    // Set the shared stop predicate under mutex_ and wake both workers. Destruction joins the workers
+    // afterward, keeping their shared state alive until cleanup has completed.
+    //
+    // 在 mutex_ 内设置共享停止条件并唤醒两个线程；析构随后等待线程退出，确保清理完成前共享状态仍然有效。
     void requestStop();
     // Read outside the mutex by capture and SDK work; written under mutex_ for the condition variables.
     std::atomic<bool> stopping_{false};
@@ -150,6 +174,7 @@ private:
     // Navigation lifetime checked before the workflow publishes page-specific results.
     std::atomic<uint64_t> page_generation_{0};
     // Count queued and executing writes independently of the latest navigation/read request.
+    //
     // 待执行和执行中的写入独立计数，切页或读取请求不能提前解除关闭保护。
     std::atomic<unsigned> pending_writes_{0};
     // Each image slot has its own request counter so selecting A does not invalidate B.

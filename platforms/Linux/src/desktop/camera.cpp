@@ -29,6 +29,7 @@ void cameraCheck(bool okay, std::string_view operation) {
 // Minimal ABI copied from Rockchip's Apache-2.0 im2d headers. Keeping this
 // private lets the Demo load the board-provided librga at runtime without
 // adding a build-time dependency to the portable Linux SDK package.
+//
 // 从 Rockchip Apache-2.0 im2d 头文件保留的最小 ABI 声明；仅供 Demo 动态加载板载 librga，不给可移植 Linux SDK 增加构建依赖。
 struct RgaColorKey { int max, min; };
 struct RgaNn { int scale_r, scale_g, scale_b, offset_r, offset_g, offset_b; };
@@ -316,6 +317,7 @@ void Camera::openStream(const std::string& device, int width, int height, int fp
             exported.type = allocation.type; exported.index = i; exported.flags = O_CLOEXEC;
             // Optional: ISP buffers can feed RGA directly without pinning and
             // flushing the entire mapped NV12 input on every preview frame.
+            //
             // 可选地将 ISP 缓冲直接交给 RGA，避免每个预览帧都固定并刷新整份映射的 NV12 输入。
             const int dma_fd = request(fd_, VIDIOC_EXPBUF, &exported) == 0 ? exported.fd : -1;
             buffers_.push_back({bytes, length, dma_fd});
@@ -414,6 +416,7 @@ bool Camera::readFrame(CameraFrame* frame, int preview_width, int preview_height
     }
     // Inference can take longer than one camera interval. Discard queued older
     // buffers and analyze the newest available frame instead of building lag.
+    //
     // 推理可能超过一个相机周期；丢弃排队旧缓冲，分析最新帧，避免累积延迟。
     for (size_t i = 1; i < buffers_.size(); ++i) {
         v4l2_buffer newer{}; newer.type = buffer.type; newer.memory = buffer.memory;

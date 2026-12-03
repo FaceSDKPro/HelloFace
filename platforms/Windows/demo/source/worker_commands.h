@@ -34,6 +34,7 @@ struct Command {
 };
 // A new view/flow invalidates old work only after its command is admitted.
 // SDK actions are validated before enqueueing; navigation may preserve a disabled draft.
+//
 // 命令入队后才使旧流程失效；动作先校验，导航可保留不启动的无效草稿。
 inline bool replacesView(Action action) {
     switch (action) {
@@ -54,9 +55,14 @@ inline bool commitsData(Action action) {
 }
 // Queue mutation/take requires App's mutex. Photo request epochs are atomic
 // because a running extraction checks them outside that mutex.
+//
 // 队列读写由 App 的互斥锁保护；图片请求代次供进行中的提取读取，因此使用原子量。
 class WorkerCommands {
 public:
+    // Call under App's queue mutex. Admit storage before retiring obsolete commands, then assign sequence
+    // and view/photo epochs; a failed admission must not invalidate the currently active view.
+    //
+    // 在 App 队列互斥锁内调用；先接纳新任务存储，再淘汰过期命令并分配序号、页面/图片代次，入队失败不能使当前页面失效。
     uint64_t push(Command command, std::atomic<uint64_t>& generation) {
         const auto view = generation.load();
         const int slot = photoSlot(command);
@@ -69,6 +75,7 @@ public:
         command.generation = view;
         command.sequence = next_sequence_ + 1;
         // Allocate before dropping old work, so allocation failure cannot cancel it.
+        //
         // 先取得新任务存储，再淘汰旧任务，分配失败不会丢失已入队工作。
         pending_.push_back(std::move(command));
         pending_.erase(std::remove_if(pending_.begin(), pending_.end(), [&](const Command& old) {
@@ -85,7 +92,11 @@ public:
         if (empty()) return std::nullopt;
         auto command = std::move(pending_.front()); pending_.pop_front(); return command;
     }
-    // Confirmed writes stay valid across navigation. Other work must match the view and any photo slot request.
+    // Check before publishing or continuing cancellable work. Confirmed writes remain valid across
+    // navigation; reads/photo operations must still match both the view lifetime and their independent
+    // slot request.
+    //
+    // 发布或继续可取消任务前检查；已确认写入跨导航仍有效，读取/图片操作须同时匹配页面生命周期及各自槽位请求。
     bool current(const Command& command, uint64_t generation) const {
         const int slot = photoSlot(command);
         return commitsData(command.action) || (command.generation == generation

@@ -26,6 +26,7 @@ namespace hiface_linux_demo {
 namespace {
 // Keep Xrender optional at build time just like Xlib. These declarations are
 // the small ABI subset needed to rotate the completed HiFace scene, not Xorg.
+//
 // 与 Xlib 一样，构建时可不依赖 Xrender；这里只声明旋转完整 HiFace 场景所需的最小 ABI，不包含 Xorg 实现。
 using RenderPicture = unsigned long;
 using RenderFixed = int32_t;
@@ -176,6 +177,7 @@ struct DesktopWindow::Impl {
         // The target Buildroot image ships the X11 misc bitmap font family,
         // not Helvetica. Name its installed aliases first so kiosk typography
         // retains the requested pixel sizes instead of silently using `fixed`.
+        //
         // 目标 Buildroot 镜像自带 X11 misc 位图字体而非 Helvetica；优先指定已安装别名，以保留要求的像素字号，避免静默回退 fixed。
         const char* patterns[] = {"7x14,fixed", "6x12,fixed", "10x20,9x18B,fixed", "9x18B,10x20,fixed", "9x15bold,9x15,7x14,fixed",
             "-misc-fixed-medium-r-normal--30-*-*-*-*-*-iso10646-1,10x20,fixed", "9x18B,9x15bold,fixed", "6x10,6x12,fixed"};
@@ -237,6 +239,7 @@ struct DesktopWindow::Impl {
         require(created, "Cannot create mouse cursor");
         // A transparent native cursor prevents a duplicate arrow in software
         // mode, including kiosk X servers started with -nocursor.
+        //
         // 软件模式隐藏原生箭头，避免双光标；也兼容以 -nocursor 启动的嵌入式 X Server。
         XDefineCursor_fn(display, window, created);
         if (mouse_cursor) XFreeCursor_fn(display, mouse_cursor);
@@ -382,6 +385,7 @@ struct DesktopWindow::Impl {
                             // Remove the kernel name immediately. Both Xorg and
                             // the client keep their attachments, and a crash or
                             // service restart can no longer leak the segment.
+                            //
                             // 立即删除内核名称；Xorg 与客户端仍保留各自连接，崩溃或服务重启后不再泄漏共享段。
                             shmctl(shared_image.id, IPC_RMID, nullptr);
                             image = shared;
@@ -412,6 +416,7 @@ struct DesktopWindow::Impl {
         // XShm uploads remain asynchronous. Finish the previous frame before
         // reusing its shared storage; the local round trip is still much less
         // work than copying the complete image through the X11 socket.
+        //
         // XShm 上传是异步的；复用共享缓冲前先完成上一帧，本地往返仍比经 X11 套接字复制完整图像更省。
         if (shared_image_attached) XSync_fn(display, False);
         const bool native = d.x11_bgrx && d.source_width == w && d.source_height == h &&
@@ -497,6 +502,7 @@ struct DesktopWindow::Impl {
         if (software_cursor && pointer_inside) {
             // Rotate the artwork with the UI, then anchor its rotated tip to
             // the physical pointer. Input coordinates themselves stay unchanged.
+            //
             // 箭头随界面转向，旋转后的尖端仍锚定物理鼠标坐标；不重复旋转输入。
             Scene cursor; cursor.width = physical_width; cursor.height = physical_height;
             cursor.clip = {0, 0, physical_width, physical_height}; cursor.mouseCursor(pointer_x, pointer_y, rotation);
@@ -581,6 +587,7 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
             ui.physical_height = std::max(min_physical_height, event.xconfigure.height);
             if(!ui.embedded && ui.rotation==0){
                 // Accept the window manager's maximized work area; initial margins are not resize limits.
+                //
                 // 接受窗口管理器的最大化工作区，不能把启动时的边距当成缩放上限。
                 const auto size=landscapeSize(event.xconfigure.width,event.xconfigure.height,
                     std::max(ui.available_width,event.xconfigure.width),std::max(ui.available_height,event.xconfigure.height),ui.scale);
@@ -619,6 +626,7 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
             if (event.type == ButtonPress) {
                 // A click may arrive before motion, or in the same batch as
                 // a menu/resize. Hit-test the current layout at its own position.
+                //
                 // 点击可先于移动事件，或与菜单/缩放同批到达；按本次坐标和当前布局命中控件。
                 ui.pointer(event.xbutton.x, event.xbutton.y, true);
                 ui.ui.render(state, ui.width, ui.height);
@@ -626,6 +634,7 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
                 if (ui.pointer_inside && event.xbutton.button == Button1) {
                     // Embedded X11 sessions may have no window manager to focus
                     // the clicked window before typing into an input field.
+                    //
                     // 无窗口管理器的嵌入式 X11 会话也能点击取得键盘输入焦点。
                     ui.XSetInputFocus_fn(ui.display, ui.window, RevertToParent, event.xbutton.time);
                     if(ui.ui.defersClick(point.first,point.second)) {

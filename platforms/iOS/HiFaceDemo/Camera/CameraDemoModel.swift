@@ -3,6 +3,7 @@ import HiFace
 import SwiftUI
 
 /// Demo screen state; FaceFlowOutcome and FaceSearchEndReason still represent SDK business outcomes.
+///
 /// Demo 页面状态；SDK 的业务终态仍由 `FaceFlowOutcome` 和 `FaceSearchEndReason` 表达。
 enum CameraDemoPhase: Equatable {
     case preparing
@@ -16,10 +17,16 @@ enum CameraDemoPhase: Equatable {
     var needsCameraFlow: Bool { self == .preparing || self == .running }
 }
 
-/// Camera-screen coordinator connecting AVFoundation, SDK requests, and SwiftUI state. UI and Search
-/// groups own text mappings.
-/// 相机能力页面的协调器：连接 AVFoundation、SDK 请求和 SwiftUI 展示状态。
-/// 文案映射由 UI 与 Search 分组负责。
+/// Main-actor coordinator shared by detection, capture, liveness, verification, and camera search. Owns the
+/// SDK, camera pipeline, request/session handles, and UI state; feature views supply presentation.
+///
+/// Camera readiness gates SDK starts. Leaving the page cancels work and closes search; background
+/// suspension retains the search session for resume. Captured features are drafts until the user confirms a
+/// save, and SDK outcomes remain the source of acceptance decisions.
+///
+/// 检测、采集、活体、验证及相机搜索共用的主 actor 协调器，持有 SDK、相机管线、请求/会话句柄与 UI 状态；各能力 View 负责展示。
+///
+/// 相机就绪后才启动 SDK；离页取消任务并关闭搜索，切后台则保留搜索会话供恢复。采集特征须经用户确认后保存，通过与拒绝以 SDK 终态为准。
 @MainActor
 final class CameraDemoModel: ObservableObject {
     // Demo countdown duration for the final stable-capture prompt, expressed in milliseconds.
@@ -73,13 +80,14 @@ final class CameraDemoModel: ObservableObject {
     // SDK 与生命周期状态。
 
     // This model creates and closes the SDK; the camera pipeline reuses the same instance.
+    //
     // 当前模型负责创建和关闭 SDK，相机管线复用同一实例。
     let sdk: HiFaceSDK
     let pipeline: CameraPipeline
     // nil uses the camera screen’s default challenge. An empty array explicitly requests no actions.
-    private let recognitionActions: [FaceAction]?
-    private let recognitionSilent: Bool
-    private let recognitionReferenceID: String?
+    private let flowActions: [FaceAction]?
+    private let flowSilentLiveness: Bool
+    private let verificationReferenceID: String?
     private var promptSpeech: DemoPromptSpeech?
     @Published private(set) var completedPassed = false
     // Only the terminal image follows the camera result back to the recognition page.
@@ -105,12 +113,16 @@ final class CameraDemoModel: ObservableObject {
     private var started = false
     private var suspended = false
 
+    /// Create one SDK and pipeline for this screen, snapshot the flow options, and bind weak callbacks.
+    /// Construction does not request camera access; start() owns the visible-page transition.
+    ///
+    /// 为当前页面创建一份 SDK 与相机管线，固定流程选项并绑定弱引用回调；构造时不申请相机权限，由 start() 处理进入可见页面。
     init(mode: CameraDemoMode, enrollsInSearchLibrary: Bool = false,
-         recognitionActions: [FaceAction]? = nil, recognitionSilent: Bool = true,
-         recognitionReferenceID: String? = nil) {
-        self.recognitionActions = recognitionActions
-        self.recognitionSilent = recognitionSilent
-        self.recognitionReferenceID = recognitionReferenceID
+         flowActions: [FaceAction]? = nil, flowSilentLiveness: Bool = true,
+         verificationReferenceID: String? = nil) {
+        self.flowActions = flowActions
+        self.flowSilentLiveness = flowSilentLiveness
+        self.verificationReferenceID = verificationReferenceID
         self.mode = mode
         self.enrollsInSearchLibrary = enrollsInSearchLibrary
         promptSpeech = mode == .liveness || mode == .verification
@@ -167,6 +179,10 @@ final class CameraDemoModel: ObservableObject {
         #endif
     }
 
+    /// Enter or resume the screen with preview enabled and analysis paused. Wait for cameraDidStart()
+    /// before starting SDK work so permission prompts and camera rebuilding cannot race a request.
+    ///
+    /// 进入或恢复页面时先开启预览并暂停分析，等待 cameraDidStart() 后再启动 SDK，避免权限弹窗、相机重建与业务请求并发推进。
     func start() {
         if started {
             guard suspended else { return }
@@ -184,11 +200,15 @@ final class CameraDemoModel: ObservableObject {
         }
         // Retain completed previews and reference selection across permission prompts, backgrounding, and
         // temporary navigation away.
+        //
         // 权限弹窗、切后台或临时离开页面后，保留已完成的预览和参考身份选择。
         pipeline.start(analysisEnabled: false)
     }
 
-    // Start or resume SDK work only after the current camera configuration reports readiness.
+    /// Admit work only for an active, unsuspended screen after the pipeline reports readiness. Resume a
+    /// retained search session or create the selected flow, then enable frame analysis.
+    ///
+    /// 仅在页面活动、未挂起且相机已就绪时放行业务；优先恢复保留的搜索会话，否则创建所选流程，最后开启分析送帧。
     private func cameraDidStart() {
         guard started, !suspended, !isSwitchingCamera else { return }
         cameraReady = true
@@ -209,7 +229,10 @@ final class CameraDemoModel: ObservableObject {
         if phase == .running { pipeline.resumeAnalysis() }
     }
 
-    // Leaving the page closes search and camera resources; the model retains its SDK until deinit.
+    /// Leave the page: cancel tasks and guided requests, close search, stop the camera, and clear the
+    /// terminal JPEG. The model keeps its SDK until deinit, where the SDK is closed.
+    ///
+    /// 离页时取消任务与单次请求、关闭搜索、停止相机并清除结束帧 JPEG；SDK 随模型保留，模型析构时统一关闭。
     func stop() {
         completedFrameJPEG = nil
         guard started else { return }
@@ -223,6 +246,7 @@ final class CameraDemoModel: ObservableObject {
     }
 
     /// Retain the search session in the background; start() resumes it on foreground return.
+    ///
     /// 后台保留搜索会话，返回前台由 start() 恢复。
     func suspend() {
         guard started, !suspended else { return }
@@ -240,6 +264,7 @@ final class CameraDemoModel: ObservableObject {
     }
 
     /// Stop and background pause share cleanup; callers choose whether to close or retain search.
+    ///
     /// 停止和后台暂停共用收尾；搜索会话由调用方决定关闭或保留。
     private func cancelPendingCameraWork() {
         cameraReady = false
@@ -254,6 +279,10 @@ final class CameraDemoModel: ObservableObject {
         detection = nil
     }
 
+    /// Stop prompt speech and release the current one-shot request through cancellation. Search has a
+    /// separate session lifetime and is handled by the caller.
+    ///
+    /// 停止语音提示并取消、释放当前单次请求；连续搜索使用独立会话，其生命周期由调用方处理。
     private func cancelGuidedRequest() {
         promptSpeech?.stop()
         request?.cancel()
@@ -268,6 +297,10 @@ final class CameraDemoModel: ObservableObject {
         sdk.close()
     }
 
+    /// Discard the current draft/result and cancel the old run before retrying. Re-enter through camera
+    /// readiness so the retry also handles permissions and an interrupted camera session.
+    ///
+    /// 重试前清除当前草稿与结果并取消旧流程，再经相机就绪入口重新启动，以覆盖权限变化和相机会话中断。
     func restartFlow() {
         guard started, !isSwitchingCamera else { return }
         cancelGuidedRequest()
@@ -281,6 +314,7 @@ final class CameraDemoModel: ObservableObject {
         failureAllowsRetry = true
         phase = .preparing
         // Recheck permissions and resume/rebuild the camera session; start() is safe while already running.
+        //
         // 重新检查权限并恢复/重建相机会话；已在运行时 `start()` 是安全的。
         pipeline.start(analysisEnabled: false)
     }
@@ -288,7 +322,10 @@ final class CameraDemoModel: ObservableObject {
     // MARK: - Capture and enrollment
     // 采集与录入。
 
-    // Save the confirmed 1:1 feature first, then queue its optional portrait.
+    /// Persist a confirmed 1:1 feature, then queue its optional portrait separately. Return true only after
+    /// the feature store succeeds; on failure keep the draft available for correction or retry.
+    ///
+    /// 确认后先保存 1:1 特征，再单独排队保存可选头像；仅特征库保存成功才返回 true，失败时保留草稿以便修正或重试。
     @discardableResult
     func saveCapturedReference() -> Bool {
         guard canSaveCapturedReference, let pendingReferenceFeature else { return false }
@@ -312,6 +349,7 @@ final class CameraDemoModel: ObservableObject {
 
     /// Save search enrollment directly from the captured result, matching Android without passing through
     /// 1:1 reference storage.
+    ///
     /// 搜索录入直接保存本次采集结果，与 Android 一样不经过 1:1 参考样本中转。
     func saveSearchCapture(replace: Bool = false) {
         guard started, enrollsInSearchLibrary, canSaveCapturedReference,
@@ -351,6 +389,7 @@ final class CameraDemoModel: ObservableObject {
 
     /// Open and query off the main thread; after cancellation, start no save but let submitted database
     /// work finish.
+    ///
     /// 开库和查询在非主线程执行；取消后不再发起保存，已提交的数据库操作自然结束。
     private nonisolated static func persistSearchCapture(
         faceID: String, feature: String, group: String, replace: Bool, photo: CGImage?
@@ -389,6 +428,10 @@ final class CameraDemoModel: ObservableObject {
     // MARK: - Verification
     // 验证。
 
+    /// Validate and persist the selected reference ID before exposing it to verification. Return false with
+    /// a display error if the store cannot accept the selection; no SDK request starts here.
+    ///
+    /// 先校验并保存选中的参考 ID，再用于验证；参考库无法接受选择时返回 false 并更新错误提示，此处不启动 SDK 请求。
     func selectReference(_ faceID: String) -> Bool {
         do {
             try DemoFaceStore.select(faceID: faceID)
@@ -403,6 +446,11 @@ final class CameraDemoModel: ObservableObject {
         }
     }
 
+    /// Start 1:1 verification only after camera readiness and reference selection. Re-read the feature so a
+    /// deleted identity cannot be verified from stale UI state, then snapshot challenge and liveness
+    /// options.
+    ///
+    /// 仅在相机就绪且已选择参考身份后启动 1:1 验证；重新读取特征，防止使用已删除身份的旧 UI 状态，再固定动作与活体选项。
     func beginVerification() {
         guard started, cameraReady, !isSwitchingCamera, mode == .verification, request == nil,
               let faceID = selectedReferenceID else { return }
@@ -415,14 +463,14 @@ final class CameraDemoModel: ObservableObject {
                 detail = DemoL10n.text("Face ID：{0}；请重新录入或选择其他身份", [String(describing: faceID)])
                 return
             }
-            let actions = recognitionActions ?? FaceFlowPresentation.randomChallenge(count: 2)
+            let actions = flowActions ?? FaceFlowPresentation.randomChallenge(count: 2)
             phase = .running
             resetActionProgress()
             pipeline.resumeAnalysis()
             status = DemoL10n.text("准备验证 {0}", [String(describing: faceID)])
             let configuration = try FaceVerificationConfiguration(
                 referenceFeature: reference,
-                requiresSilentLiveness: recognitionSilent,
+                requiresSilentLiveness: flowSilentLiveness,
                 actions: actions,
                 allowsMultipleFaces: true
             )
@@ -457,6 +505,7 @@ final class CameraDemoModel: ObservableObject {
         searchConfiguration = configuration
         searchSession?.update(configuration: configuration)
         // Retain nonrecoverable errors; applying settings must not restart a rejected session.
+        //
         // 不可恢复错误保持原提示，应用设置不能让被拒绝的会话重新启动。
         if let lastSearchError, !FaceSearchPresentation.canResumeSearch(lastSearchError) { return }
         lastSearchError = nil
@@ -486,6 +535,11 @@ final class CameraDemoModel: ObservableObject {
     // MARK: - Camera controls
     // 相机控制。
 
+    /// Let the pipeline admit a lens switch before changing screen state. Preserve an active
+    /// standalone-liveness challenge; pause search and rebuild other one-shot requests after the new lens
+    /// is usable.
+    ///
+    /// 先由相机管线接纳切镜头请求，再更新页面状态；独立活体保留当前挑战，搜索暂时暂停，其余单次请求待新镜头可用后重建。
     func switchCamera() {
         guard started, cameraReady, !isSwitchingCamera else { return }
         // Keep the same liveness challenge across a lens switch.
@@ -523,6 +577,11 @@ final class CameraDemoModel: ObservableObject {
     // MARK: - SDK request creation
     // SDK 请求创建。
 
+    /// Dispatch the selected mode after readiness checks: detection needs no one-shot handle,
+    /// capture/liveness create requests, verification selects a reference, and search owns a long-lived
+    /// session. Countdown values mirror SDK configuration for display only.
+    ///
+    /// 就绪检查后按模式分派：检测无需单次句柄，采集/活体创建请求，验证先选择基准，搜索持有长生命周期会话；倒计时仅按 SDK 配置展示。
     private func startFlowIfNeeded() {
         failureAllowsRetry = true
         switch mode {
@@ -536,6 +595,7 @@ final class CameraDemoModel: ObservableObject {
             detail = DemoL10n.text("保持正脸稳定，生成特征与预览")
             // Core requires 700 ms of stable frontal pose for capture; synchronize only the visual ring here,
             // without making business decisions.
+            //
             // Core 要求采集时正脸连续稳定 700 ms；这里只同步可视圆环，不参与业务判定。
             actionTimeoutMilliseconds = Self.captureStableCountdownMilliseconds
             request = sdk.startCameraCapture(callbacks: FaceCaptureCallbacks(
@@ -546,7 +606,7 @@ final class CameraDemoModel: ObservableObject {
         case .liveness:
             do {
                 phase = .running
-                let actions = recognitionActions ?? FaceFlowPresentation.randomChallenge(count: 3)
+                let actions = flowActions ?? FaceFlowPresentation.randomChallenge(count: 3)
                 let configuration = try FaceLivenessConfiguration(
                     actions: actions,
                     allowsMultipleFaces: true
@@ -603,6 +663,7 @@ final class CameraDemoModel: ObservableObject {
                 startActionCountdownIfNeeded()
             } else {
                 // Refill the ring when leaving frontal stability; restart the full 0.7-second timer on returning.
+                //
                 // 离开正脸稳定阶段即重新蓄满；再次回正后按完整 0.7 秒重新计时。
                 resetActionProgress()
             }
@@ -617,12 +678,17 @@ final class CameraDemoModel: ObservableObject {
                   progress.stage == .waitingForFace || progress.stage == .multipleFaces || progress.stage == .faceTooSmall {
             // Brief face loss or distance changes do not pause Core's total action deadline or reset the visual
             // ring.
+            //
             // 短暂丢脸或距离变化不会暂停 Core 的动作总时限，也不能重置显示圆环。
         } else {
             resetActionProgress()
         }
     }
 
+    /// Validate and stage the SDK sample, then pause analysis for confirmation. Receiving a capture result
+    /// does not write either the 1:1 reference store or search library.
+    ///
+    /// 校验并暂存 SDK 样本后暂停分析，等待用户确认；收到采集结果本身不会写入 1:1 参考库或搜索库。
     private func handleCapture(_ result: FaceCaptureResult) {
         guard started else { return }
         request = nil
@@ -649,6 +715,11 @@ final class CameraDemoModel: ObservableObject {
         try stageAlbumReference(faces)
     }
 
+    /// Require exactly one detected face, including detections whose feature extraction failed. Stage its
+    /// successful sample through the camera confirmation path and show album images without camera
+    /// mirroring.
+    ///
+    /// 要求检测结果恰有一张脸，特征提取失败的人脸也计入数量；成功样本复用相机确认流程，相册预览不应用镜头镜像。
     func stageAlbumReference(_ faces: [FaceImageCapture]) throws {
         clearPendingCapture()
         // A second detection counts even when its feature could not be extracted.
@@ -672,6 +743,10 @@ final class CameraDemoModel: ObservableObject {
         return .success(())
     }
 
+    /// Publish the SDK liveness/verification outcome and its optional scores/media, then pause analysis.
+    /// Missing scores remain absent; UI formatting must not replace the SDK pass/reject decision.
+    ///
+    /// 发布 SDK 的活体/验证终态及可选分数、媒体后暂停分析；缺失分数保持为空，UI 文案不能替代 SDK 的通过/拒绝判定。
     private func handle(_ result: FaceFlowResult) {
         guard started else { return }
         promptSpeech?.finish()
@@ -687,6 +762,7 @@ final class CameraDemoModel: ObservableObject {
             status = outcomeMessage
             // Passing or spoof-detected results contain a score; early timeout or face loss shows only the reason.
             // nil means no passive-liveness score, not zero; map preserves nil.
+            //
             // 通过或检测到非真人时已产生分数；动作超时、丢脸等提前结束时只展示结果原因。
             // nil 表示未产生静默活体分数，不能当作 0 分展示；map 在 nil 时保留 nil。
             let livenessScore = result.livenessScore
@@ -697,11 +773,13 @@ final class CameraDemoModel: ObservableObject {
             var resultDetails: [String] = []
             if let selectedReferenceID { resultDetails.append("Face ID \(selectedReferenceID)") }
             // Omit similarity if identity comparison did not finish; do not display 0%.
+            //
             // 未完成身份比对时没有相似度，省略该项，不能当作 0% 展示。
             if let similarity = result.similarity {
                 resultDetails.append(String(format: DemoL10n.text("相似度 %.2f%%"), similarity * 100))
             }
             // Display passive-liveness and similarity scores separately; never fill missing scores with zero.
+            //
             // 静默活体分数与相似度分别展示；未产生的分数不补零。
             if let livenessScore = result.livenessScore {
                 resultDetails.append(String(format: DemoL10n.text("活体分数 %.3f"), livenessScore))
@@ -726,6 +804,7 @@ final class CameraDemoModel: ObservableObject {
         guard started else { return }
         // Private state still receives every frame ID; repeated empty frames do not republish the same empty
         // image and wake SwiftUI.
+        //
         // 私有状态仍接收每个帧号；连续空帧不发布同一空画面以重复唤醒 SwiftUI。
         if searchDisplayState.accept(frame, now: ProcessInfo.processInfo.systemUptime) {
             searchOverlay = searchDisplayState
@@ -771,6 +850,10 @@ final class CameraDemoModel: ObservableObject {
         scheduleSearchOverlayExpiry()
     }
 
+    /// Separate a technical failure from a normal rejected result. Only the supported transient capture
+    /// case restarts automatically; other errors stop analysis and expose the documented retry policy.
+    ///
+    /// 将技术错误与正常业务拒绝区分处理；仅支持的暂时性采集错误自动继续，其余错误停止分析并按错误策略决定是否允许重试。
     private func handleFlowError(_ error: HiFaceError) {
         guard started else { return }
         promptSpeech?.stop()
@@ -794,6 +877,10 @@ final class CameraDemoModel: ObservableObject {
         phase = .failed
     }
 
+    /// Pause analysis and clear stale search overlays while retaining the error. Resuming is governed by
+    /// the SDK error category, so applying UI settings cannot bypass an access or configuration failure.
+    ///
+    /// 暂停分析并清除旧搜索叠加层，同时保留错误；能否恢复取决于 SDK 错误类别，修改 UI 设置不能绕过授权或配置错误。
     private func handleSearchError(_ error: HiFaceError) {
         guard started else { return }
         lastSearchError = error
@@ -821,6 +908,10 @@ final class CameraDemoModel: ObservableObject {
         detail = message
     }
 
+    /// Reflect OS camera interruption/recovery in the screen state. Recovery invalidates the interrupted
+    /// run and waits for the pipeline readiness callback before rebuilding business work.
+    ///
+    /// 将系统相机中断与恢复映射到页面状态；恢复时作废被中断的流程，等待管线就绪回调后再重建业务请求。
     private func handleCameraAvailability(available: Bool, message: String) {
         guard started else { return }
         if !available { promptSpeech?.stop() }
@@ -830,6 +921,7 @@ final class CameraDemoModel: ObservableObject {
         if available {
             // On recovery notification, invalidate the interrupted flow; CameraPipeline then calls cameraDidStart
             // to rebuild it.
+            //
             // 恢复通知到达时作废中断前的流程；CameraPipeline 随后调用 cameraDidStart 重建流程。
             cancelGuidedRequest()
             searchSession?.pause()
@@ -858,8 +950,8 @@ final class CameraDemoModel: ObservableObject {
     // 参考基准存储。
 
     private func prepareReferenceSelection() {
-        if let recognitionReferenceID {
-            if selectReference(recognitionReferenceID) { beginVerification() }
+        if let verificationReferenceID {
+            if selectReference(verificationReferenceID) { beginVerification() }
             else { phase = .failed }
             return
         }

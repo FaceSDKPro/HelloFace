@@ -2,7 +2,12 @@ import { FaceFlowListener, FaceFlowProgress, FaceFlowResult, FaceSearchFrame,
   FaceSearchListener, FaceSearchProgress, FaceSearchResult, HiFaceError, Yuv420Frame } from 'hiface';
 import { CameraPreviewCallbacks, CameraPreviewState } from './CameraPreviewCallbacks';
 
-export enum RecognitionOutcome { PASSED, REJECTED, ERROR, CANCELED }
+/**
+ * Demo navigation status, including technical errors and cancellation; not an SDK business outcome.
+ *
+ * Demo 页面返回状态，包含技术错误与取消，不等同于 SDK 的业务终态。
+ */
+export enum DemoFlowOutcome { PASSED, REJECTED, ERROR, CANCELED }
 
 // ArkTS 不支持用对象字面量实现带方法的接口；具体类型只保存回调，不包装 SDK 或业务状态。
 export class DemoFlowListener implements FaceFlowListener {

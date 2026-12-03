@@ -45,6 +45,7 @@ void App::publish(const Snapshot& state) {
 }
 // Worker main loop: serial commands first, then preview/inference. SDK handles,
 // drafts and database writes never cross to the UI thread.
+//
 // 工作线程先处理命令，再预览/分析；SDK 句柄、采集草稿及数据库写入均留在此线程。
 void App::run() {
     Snapshot state;
@@ -121,6 +122,7 @@ void App::run() {
             }
         };
         // Create inference resources on demand; metadata-only operations use the gallery directly.
+        //
         // 按需创建推理资源；仅修改资料的操作直接使用人脸库。
         auto ensure = [&]() -> DemoService& {
             if (!sdk) sdk = std::make_unique<DemoService>(database);
@@ -128,6 +130,7 @@ void App::run() {
         };
         // Navigation invalidates transient captures; returning from the gallery may restore
         // the offline photo search. Reapplying search parameters preserves an explicit pause.
+        //
         // 切页清理临时采集；从图库返回时恢复图片搜索；搜索页应用参数保留主动暂停状态。
         auto apply = [&](const Settings& settings) {
             const bool keep_paused = state.settings.page == Page::Search && settings.page == Page::Search && state.paused;
@@ -219,6 +222,7 @@ void App::run() {
                     const auto& task = *command;
                     // Page generation cancels old tasks; comparison slots also have independent
                     // request numbers so replacing A cannot cancel the newest B.
+                    //
                     // 页面代次拦截旧任务；A/B 各有请求号，换 A 不会误取消 B。
                     auto current = [&] {
                         return !stopping_ && commands_.current(task, generation);
@@ -233,6 +237,7 @@ void App::run() {
                         state.update.message = u8"流程已开始，请正对摄像头";
                     };
                     // Page entry, device switching and retry share the same open/start path.
+                    //
                     // 进入页面、切换设备和失败重试复用同一路径；验证页须先选择参考。
                     auto open_camera = [&] {
                         if (!task.settings.parameters_valid) throw std::runtime_error(u8"请先修正参数，再打开摄像头");
@@ -254,7 +259,7 @@ void App::run() {
                         metric_time = last_frame = std::chrono::steady_clock::now();
                         state.update = {}; state.update.message = u8"摄像头已打开";
                         if (task.settings.page == Page::Reference) { clear_reference(); state.captured.reset(); }
-                        if (isCapturePage(task.settings.page) || guidedRecognition(task.settings.page)) {
+                        if (isCapturePage(task.settings.page) || isFaceFlowPage(task.settings.page)) {
                             begin_flow();
                         } else if (task.settings.page == Page::Search && !enrollment_notice.empty()) {
                             state.update.message = std::move(enrollment_notice); enrollment_notice.clear();
@@ -267,6 +272,7 @@ void App::run() {
                             if (page == Page::Reference || page == Page::Verification || page == Page::Recognition) load_references();
                             // Clear the previous page even when camera/SDK initialization fails.
                             // open_camera reapplies after lazy SDK creation to configure the new session.
+                            //
                             // 先清理旧页面；相机/SDK 初始化失败也留在目标页，SDK 新建后再配置会话。
                             apply(task.settings); state.update = {};
                             if (page == Page::Reference || page == Page::Verification) (void)reference_store();
@@ -539,6 +545,7 @@ void App::run() {
                     if (sdk) { try { sdk->cancelFlow(); } catch (...) {} }
                     state.flow_active = false;
                     // A failed old file/SDK request must not flash an error over its replacement.
+                    //
                     // 已取消的旧文件/SDK 请求失败，不覆盖新请求的界面状态。
                     if (!stopping_ && command->generation == generation) {
                         state.error = true; state.update.message = demoErrorMessage(std::current_exception());
@@ -558,7 +565,7 @@ void App::run() {
             if (was_idle && !search_power.idle()) next_search_preview = next_search_analysis = std::chrono::steady_clock::now();
             const bool searching = state.settings.page == Page::Search;
             const bool preview_only = state.paused || state.settings.page == Page::CameraSettings || state.pending_enrollment
-                || state.pending_reference || ((isCapturePage(state.settings.page) || guidedRecognition(state.settings.page)) && !state.flow_active);
+                || state.pending_reference || ((isCapturePage(state.settings.page) || isFaceFlowPage(state.settings.page)) && !state.flow_active);
             if (preview_only) search_power.reset();
             if (searching) {
                 const auto deadline = preview_only ? next_search_preview : std::min(next_search_preview, next_search_analysis);
@@ -569,6 +576,7 @@ void App::run() {
                 }
             }
             // Paused/pending-capture pages still preview, but do not run face analysis.
+            //
             // 暂停或等待确认时继续预览，不分析人脸；搜索的活跃/待机阶段均限流。
             try {
                 std::chrono::steady_clock::time_point captured_at;
@@ -611,6 +619,7 @@ void App::run() {
                     const bool previous_idle = search_power.idle();
                     search_power.observeFrame(state.analysis_at_ms, detected_at, !update.faces.empty());
                     // Apply the new cadence on this result, including unmatched/rejected faces.
+                    //
                     // 本帧即切换节奏，未匹配或活体拒绝的人脸同样唤醒。
                     if (previous_idle != search_power.idle()) {
                         next_search_analysis = begin + std::chrono::milliseconds(search_power.analysisInterval());
@@ -631,7 +640,7 @@ void App::run() {
                         enrollment.stage(*update.result); state.pending_enrollment = true;
                         update.message = u8"采集成功，尚未入库；请核对预览和 ID 后确认保存，或重新采集";
                     }
-                    if (guidedRecognition(state.settings.page)) {
+                    if (isFaceFlowPage(state.settings.page)) {
                         state.error = false;
                         state.flow_passed = update.matched;
                         const auto& result = update.result->metadata;
@@ -671,6 +680,7 @@ void App::run() {
             }
         }
         // All Native owners and pending samples die on this worker before COM.
+        //
         // 所有 Native 资源持有者和待处理样本先在此工作线程销毁，再清理 COM。
         camera.reset(); sdk.reset();
     } catch (const std::exception& error) {

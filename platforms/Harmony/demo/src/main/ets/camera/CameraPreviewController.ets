@@ -27,11 +27,17 @@ export interface CameraZoomRanges extends CameraZoomRange {
 }
 
 /**
- * The camera must produce clear images; for face search, a camera with a wide dynamic range above
- * 105 dB is recommended.
- * 宿主相机适配：拥有 CameraKit/Surface/ImageReceiver，只向 SDK 交付 YUV，不处理识别决策。
- * 同时最多读取一帧并向消费者提交一帧；停止时等待读取与消费结束，再释放相机资源。
- * 摄像头需成像清晰，人脸搜索建议相机宽动态大于105DB。
+ * Host CameraKit adapter owning the camera session, Surface outputs, and ImageReceiver. Copy YUV input for
+ * the SDK consumer, keep at most one read/consumer in flight plus the newest pending frame, and drain them
+ * before hardware release.
+ *
+ * Hardware lifecycle is serialized across controller instances. This layer owns
+ * permission/orientation/cadence handling; SDK/Core owns face decisions. The camera must produce clear
+ * images; face search recommends a wide dynamic range above 105 dB.
+ *
+ * 宿主 CameraKit 适配层，持有相机会话、Surface 输出和 ImageReceiver；复制 YUV 供 SDK 消费，最多一份读取/消费任务及最新待处理帧，释放硬件前先排空。
+ *
+ * 控制器实例之间串行启停硬件；本层负责权限、方向和送帧节奏，人脸判定由 SDK/Core 负责。相机须清晰成像，人脸搜索建议宽动态大于 105 dB。
  */
 export class CameraPreviewController {
   private readonly context: common.UIAbilityContext;
@@ -116,6 +122,12 @@ export class CameraPreviewController {
     this.limitDisplayFrameRate = limitDisplayFrameRate;
   }
 
+  /**
+   * Advance the camera generation and enqueue startup behind prior controller lifecycle work. The supplied
+   * Surface must remain valid; permission/startup callbacks check their generation before becoming active.
+   *
+   * 推进相机代次，并将启动排在前一控制器生命周期任务之后；传入 Surface 须保持有效，权限/启动回调核对代次后才可进入活动状态。
+   */
   async start(surfaceId: string, preferFrontCamera: boolean | undefined = undefined): Promise<void> {
     let startWithFront: boolean = preferFrontCamera ?? true;
     const token: number = ++this.generation;
@@ -303,14 +315,24 @@ export class CameraPreviewController {
     this.applyFrameRates();
   }
 
-  /** Keep the preview running and discard frames that have yet to reach the SDK. */
+  /**
+   * Keep preview running while rejecting not-yet-submitted SDK frames. Advance the analysis generation and
+   * drop the pending copy so a pause/resume cannot accidentally deliver an old read.
+   *
+   * 保持预览运行，拒绝尚未提交 SDK 的帧；推进分析代次并清除待处理副本，避免暂停后恢复时仍交付旧读取。
+   */
   pauseAnalysis(): void {
     this.analysisPaused = true;
     ++this.analysisGeneration;
     this.pendingFrame = undefined;
   }
 
-  /** 恢复分析帧；首帧立即通过，不继承暂停前的节流时间戳。 */
+  /**
+   * Reopen the analysis gate and reset cadence/watchdog timestamps. The first new frame can submit
+   * immediately instead of inheriting the pause's previous throttling timestamp.
+   *
+   * 重新开放分析并重置节奏/看门狗时间；新首帧可立即提交，不沿用暂停前的节流时间戳。
+   */
   resumeAnalysis(): void {
     this.analysisPaused = false;
     this.lastAnalysisFrameAt = -1;
@@ -330,6 +352,12 @@ export class CameraPreviewController {
     this.lastAnalysisFrameAt = -1;
   }
 
+  /**
+   * Invalidate this controller's callbacks immediately and serialize teardown with all camera lifecycle
+   * work. Await completion before reusing its hardware or releasing a Surface needed by in-flight reads.
+   *
+   * 立即作废本控制器回调，并将清理与全部相机生命周期任务串行执行；复用硬件或释放在途读取依赖的 Surface 前应等待完成。
+   */
   async stop(): Promise<void> {
     ++this.generation;
     this.active = false;
@@ -338,7 +366,12 @@ export class CameraPreviewController {
     await task;
   }
 
-  // Stop arrivals first, await readers/consumers, then release the hardware and image receiver.
+  /**
+   * Disable arrival/error callbacks and stop the session before awaiting readers and SDK consumers.
+   * Release each remaining camera/receiver resource even when an earlier native stop/release fails.
+   *
+   * 先禁用到帧/错误回调并停止会话，再等待读取和 SDK 消费完成；即使前一个原生停止/释放失败，也继续释放其余相机与接收器资源。
+   */
   private async stopInternal(): Promise<void> {
     ++this.attempt;
     this.startupError = undefined;

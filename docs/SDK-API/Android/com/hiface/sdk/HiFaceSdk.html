@@ -83,7 +83,9 @@ loadScripts(document, 'script');</script>
 <span class="extends-implements">extends java.lang.Object
 implements java.lang.AutoCloseable</span></div>
 <div class="block">Root object of the Android HiFace SDK.
- <p>Provides configuration, live frame input, and a single close operation. Capture, liveness, 1:1 verification, and continuous search are exposed through four capability objects. <a href="HiFaceSdk.Builder.html#build()"><code>HiFaceSdk.Builder.build()</code></a> starts SDK initialization in the background. The SDK does not manage the camera.</p></div>
+
+ <p>Owns configuration, real-time frame submission, and shutdown. Capture, liveness, 1:1 verification, and continuous search are exposed through four capability objects. <a href="HiFaceSdk.Builder.html#build()"><code>HiFaceSdk.Builder.build()</code></a> initializes the SDK in the background. The SDK does not manage cameras.</p>
+ <p>Importing a license is optional and separate from initialization. The SDK saves and restores its authorization state automatically.</p></div>
 </section>
 <section class="summary">
 <ul class="summary-list">

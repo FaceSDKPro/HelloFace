@@ -77,7 +77,7 @@ loadScripts(document, 'script');</script>
 <hr>
 <div class="type-signature"><span class="modifiers">public final class </span><span class="element-name type-name-label">FaceCaptureResult</span>
 <span class="extends-implements">extends java.lang.Object</span></div>
-<div class="block">Immutable capture result with a 333 x 333 aligned preview and face feature. The host decides whether to store it. The feature string is not encrypted; the host manages protection of stored data.</div>
+<div class="block">An immutable capture result with a 333 × 333 aligned preview, a face feature string, and an optional terminal-frame JPEG. The application decides whether to store them. The application is responsible for protecting the unencrypted feature string in storage.</div>
 </section>
 <section class="summary">
 <ul class="summary-list">
@@ -101,6 +101,21 @@ loadScripts(document, 'script');</script>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFeature()" class="member-name-link">getFeature</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Return an SDK face-feature string.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFrameHeight()" class="member-name-link">getFrameHeight</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">JPEG height in pixels; 0 if no JPEG.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>byte[]</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFrameJpeg()" class="member-name-link">getFrameJpeg</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the complete terminal-frame JPEG from the same frame as the aligned crop.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFrameWidth()" class="member-name-link">getFrameWidth</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">JPEG width in pixels; 0 if no JPEG.</div>
 </div>
 </div>
 </div>
@@ -133,6 +148,28 @@ loadScripts(document, 'script');</script>
 <div class="member-signature"><span class="annotations">@NonNull
 </span><span class="modifiers">public</span>&nbsp;<span class="return-type">java.lang.String</span>&nbsp;<span class="element-name">getFeature</span>()</div>
 <div class="block">Return an SDK face-feature string. It can be used for dynamic 1:1 verification but is not encrypted text.</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getFrameJpeg()">
+<h3>getFrameJpeg</h3>
+<div class="member-signature"><span class="annotations">@Nullable
+</span><span class="modifiers">public</span>&nbsp;<span class="return-type">byte[]</span>&nbsp;<span class="element-name">getFrameJpeg</span>()</div>
+<div class="block">Returns the complete terminal-frame JPEG from the same frame as the aligned crop. The image is upright and unmirrored, encoded at quality 95, and at most 720 pixels on either edge. Scaling preserves the aspect ratio without upscaling. Each call returns an independent copy. The SDK creates no files or history cache. Returns null for static inputs, an unavailable frame, or encoding failure. Valid features and aligned crops are still delivered.</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getFrameWidth()">
+<h3>getFrameWidth</h3>
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">int</span>&nbsp;<span class="element-name">getFrameWidth</span>()</div>
+<div class="block">JPEG width in pixels; 0 if no JPEG.</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getFrameHeight()">
+<h3>getFrameHeight</h3>
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">int</span>&nbsp;<span class="element-name">getFrameHeight</span>()</div>
+<div class="block">JPEG height in pixels; 0 if no JPEG.</div>
 </section>
 </li>
 </ul>

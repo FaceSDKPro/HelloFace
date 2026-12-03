@@ -90,6 +90,7 @@ public final class FaceEnrollmentActivity extends CameraFlowActivity {
     private void handleFaceCaptured(@NonNull FaceCaptureResult capture) {
         // CameraX mirrors front-camera PreviewView like a selfie, while SDK captures remain unmirrored. Mirror
         // only the confirmation display, preserving Bitmap pixels and face features.
+        //
         // CameraX 前摄 PreviewView 默认按自拍镜像显示；SDK 抓拍结果保持未镜像坐标。
         // 仅镜像确认页的显示，使其与实时预览一致，不修改 Bitmap 和人脸特征。
         boolean mirrorForDisplay = cameraPreview.isFrontCamera();

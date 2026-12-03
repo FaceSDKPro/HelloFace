@@ -19,6 +19,7 @@ export class FaceSearchOverlay {
       frame.imageWidth, frame.imageHeight, width, height, mirrored);
     context.save();
     // Match Android's 14 * density size so text does not shrink on high-density screens.
+    //
     // 对齐 Android 的 14 * density，避免物理像素字号在高密度屏幕上缩小。
     context.font = '14vp sans-serif';
     context.lineWidth = 2;
@@ -26,6 +27,7 @@ export class FaceSearchOverlay {
       const face: FaceSearchFace = frame.faces[index];
       const bounds = face.bounds;
       // Android widens mapped boxes by 10% per side without changing their top/bottom bounds.
+      //
       // Android 只在映射完成后左右各扩 10%，不改变框的上下边界。
       const sourceX: number = bounds.x - bounds.width * 0.1;
       const sourceWidth: number = bounds.width * 1.2;

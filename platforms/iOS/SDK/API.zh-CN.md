@@ -73,6 +73,10 @@ struct ContentView: View {
 | `await sdk.captureFaces(image)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
 | `sdk.startCameraCapture(callbacks:)` | 引导用户采集人脸，通过回调交付结果。 |
 
+相机录入回调的 `FaceCaptureResult` 同时提供 `frameJPEG`、`frameWidth` 和 `frameHeight`。
+JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等比缩小且宽高均不超过 720。
+静态图片入口、无有效帧或编码失败时 JPEG 为 `nil`，宽高为 0；有效特征与对齐图仍可使用。SDK 不落盘或缓存历史画面。
+
 照片调用前先处理图像方向。每个 SDK 的静态队列可同时处理一个任务，另有四个等待名额。批量处理时逐张提交。照片接口无需相机权限，无活体判定。
 
 `HiFaceRGBAImage(rgba:width:height:)` 接受连续 RGBA8888，字节数须等于 `width * height * 4`，构造时固定像素快照；也可直接传 `CGImage`。展示对齐图用 `alignedFace?.makeCGImage()`。严格单人录入须检查 `captureFaces` 恰好一条且该条 `capture` 成功，最大脸接口不会拒绝多人照片。

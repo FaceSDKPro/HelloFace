@@ -32,6 +32,7 @@ inline std::string deviceTime(bool utc = false) {
 }
 inline std::string sdkLabel(const RuntimeInfo& info) {
     // The build version is a declared fallback, never the loaded SDK version.
+    //
     // 编译期版本只作明确标注的预期值，不冒充实际加载的 SDK 版本。
     if (!info.sdk_loaded) return "SDK not loaded (expected " + info.expected_sdk + ")";
     if (info.actual_sdk.empty()) return "SDK version unavailable (expected " + info.expected_sdk + ")";
@@ -52,6 +53,7 @@ inline ErrorPresentation presentError(const std::string& raw, HiFaceStatus statu
                                       int system_error = 0, bool camera = false) {
     // Keep the original SDK code. Raw messages are classification inputs only;
     // diagnostics below never copy paths, identifiers or payloads from them.
+    //
     // 保留 SDK 原码；原文只用于分类，诊断不会复制其中的路径、标识或数据内容。
     if (status == HIFACE_STATUS_OK) status = statusInDiagnostic(raw);
     ErrorPresentation result{"Operation failed.", "Retry or contact support.", "DEMO_ERROR", status};

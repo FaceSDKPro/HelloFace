@@ -19,6 +19,7 @@ struct ImageSearchResult {
 };
 // Demo policy matches Android: whole library, Top-1 / 0.80, no liveness.
 // A stale request returns no result and cannot publish partial old identities.
+//
 // Demo 策略与 Android 一致：全库、Top-1 / 0.80，不执行活体。过期请求不返回结果，也不发布部分旧身份。
 std::optional<ImageSearchResult> resolveImageFaces(const Gallery& database,
     std::vector<hiface::ImageFaceCapture> captures, const std::function<bool()>& is_current = {});

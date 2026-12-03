@@ -7,11 +7,17 @@ private struct ImageSearchFace: Identifiable {
     let bounds: FaceBounds
     let crop: CGImage?
     // Complete ID/score or error text shared by the photo and thumbnails.
+    //
     // 完整的“ID,分数”或错误状态，照片与缩略图共用。
     let label: String
     let matched: Bool
 }
 
+/// Own one SDK and the current offline image-search task. Detect/extract all faces, search through a
+/// separately opened database, and publish only results matching the current photo version; each database
+/// connection is closed on success or error.
+///
+/// 持有一份 SDK 与当前离线图片搜索任务；检测/提取全部人脸，经独立数据库连接搜索，仅发布匹配当前图片版本的结果，连接在成功或异常时均关闭。
 @MainActor
 private final class ImageSearchModel: ObservableObject {
     @Published private(set) var preview: CGImage?
@@ -23,9 +29,15 @@ private final class ImageSearchModel: ObservableObject {
     private var task: Task<Void, Never>?
     // Increment on image change or screen exit; asynchronous model/database results must belong to the
     // current generation.
+    //
     // 换图和离开页面时递增，异步模型/数据库结果必须属于当前这一轮。
     private var version = 0
 
+    /// Cancel the previous photo request, replace the source preview, and collect per-face matches/errors.
+    /// Check cancellation and photo version around asynchronous boundaries so a replaced image cannot
+    /// publish old identities.
+    ///
+    /// 取消上一张图片的请求、替换原图预览并收集逐脸匹配/错误；异步边界检查取消和图片版本，避免已替换图片发布旧身份结果。
     func load(_ image: HiFaceRGBAImage) {
         task?.cancel()
         version += 1
@@ -93,10 +105,15 @@ private final class ImageSearchModel: ObservableObject {
 
     func pickerFailed(_ error: HiFaceError) {
         // A failed replacement also invalidates the previous search, while retaining its displayed photo.
+        //
         // 换图失败也要使上一轮搜索失效，同时保留当前展示的照片。
         stop()
         status = DemoErrorPresentation.message(for: error)
     }
+    /// Cancel the current task and advance the photo version before the screen leaves or selection fails.
+    /// Completed display data may remain, but no pending result can update this version afterward.
+    ///
+    /// 离页或选图失败时先取消任务并推进图片版本；可保留已完成的展示数据，但旧任务不能再更新当前版本。
     func stop() {
         task?.cancel(); task = nil; version += 1
         if processing {
@@ -169,6 +186,7 @@ struct FaceImageSearchView: View {
     private var navigationHeader: some View {
         HStack(spacing: 10) {
             // Reuse the camera module's back control and accessibility label.
+            //
             // 与相机模块复用同一个返回控件和无障碍标签。
             DemoCameraButton(icon: "chevron.backward", label: DemoL10n.text("返回"), onDark: true) { dismiss() }
             Text(DemoL10n.text("图片人脸搜索识别")).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
@@ -191,6 +209,7 @@ struct FaceImageSearchView: View {
                     Image(decorative: image, scale: 1).resizable().scaledToFit()
                         .frame(width: geometry.size.width, height: geometry.size.height)
                     // Keep detection boxes in original image pixels; apply aspect-fit mapping only for display.
+                    //
                     // 检测框沿用原图像素坐标，只在显示层做 aspect-fit 映射。
                     let scale = min(geometry.size.width / model.imageSize.width,
                                     geometry.size.height / model.imageSize.height)

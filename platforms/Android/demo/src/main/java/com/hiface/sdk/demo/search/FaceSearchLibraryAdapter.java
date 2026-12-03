@@ -168,6 +168,7 @@ final class FaceSearchLibraryAdapter extends ListAdapter<Person, FaceSearchLibra
             // 使用当前绑定的资料，不捕获旧列表位置；修改后只刷新元数据。
             view.findViewById(R.id.personEdit).setOnClickListener(v -> onEdit.onEdit(person));
             // A recycled card must delete its current ID, not a captured old ID or list position.
+            //
             // 复用卡片后必须删除当前 ID，不能捕获旧 ID 或列表位置。
             delete.setOnClickListener(v -> onDelete.onDelete(faceId));
         }

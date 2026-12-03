@@ -257,6 +257,7 @@ Camera::Camera(unsigned device_index, const std::wstring& symbolic_link, unsigne
         + " range=" + std::to_string(impl_->range));
     // Missing camera color metadata has a documented Demo fallback: VIDEO/601.
     // This is explicit adapter policy, never a width-based guess inside Core.
+    //
     // 缺少相机颜色元数据时，Demo 明确回退到 VIDEO/601；这是适配层策略，Core 不按宽度猜测。
     {
         std::lock_guard<std::mutex> lock(impl_->state->mutex);

@@ -36,13 +36,28 @@ std::string bestSearchScoreCaption(const Update& update, bool include_liveness, 
 std::string searchStatusText(const Update& update);
 // Worker-thread SDK calls and presentation text. Capture only returns a draft;
 // App confirms persistence through EnrollmentDraft or ReferenceDraft.
+//
 // 工作线程中的 SDK 调用和展示文案；采集只返回草稿，App 确认后才保存。
 class DemoService {
 public:
     explicit DemoService(const std::filesystem::path& database);
+    // Start the configured SDK capture/liveness/verification flow on the worker and reset the visual
+    // progress accumulator. The App retains responsibility for camera readiness and cancelling obsolete
+    // page work.
+    //
+    // 在工作线程启动配置好的 SDK 采集/活体/验证流程，并重置展示进度；相机就绪及旧页面任务取消仍由 App 管理。
     void beginFlow(const FlowOptions& options);
+    // Cancel the current SDK flow and clear its cached visual countdown. This does not confirm or persist
+    // an enrollment draft; the App owns that separate lifetime.
+    //
+    // 取消当前 SDK 流程并清空展示倒计时缓存；此操作不确认或保存录入草稿，草稿由 App 独立管理。
     void cancelFlow();
     bool flowActive() const { return client_.flowActive(); }
+    // Synchronously borrow a worker-owned frame and translate structured SDK output to display values. The
+    // freshness callback can suppress obsolete work; skipped/cancelled updates are distinct from terminal
+    // pass/reject results, and no person is saved here.
+    //
+    // 同步借用工作线程持有的帧，将 SDK 结构化输出转成展示值；有效性回调可阻止过期任务，跳帧/取消与终态通过/拒绝不同，此处不保存人员。
     Update process(const CameraFrame& frame, const std::function<bool()>& is_current = {});
     Update detectDetailed(const Image& image, uint32_t maximum, bool detailed);
     std::optional<ImageSearchResult> searchImage(const Image& image, const std::function<bool()>& current = {}) {
@@ -58,7 +73,11 @@ public:
     std::vector<HiFaceFaceV1> detect(const Image& image) { return client_.detect(image); }
     Feature capture(const Image& image) { return client_.capture(image); }
     CaptureResult captureWithPreview(const Image& image) { return client_.captureWithPreview(image); }
-    // Reject an album photo once a second face is detected, before staging enrollment.
+    // Require exactly one detected face before accepting an album enrollment sample, including detections
+    // whose extraction failed. Return an owned capture preview/feature draft; explicit confirmation still
+    // controls persistence.
+    //
+    // 相册录入要求检测结果恰有一张脸，提取失败的人脸也计数；返回独立持有的预览/特征草稿，保存仍须明确确认。
     CaptureResult captureEnrollmentImage(const Image& image);
     void insertFeature(const std::string& id, const Feature& feature) { client_.insertFeature(id, feature); }
     std::vector<std::pair<std::string, float>> query(const Feature& feature) { return client_.query(feature); }

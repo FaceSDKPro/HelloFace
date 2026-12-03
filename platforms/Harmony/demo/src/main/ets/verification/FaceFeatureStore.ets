@@ -8,6 +8,7 @@ import { FaceFeatureFormat } from 'hiface';
 const STORE_NAME: string = 'hiface_verification_references';
 // HF1 contains no model identity; retain old snapshots but read/update references only in the current
 // feature space.
+//
 // HF1 不携带模型身份；保留旧快照，只读取和更新当前空间的参考特征。
 const ENCRYPTED_REFERENCES_KEY: string = `encrypted_references_v1:${FaceFeatureFormat.FEATURE_SPACE_ID}`;
 const KEY_ALIAS: string = 'hiface.demo.verification.references.v1';
@@ -250,6 +251,7 @@ export class FaceFeatureStore {
       await huks.generateKeyItem(KEY_ALIAS, options);
     } catch (error) {
       // Concurrent first saves may observe that another operation already generated the same named key.
+      //
       // 两个保存操作同时首次进入时允许另一个操作已经生成同名密钥。
       if (!(await huks.hasKeyItem(KEY_ALIAS, empty))) {
         throw new Error(`Unable to generate the face reference encryption key: ${error}`);

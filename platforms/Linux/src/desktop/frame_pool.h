@@ -5,6 +5,7 @@
 namespace hiface_linux_demo {
 // Capture is the sole writer. Never recycle a frame retained by the SDK, UI,
 // or a caller's snapshot; overload drops frames instead of growing memory.
+//
 // 采集线程是唯一写入方；SDK、UI 或调用方快照仍持有的帧不可复用，过载时丢帧而不扩张内存。
 class CameraFramePool {
 public:

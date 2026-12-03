@@ -13,7 +13,12 @@ export class CameraPageLifecycle {
   private pauseHandler: (() => void) | undefined = undefined;
   private resumeHandler: (() => void) | undefined = undefined;
 
-  // Return the binding ID the caller must use when unregistering its callbacks.
+  /**
+   * Attach the current child-page callbacks and return the binding ID required for unbind(). If the root
+   * is already inactive, pause the new child immediately rather than waiting for another page-hide event.
+   *
+   * 绑定当前子页回调并返回解除绑定所需编号；根页已不活动时立即暂停新子页，不等待下一次隐藏事件。
+   */
   bind(pause: () => void, resume: () => void, back?: () => boolean, leave?: () => void): number {
     const binding: number = ++this.bindingSequence;
     this.leaveHandler = leave;
@@ -25,6 +30,7 @@ export class CameraPageLifecycle {
   }
 
   // A binding ID prevents an old screen from removing the current screen's callbacks.
+  //
   // 绑定编号防止旧页面移除当前页面的回调。
   unbind(binding?: number): void {
     if (binding !== undefined && binding !== this.bindingSequence) return;
@@ -34,6 +40,12 @@ export class CameraPageLifecycle {
     this.resumeHandler = undefined;
   }
 
+  /**
+   * Detach child callbacks before invoking its leave cleanup, keeping the root foreground state for the
+   * next binding. The departing child cannot later unregister callbacks belonging to its replacement.
+   *
+   * 先解除子页回调再执行其离页清理，根页前台状态保留给下次绑定；已退出子页不能再解除替代页的回调。
+   */
   leave(): void {
     const leave: (() => void) | undefined = this.leaveHandler;
     this.unbind();

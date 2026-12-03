@@ -5,6 +5,7 @@ plugins {
 }
 
 // Read the original app signing locally; customer exports never include credentials.
+//
 // 私有仓库沿用已批准的签名配置，公开导出不携带凭据。
 val demoSigningFile = layout.projectDirectory.file("signing.properties").asFile
 val demoSigning = Properties().apply {
@@ -17,6 +18,7 @@ android {
     compileSdk = libs.versions.compileSdk.get().toInt()
     // The application module owns the final APK strip task. Keep it on the same pinned
     // NDK as :sdk so AGP never falls back to a missing default strip tool.
+    //
     // 最终 APK 的 strip 由应用模块执行，必须与 :sdk 固定使用同一 NDK。
     ndkVersion = libs.versions.ndk.get()
 
@@ -41,7 +43,8 @@ android {
     }
 
     // Configure package signing with the integrating application's own credentials.
-    //打包签名，  接入方请使用自己的签名配置
+    //
+    // 打包签名，  接入方请使用自己的签名配置
     signingConfigs {
         if (demoSigningFile.isFile) {
             create("release") {
@@ -82,6 +85,7 @@ android {
         release {
             isDebuggable = false
             // Release removes unused code and resources; the SDK AAR supplies the JNI keep rules.
+            //
             // Release 裁剪无用代码与资源，JNI 保留规则由 SDK 随 AAR 提供。
             isMinifyEnabled = true
             isShrinkResources = true
@@ -93,11 +97,13 @@ android {
         }
     }
     // Compress native libraries in the APK and extract them on installation to reduce APK size.
+    //
     // 压缩 APK 内的 .so，安装时解压，减小 APK 体积。
     packaging.jniLibs.useLegacyPackaging = true
     androidResources {
         // Keep models uncompressed for Native mmap; AAR noCompress settings do not propagate to the host app.
-        //模型必须保持未压缩供 Native mmap；AAR 的 noCompress 不会传递给宿主应用。
+        //
+        // 模型必须保持未压缩供 Native mmap；AAR 的 noCompress 不会传递给宿主应用。
         noCompress += "bphfm"
     }
 
@@ -105,6 +111,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
         // Use an explicit charset so build-machine defaults do not corrupt Chinese strings.
+        //
         // 避免构建机默认字符集影响中文字符串。
         encoding = "UTF-8"
     }
@@ -126,11 +133,13 @@ dependencies {
     implementation(libs.material)
 
     // CameraX captures camera frames; the SDK provides face analysis.
+    //
     // CameraX 只负责相机采集，人脸算法由 SDK 提供。
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     // Only the Demo persists 1:1 face features and camera settings.
+    //
     // 仅 Demo 保存 1:1 人脸特征与相机设置。
     implementation(libs.mmkv)
 

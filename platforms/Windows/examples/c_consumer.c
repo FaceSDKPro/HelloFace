@@ -1,5 +1,8 @@
-/* Minimal C consumer: configure the runtime, create a session, and query a database.
- * 最小 C 接入示例：配置运行时、创建会话并查询人脸库。 */
+/*
+ * Minimal C consumer: configure the runtime, create a session, and query a database.
+ *
+ * 最小 C 接入示例：配置运行时、创建会话并查询人脸库。
+ */
 #include "hiface/hiface_c_api.h"
 #include <stdio.h>
 

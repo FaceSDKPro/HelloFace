@@ -98,6 +98,7 @@ int DemoUi::wrap(int x, int y, const std::string& value, uint32_t color, int wid
     while (words >> word) {
         if (!line.empty() && measure_(line + ' ' + word, font) > width) { lines.push_back(std::move(line)); line.clear(); }
         // IDs and paths may have no spaces. Split only at UTF-8 code point boundaries.
+        //
         // ID 和路径可能不含空格，只能在 UTF-8 码点边界断行。
         while (measure_(word, font) > width && int(lines.size()) <= max_lines) {
             size_t end = 0, next = 0;
@@ -226,6 +227,7 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
                              : std::min(double(r.w) / iw, double(r.h) / ih);
     const Rect image_rect = fitImage(r, iw, ih, fill);
     // Crop preview and face overlays together; keep the original camera aspect ratio.
+    //
     // 预览与人脸叠加层共用裁切和坐标，保持原始比例，不拉伸画面或复制相机缓冲。
     const auto old_clip = scene_.clip; scene_.clip = scene_.clip.intersect(r);
     scene_.image(image_rect, data->data(), iw, ih, mirror, camera && camera->x11_bgrx);
@@ -513,6 +515,7 @@ ErrorPresentation DemoUi::errorPresentation(const ViewState& state) const {
 void DemoUi::startupFailure(const ViewState& state) {
     // The same compact view serves startup and runtime errors; support metadata
     // stays outside the card so even a short portrait screen keeps every link.
+    //
     // 启动及运行错误共用紧凑页面；支持信息独立排布，短屏竖屏也不截断邮箱/链接。
     scene_.box({0, 0, scene_.width, scene_.height}, background);
     text(28, 42, state.runtime.app, ink, scene_.width - 56, Font::Title);
@@ -539,6 +542,7 @@ void DemoUi::pageHeader(const ViewState& state, const std::string& title, bool c
     const int title_x=desktop?200:page_=="recognition"?104:118;
     if (camera_view && page_ == "camera") {
         // Float navigation over the preview; no header strip consumes camera space.
+        //
         // 导航直接叠加在预览上，不再用整条标题底色遮挡相机画面。
         button({16, 12, 86, 36}, "< Back", "back", 4, state.ready && (!state.busy || state.importing));
         const int settings_width = measure_("Settings", Font::Body) + 24;
@@ -579,6 +583,7 @@ void DemoUi::camera(const ViewState& s, Rect b) {
     scene_.box(b, 0x101a29);
     const bool search_page = page_ == "camera";
     // Preserve the two caption rows; halve only the bottom padding (28 -> 14 px).
+    //
     // 保留固定两行状态，仅将底部留白减半（28 -> 14 像素）。
     const int bottom_padding = search_page ? search_bottom_padding : 28;
     const int result_height = search_result_height + search_control_gap + search_button_height + bottom_padding;
@@ -596,6 +601,7 @@ void DemoUi::camera(const ViewState& s, Rect b) {
         const int radius = std::max(40, std::min(b.w * 40 / 100, (b.h - 240) / 2));
         // Match Android's centered prompt above the ring. Reserve both header
         // rows in landscape so the instruction never overlaps navigation.
+        //
         // 参考 Android，将提示居中放在圆框上方；横屏为两行导航预留空间，避免遮挡提示。
         const int cy = prompt_above ? std::max(b.h * 45 / 100, 144 + radius) : b.h * 45 / 100;
         const int top = cy - radius, bottom = cy + radius;
@@ -627,6 +633,7 @@ void DemoUi::camera(const ViewState& s, Rect b) {
     } else {
     // Camera feature pages share the kiosk renderer: the camera consumes the complete
     // portrait viewport and diagnostics stay in compact overlays.
+    //
     // 各相机功能页共用全屏竖向渲染器，诊断信息放在紧凑叠加层中。
     if (!search_page) scene_.box({b.x, b.y, b.w, 160}, dark);
     pageHeader(s, demoPage(page_)->title, true);
@@ -702,6 +709,7 @@ void DemoUi::camera(const ViewState& s, Rect b) {
 
 }
 // Reuse the existing workflow/confirmation state; only rearrange the desktop controls.
+//
 // 继续复用原工作流和确认状态，仅为横屏桌面重新排布控件。
 void DemoUi::desktopCamera(const ViewState& s, Rect b) {
     scene_.box(b,background);
@@ -1060,6 +1068,7 @@ void DemoUi::searchSettings(const ViewState& s, Rect b) {
     Rect parameters{wide ? b.x + column + gap : b.x, wide ? b.y : scope.y + scope.h + gap,
                     column, 192};
     // Keep every parameter in the scrollable form, with more space between groups.
+    //
     // 所有参数直接放入可滚动表单，参数分组之间增加留白。
     Rect more{parameters.x, parameters.y + parameters.h + 40, column, 192};
     search_settings_area_ = {b.x, b.y, b.w, std::max(80, b.h - 128)};
@@ -1067,6 +1076,7 @@ void DemoUi::searchSettings(const ViewState& s, Rect b) {
     search_settings_max_scroll_ = std::max(0, content_height - search_settings_area_.h);
     search_settings_scroll_ = std::clamp(search_settings_scroll_, 0, search_settings_max_scroll_);
     // Keep the Android-style sections scrollable while Apply/Reset stay fixed.
+    //
     // 分组表单参考 Android；仅滚动内容，应用/重置固定在底部，校验失败时定位到对应字段。
     if (!search_reveal_field_.empty()) {
         int top = (search_reveal_field_ == "search_threshold" ? parameters.y : more.y) + 72;
@@ -1239,6 +1249,7 @@ void DemoUi::imagePhotoControls(Rect preview, const ViewState& state, bool enabl
     const auto image=fitImage(preview,state.search_photo->width,state.search_photo->height);
     if(!image.w || !image.h)return;
     // Register face hit targets after the photo so a face click selects, while blank space opens the picker.
+    //
     // 人脸命中区位于照片控件之上；点击人脸只切换选择，点击空白区域仍可换图。
     const double sx=double(image.w)/state.search_photo->width,sy=double(image.h)/state.search_photo->height;
     for(size_t i=0;i<state.photo_search->faces.size();++i) {
@@ -1291,6 +1302,7 @@ void DemoUi::drawSearchResults(Rect panel, const char* mode, std::string summary
     std::replace(summary.begin(), summary.end(), '\n', ' ');
     std::replace(summary.begin(), summary.end(), '\r', ' ');
     // Keep the two row baselines fixed, with a larger result line.
+    //
     // 两行基线保持固定，结果行使用更大字号。
     text(panel.x + 18, panel.y + 24, mode, technology_green, panel.w - 36, mode_font);
     text(panel.x + 18, panel.y + 65, summary, red ? error_on_dark : text_on_dark,
@@ -1352,6 +1364,7 @@ void DemoUi::submitField(const ViewState& state) {
     else if ((field == "photo-a" || field == "photo-b") && !values_[field].empty()) action = "preview:" + field;
     if (action.empty()) { focused_.clear(); return; }
     // Use current field values: typing and Enter can arrive before the next paint.
+    //
     // 读取当前字段值，因为输入和回车可能先于下一次绘制到达。
     focused_.clear(); keyboard_focus_ = action; handle(action, state);
     if (!invalid_field_.empty()) { focused_ = invalid_field_; keyboard_focus_ = "field:" + focused_; cursor_ = values_[focused_].size(); }
@@ -1428,6 +1441,7 @@ bool DemoUi::showRecognitionResult(const ViewState& state, RecognitionResult res
 void DemoUi::requestClose(const ViewState& state) {
     if(!state.ready && state.failed){running_=false;return;}
     // A close event can arrive in the same batch as Save, before the worker snapshot becomes busy.
+    //
     // 关闭事件可能与保存同批到达，不能只依赖尚未更新的 busy 快照判断写入是否完成。
     const bool queued_write=std::any_of(commands_.begin(),commands_.end(),writesData);
     if(enrollment_saving_ || settings_pending_ || queued_write || state.writes_pending || (state.busy && !state.can_cancel && !state.importing)) {

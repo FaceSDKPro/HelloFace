@@ -2,6 +2,7 @@ import Foundation
 import HiFace
 
 /// Map stable SDK error codes to localized guidance instead of displaying low-level message text.
+///
 /// 根据稳定 SDK 错误码显示本地化提示，不直接展示底层错误文案。
 enum DemoErrorPresentation {
     static func message(for error: Error) -> String {
@@ -43,6 +44,7 @@ enum DemoErrorPresentation {
 
     /// Configuration, model, database, and lifecycle errors require fixing the cause; repeating the same
     /// request is ineffective.
+    ///
     /// 配置、模型、数据库和生命周期错误需要先修复原因，重复执行同一请求没有意义。
     static func isRetryable(_ error: HiFaceError) -> Bool {
         switch error.code {
@@ -54,6 +56,7 @@ enum DemoErrorPresentation {
     }
 
     /// Restart guided capture automatically only after a transient frame-processing failure.
+    ///
     /// 仅在偶发帧处理失败后自动重启引导采集。
     static func shouldRestartCapture(_ error: HiFaceError) -> Bool {
         error.code == .processingFailed

@@ -1,6 +1,7 @@
 import Foundation
 
 // Control SDK completion order while exercising the real Demo model; no photos or database are read.
+//
 // 仅控制 SDK 完成顺序，执行真实 Demo 模型；不读取照片或数据库。
 typealias CGImage = String
 struct HiFaceRGBAImage: Sendable {

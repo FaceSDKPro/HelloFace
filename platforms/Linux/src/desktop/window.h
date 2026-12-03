@@ -7,6 +7,7 @@ namespace hiface_linux_demo {
 // Xlib protocol errors arrive during a later sync, even if the issuing call
 // returned success. Only the optional request's own errors may become a fallback.
 // All Demo Xlib calls run on the UI thread; no other thread changes this handler.
+//
 // Xlib 协议错误会在后续同步时到达；只把本次可选请求的错误转为回退。
 // Demo 的 Xlib 调用均在 UI 线程，不存在其他线程修改全局错误处理器。
 template<class DisplayType, class ErrorEvent>
@@ -20,6 +21,7 @@ public:
     OptionalX11Request(DisplayType* display, SetHandler set_handler, Sync sync, NextRequest next_request)
         : display_(display), set_handler_(set_handler), sync_(sync), next_request_(next_request) {
         // Deliver earlier errors to their original handler before opening the trap.
+        //
         // 先让旧错误交给原处理器，不把其他绘制错误误当作可选能力失败。
         sync_(display_, 0);
         first_serial_ = next_request_(display_);
@@ -57,6 +59,7 @@ private:
         }
         // A null previous handler means Xlib's fatal default; do not swallow
         // unrelated protocol failures while an optional operation is pending.
+        //
         // 空的旧处理器代表 Xlib 的退出默认行为，不能吞掉无关协议错误。
         std::exit(EXIT_FAILURE);
     }

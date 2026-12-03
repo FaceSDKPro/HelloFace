@@ -21,6 +21,7 @@ constexpr int64_t kAnalysisIntervalMs = 125; // Target 8 FPS; actual rate is rep
 int storageError(const std::string& database, HiFaceStatus status) {
     if (status != HIFACE_STATUS_DATABASE_ERROR && status != HIFACE_STATUS_RESOURCE_EXHAUSTED) return 0;
     // Add a measured storage hint without replacing the SDK's original code.
+    //
     // 根据实际剩余空间补充存储提示，不替换 SDK 原始错误码。
     const auto parent = std::filesystem::path(database).parent_path();
     struct statvfs space{};
@@ -57,6 +58,7 @@ DesktopApp::DesktopApp(std::string models, std::string database, std::string dev
         worker_ = std::thread([this, models, database, device, smoke, assets] { run(models, database, device, smoke, assets); });
     } catch (...) {
         // A failed second start must join the first thread before unwinding.
+        //
         // 第二个线程启动失败时，先回收采集线程，再保留原异常交给界面处理。
         requestStop();
         if (capture_worker_.joinable()) capture_worker_.join();
@@ -88,6 +90,7 @@ void DesktopApp::post(Command command) {
     work_changed_.notify_one();
     if(command.type=="page") {
         // Navigation supersedes queued read-only work, never admitted database writes.
+        //
         // 切页丢弃旧的只读任务；已接受的数据库写入仍按顺序完成。
         commands_.erase(std::remove_if(commands_.begin(),commands_.end(),[](const Command& queued){
             return cancellable(queued);
@@ -123,6 +126,7 @@ void DesktopApp::post(Command command) {
         commands_.push_back(std::move(command)); return;
     }
     // Bound repeated key presses while a model call is in flight.
+    //
     // 模型调用执行期间限制重复按键产生的任务数量。
     if (commands_.size() < 32) {
         auto pending = std::make_shared<ViewState>(*state_); pending->busy = true; pending->can_cancel = cancellable(command); pending->visual_revision = ++visual_revision_;
@@ -331,6 +335,7 @@ void DesktopApp::captureLoop() {
             lighting.setActive(!smoke_ && request.white_light_until > cadence_now);
             // Both active and idle capture have deadlines. Sleep until the next
             // due stream instead of polling every millisecond between frames.
+            //
             // 活跃和待机采集都有截止时间；等待下一路到期，避免帧间每毫秒轮询。
             const auto next_capture = std::min(next_preview_capture, next_analysis_capture);
             if (cadence_now < next_capture) {
@@ -420,6 +425,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
     const auto read_version = [&] {
         // Read only sdkVersion from the loaded SDK's public profile API. A
         // failed query stays "unavailable"; the declared version is not actual.
+        //
         // 仅从已加载 SDK 的公开接口提取 sdkVersion；查询失败保持未知，不把声明版本当实际版本。
         char profile[4096]{}; size_t size = 0;
         if (hiface_linux_license_profile_v1(profile, sizeof(profile), &size) != HIFACE_STATUS_OK) return;
@@ -495,6 +501,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
         std::string page = "home", gallery_id, gallery_group, gallery_tag;
         // Android keeps the photo-search Activity beneath library management.
         // Retain its immutable result only while that child page is open.
+        //
         // 与 Android 一样，仅在人脸库子页打开期间保留图片搜索页的不可变结果。
         std::shared_ptr<Image> suspended_photo;
         std::shared_ptr<const ImageSearchReport> suspended_report;
@@ -562,6 +569,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 if (photo_command && command.request_id != photo_generation_) continue;
                 if (photo_command) photo_generation = command.request_id;
                 // Only an explicit camera/flow change replaces recovery intent.
+                //
                 // 镜像、元数据等操作及已取消的旧任务不能丢失断线前的搜索状态。
                 if (command.type == "page" || command.type == "connect" || command.type == "restart-camera" ||
                     command.type == "next" || command.type == "action" || command.type == "pause" ||
@@ -598,7 +606,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                         if (page == RgbIrSearchPage::route) stop_rgbir();
                         workflow.clearPageResults();
                         if ((v.at(0)=="verification" || v.at(0)=="liveness") && !command.fields.empty())
-                            workflow.applyRecognitionOptions(parseSettings(command.fields));
+                            workflow.applyFaceFlowOptions(parseSettings(command.fields));
                         page = v.at(0); analysis_fps = 0; analysis_frames = 0;
                         comparison_completed[0] = comparison_generations_[0]; comparison_completed[1] = comparison_generations_[1];
                         if (returning_to_photo) {
@@ -790,6 +798,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
             }
             const bool analyze = cameraPage(page) && workflow.mode() != 'P' && !workflow.importing() && !workflow.pendingEnrollment() && !workflow.resultPending();
             // A live camera with skipped detections must not keep an old idle decision.
+            //
             // 即使相机仍在出帧，连续未完成检测也要撤销旧的待机判断。
             search_power.expire(monotonicMilliseconds());
             const bool power_enabled = analyze && workflow.mode() == 'S' && !failed
@@ -811,6 +820,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                     try {
                         // Commit boxes, identity and same-frame liveness together below.
                         // A provisional Searching snapshot would erase them once per frame.
+                        //
                         // 下方一次性发布框、身份和本帧活体结果；中途发布 Searching 会导致逐帧闪烁。
                         const bool processed = workflow.process(*latest.analysis_frame);
                         if (processed) {
@@ -841,6 +851,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
             // Capture snapshots carry the newest preview independently. Only
             // copy the larger workflow/gallery state after actual work or the
             // one-second status heartbeat, not 33 times per second while idle.
+            //
             // 采集快照独立携带最新预览；仅在实际工作完成或一秒状态心跳时复制较大的工作流与库状态，不在空闲时每秒复制 33 次。
             if (now - last_publish >= 1000 || workflow_updated || (workflow.importing() && now - last_publish >= 30)) {
                 const auto capture = captureSnapshot();
@@ -903,6 +914,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 // Wake on a newly published frame even if it arrives just before
                 // next_analysis. The next loop can then wait for that deadline;
                 // otherwise the early notification is lost until another frame.
+                //
                 // 新帧即使略早于 next_analysis 也应唤醒，下一轮再等待识别截止时间；
                 // 否则会错过本次通知，一直多等到另一帧到达。
                 const auto waiting_sequence = capture_state_.analysis_sequence;

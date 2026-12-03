@@ -101,6 +101,7 @@ public final class FaceSearchOverlayView extends View {
         state.accept(frame, SystemClock.uptimeMillis());
         // Always use coordinates from the latest frame; retain scores and IDs only through brief, unambiguous
         // display association.
+        //
         // 坐标始终来自最新帧，分数和 ID 只允许沿用短时且无歧义的显示关联。
         if (transform == null) {
             transform = new Matrix(matrix);
@@ -139,6 +140,7 @@ public final class FaceSearchOverlayView extends View {
         state.complete(result, SystemClock.uptimeMillis());
         // complete may expire an old frame first; refresh once to clear drawn content before cancelling the
         // expiry task.
+        //
         // complete 可能先使旧帧到期；撤销到期任务前仍需刷新一次以清掉已绘制的内容。
         if (wasVisible || state.hasVisibleFaces()) {
             postInvalidateOnAnimation();
@@ -246,6 +248,7 @@ public final class FaceSearchOverlayView extends View {
             transform.mapRect(rect);
             // Widen display boxes by 10% on each side; SDK boxes and score associations still use original
             // coordinates.
+            //
             // 只改变显示宽度：左右各加 10%，SDK 检测框和评分关联仍使用原始坐标。
             rect.inset(-rect.width() * .10f, 0f);
             if (!RectF.intersects(rect, viewport)) {
@@ -272,6 +275,7 @@ public final class FaceSearchOverlayView extends View {
         }
         // Truncate ID and score lines independently so long business IDs do not crowd out similarity or
         // liveness scores.
+        //
         // ID 和评分分行截断，长业务 ID 不会挤掉相似度/活体分数。
         label = fitLabel(label, density);
         details = fitLabel(details, density);

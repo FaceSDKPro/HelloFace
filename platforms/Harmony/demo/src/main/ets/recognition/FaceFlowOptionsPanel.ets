@@ -1,8 +1,13 @@
 import { DemoL10n } from '../ui/DemoL10n';
 import { DemoTheme } from '../ui/DemoTheme';
 
+/**
+ * Shared options for standalone liveness and 1:1 verification.
+ *
+ * 独立活体与 1:1 验证共用的选项面板。
+ */
 @Component
-export struct RecognitionOptionsPanel {
+export struct FaceFlowOptionsPanel {
   @Link silent: boolean;
   @Link actionsEnabled: boolean;
   @Link actionMask: number;

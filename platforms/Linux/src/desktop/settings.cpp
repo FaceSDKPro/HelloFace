@@ -40,6 +40,7 @@ int initialUiRotation() {
     const std::string rotation = value ? value : "";
     if (rotation.empty() || rotation == "none" || rotation == "0") return 0;
     // Preserve the existing embedded-display aliases and their input mapping.
+    //
     // 保留已有嵌入式显示别名及其输入映射；数字表示顺时针角度。
     if (rotation == "left" || rotation == "ccw" || rotation == "90ccw" || rotation == "90") return 90;
     if (rotation == "right" || rotation == "cw" || rotation == "90cw" || rotation == "270") return 270;
