@@ -156,6 +156,7 @@ FaceWorkflow::~FaceWorkflow() {
 void FaceWorkflow::recount() { check(hiface_search_count_v1(database_.handle, nullptr, nullptr, &gallery_count), "count gallery"); }
 void FaceWorkflow::stop() {
     search_frame_image.reset();
+    recognition_result.reset();
     result_frame.reset();
     result_frame_jpeg.clear();
     result_frame_width = result_frame_height = 0;
@@ -345,10 +346,14 @@ void FaceWorkflow::finishFlow() {
     std::string message = outcome(result.outcome);
     if (result.flags & HIFACE_FLOW_RESULT_HAS_LIVENESS) message += " | liveness " + score(result.liveness_score);
     if (result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) message += " | similarity " + score(result.similarity);
-    if (finished_mode == 'V' && (result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY)) {
-        std::ostringstream percent; percent << std::fixed << std::setprecision(2) << result.similarity * 100;
-        message = std::string(result.outcome == HIFACE_FLOW_OUTCOME_PASSED ? "Verification passed: " : "Verification failed: ")
-                + reference_id + " | similarity " + percent.str() + "%";
+    if (finished_mode == 'V' || finished_mode == 'L') {
+        const bool verification = finished_mode == 'V';
+        RecognitionResult display{result.outcome, verification, verification ? reference_id : "", {}, {}};
+        if ((result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) && std::isfinite(result.similarity))
+            display.similarity = result.similarity;
+        if ((result.flags & HIFACE_FLOW_RESULT_HAS_LIVENESS) && std::isfinite(result.liveness_score))
+            display.liveness = result.liveness_score;
+        recognition_result = std::move(display);
     }
     // Core requires an output buffer for its crop. Only enrollment needs to retain it in the Demo.
     if ((finished_mode == 'C' || finished_mode == 'E') && (result.flags & HIFACE_FLOW_RESULT_HAS_PREVIEW))
@@ -398,7 +403,7 @@ void FaceWorkflow::previewComparisonPhoto(bool first, const std::string& path, c
     (first ? comparison_first_feature_ : comparison_second_feature_) = feature;
     status = !failure.empty() ? failure : comparison_first_ready && comparison_second_ready ? "Photos ready. Click Compare." : "Photo ready. Choose the other photo.";
 }
-std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool completed) {
+std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool completed, bool multi_search) {
     std::vector<Box> boxes;
     boxes.reserve(std::min<uint32_t>(result.face_count, HIFACE_SEARCH_MAX_FACES));
     for (uint32_t i = 0; i < std::min<uint32_t>(result.face_count, HIFACE_SEARCH_MAX_FACES); ++i) {
@@ -409,7 +414,7 @@ std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool comp
             result.end_reason == HIFACE_SEARCH_END_TIMEOUT);
         const bool matched = completed && result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND &&
             face.threshold_passed && face.face_id[0];
-        Box box{face.x, face.y, face.width, face.height, "Searching...", matched, {}};
+        Box box{face.x, face.y, face.width, face.height, multi_search ? "" : "Searching...", matched, {}};
         if (matched) box.face_id.assign(face.face_id, strnlen(face.face_id, sizeof(face.face_id)));
         if (completed && face.has_similarity && std::isfinite(face.similarity)) box.similarity = face.similarity;
         if (completed && result.has_liveness_score && std::isfinite(result.liveness_score)) box.liveness = result.liveness_score;
@@ -426,11 +431,8 @@ std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool comp
         else if (rejected || (completed && face.has_similarity && !face.threshold_passed)) {
             box.label = "Unknown"; box.search_mark = SearchMark::Rejected;
         }
-        if (!matched && completed && face.has_similarity && std::isfinite(face.similarity)) box.label += " " + score(face.similarity);
-        box.points.reserve(HIFACE_FACE_LANDMARK_FLOAT_COUNT / 2);
-        for (size_t j = 0; j < HIFACE_FACE_LANDMARK_FLOAT_COUNT; j += 2)
-            if (std::isfinite(face.landmarks[j]) && std::isfinite(face.landmarks[j+1]))
-                box.points.push_back({face.landmarks[j], face.landmarks[j+1]});
+        if (!box.label.empty() && !matched && completed && face.has_similarity && std::isfinite(face.similarity))
+            box.label += " " + score(face.similarity);
         boxes.push_back(std::move(box));
     }
     return boxes;
@@ -451,8 +453,8 @@ bool FaceWorkflow::process(const CameraFrame& input) {
         check(hiface_search_batch_read_v1(raw, &result), "read camera search");
         if (result.end_reason != HIFACE_SEARCH_END_NONE)
             search_frame_image = copySearchFrameImage(session_.handle, raw, result.frame_id);
-        boxes = searchBoxes(result);
-        status = cameraSearchStatus(result);
+        boxes = searchBoxes(result, true, settings_.search_multi);
+        status = cameraSearchStatus(result, settings_.search_multi);
     } else {
         std::array<HiFaceFaceV1, HIFACE_MAX_FACES> faces{};
         HiFaceFrameResultV1 result{}; result.struct_size = sizeof(result); result.faces = faces.data(); result.capacity = faces.size();

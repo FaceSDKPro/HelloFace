@@ -6,8 +6,6 @@
 #include "face_photo_store.h"
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
-#include <sstream>
 
 namespace hiface_demo {
 std::shared_ptr<const Image> bgraImage(Image image) {
@@ -83,7 +81,7 @@ void App::run() {
             reference_draft.clear(); state.pending_reference = false;
         };
         auto clear_flow_result = [&] {
-            state.flow_summary.clear(); state.flow_frame.reset();
+            state.recognition_result.reset(); state.flow_frame.reset();
         };
         GalleryListing listing;
         std::string enrollment_notice;
@@ -612,7 +610,8 @@ void App::run() {
                 if (frame_generation != generation) continue;
                 // A queued navigation request must invalidate the old page even if
                 // it arrived between the worker's flow-cancel check and this frame.
-                auto update = sdk->process(frame, [&] { return !stopping_ && frame_generation == generation; });
+                auto update = sdk->process(frame, [&] { return !stopping_ && frame_generation == generation; },
+                                           state.settings.search.multi_face);
                 if (stopping_ || frame_generation != generation) continue;
                 if (update.skipped) { if (preview_due) publish(state); continue; }
                 state.analysis_at_ms = captured_ms;
@@ -646,18 +645,8 @@ void App::run() {
                     if (isFaceFlowPage(state.settings.page)) {
                         state.error = false;
                         state.flow_passed = update.matched;
-                        const auto& result = update.result->metadata;
-                        std::ostringstream summary;
-                        summary << flowOutcomeText(result.outcome);
-                        // Standalone liveness has no reference even if the app retains one for verification.
-                        if (state.settings.page == Page::Verification && !state.reference_id.empty())
-                            summary << "\nFace ID: " << state.reference_id;
-                        summary << std::fixed << std::setprecision(2);
-                        if ((result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) && std::isfinite(result.similarity))
-                            summary << u8"\n相似度 " << result.similarity * 100 << '%';
-                        if ((result.flags & HIFACE_FLOW_RESULT_HAS_LIVENESS) && std::isfinite(result.liveness_score))
-                            summary << u8"\n活体分数 " << result.liveness_score;
-                        state.flow_summary = summary.str();
+                        state.recognition_result = recognitionResultText(update.result->metadata,
+                            state.settings.page == Page::Verification, state.reference_id);
                         // Convert once on the worker and share the image with the inline result card.
                         state.flow_frame.reset();
                         if (!update.result->frame.rgba.empty()) {

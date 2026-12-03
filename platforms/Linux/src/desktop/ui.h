@@ -86,15 +86,17 @@ private:
     //
     // 活体/验证共用的展示状态，包含技术错误及用户取消。
     enum class DemoFlowOutcome { Passed, Rejected, Error, Canceled };
-    // Owned inline face-flow message/status plus a shared terminal-frame display image.
+    // Inline face-flow text and fields plus a shared terminal-frame display image.
     //
     // 独立持有的行内人脸流程文案/状态及共享结束帧展示图。
     struct FaceFlowInlineResult {
         std::string message;
         DemoFlowOutcome outcome;
         std::shared_ptr<const Image> frame;
+        std::string reference_id, reason, similarity, liveness;
     };
     bool showFaceFlowResult(const ViewState& state, FaceFlowInlineResult result);
+    FaceFlowInlineResult faceFlowResult(const ViewState& state) const;
     DemoSettings faceFlowSettings(const ViewState& state, bool verification) const;
     void uvcCameraFaceSearch(const ViewState& state, Rect bounds);
     void uvcSettingsDialog(const ViewState& state);

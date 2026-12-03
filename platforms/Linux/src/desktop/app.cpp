@@ -100,6 +100,7 @@ void DesktopApp::post(Command command) {
         auto pending=std::make_shared<ViewState>(*state_);pending->busy=true;pending->can_cancel=true;pending->failed=false;pending->visual_revision=++visual_revision_;
         pending->status = "Changing page...";
         pending->flow_result_pending = false;
+        pending->recognition_result.reset();
         pending->flow_result_frame.reset();
         state_ = std::move(pending); commands_.push_back(std::move(command)); return;
     }
@@ -873,6 +874,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 state->duplicate_enrollment_id = workflow.duplicate_enrollment_id;
                 state->flow_result_pending = workflow.resultPending(); state->flow_result_generation = workflow.flow_result_generation; state->result_title = workflow.result_title;
                 state->flow_result_can_retry = workflow.result_can_retry; state->flow_result_passed = workflow.result_passed;
+                state->recognition_result = workflow.recognition_result;
                 state->flow_result_frame = workflow.result_frame;
                 state->comparison_first_processing = comparison_completed[0] != comparison_generations_[0];
                 state->comparison_second_processing = comparison_completed[1] != comparison_generations_[1];

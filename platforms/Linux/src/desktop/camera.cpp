@@ -166,13 +166,27 @@ RgaPreview& rgaPreview() {
     static RgaPreview instance;
     return instance;
 }
+enum class FrameUse { preview, analysis, paired_analysis };
+
+// Compact each I420 plane in place. Every output sample covers the same 2x2
+// source region, preserving the field of view used for RGB/IR correspondence.
+void halvePlane(const uint8_t* source, int width, int height, uint8_t* output) {
+    for (int y = 0; y < height; y += 2) {
+        const auto* top = source + y * width;
+        const auto* bottom = top + width;
+        for (int x = 0; x < width; x += 2)
+            *output++ = static_cast<uint8_t>((top[x] + top[x + 1] + bottom[x] + bottom[x + 1] + 2) / 4);
+    }
+}
+
 void convertCameraFrame(const uint8_t* pixels, size_t size, int width, int height, int stride, uint32_t format,
                         HiFaceYuvRangeV1 range, HiFaceYuvMatrixV1 matrix, bool infrared, int rotation,
-                        CameraFrame& frame, bool preview) {
+                        CameraFrame& frame, FrameUse use) {
     if (infrared) {
         infraredFrame(pixels, size, width, height, stride, format == V4L2_PIX_FMT_YUYV, rotation, frame);
         return;
     }
+    const bool preview = use == FrameUse::preview;
     if (format == V4L2_PIX_FMT_YUYV)
         yuyvFrame(pixels, size, width, height, stride, range, matrix, frame, preview);
     else if (format == V4L2_PIX_FMT_NV12 || format == V4L2_PIX_FMT_NV21)
@@ -181,6 +195,17 @@ void convertCameraFrame(const uint8_t* pixels, size_t size, int width, int heigh
         const auto image = decodeJpeg(pixels, size);
         require(image.width == width && image.height == height, "Camera JPEG dimensions differ from negotiated video size");
         rgbaFrame(image, frame, preview);
+    }
+    if (use == FrameUse::paired_analysis && width == 1280 && height == 720) {
+        auto* y = frame.i420.data();
+        const int area = width * height;
+        const int reduced_area = area / 4;
+        halvePlane(y, width, height, y);
+        halvePlane(y + area, width / 2, height / 2, y + reduced_area);
+        halvePlane(y + area + area / 4, width / 2, height / 2, y + reduced_area + reduced_area / 4);
+        frame.width = width / 2;
+        frame.height = height / 2;
+        frame.i420.resize(reduced_area * 3 / 2);
     }
     if (rotation == 270) rotateFrameCounterClockwise(frame);
     else if (rotation == 90) rotateFrameClockwise(frame);
@@ -361,7 +386,7 @@ bool Camera::readAnalysis(CameraFrame& frame) { return waitForFrame(0) && readFr
 bool Camera::readRaw(RawCameraFrame& frame) { return streaming_ && readFrame(nullptr, 0, 0, true, &frame); }
 void Camera::decodeAnalysis(const RawCameraFrame& raw, CameraFrame& frame) {
     convertCameraFrame(raw.bytes.data(), raw.bytes.size(), raw.width, raw.height, raw.stride, raw.format,
-        raw.range, raw.matrix, raw.infrared, raw.rotation, frame, false);
+        raw.range, raw.matrix, raw.infrared, raw.rotation, frame, FrameUse::paired_analysis);
     frame.monotonic_timestamp_ms = raw.monotonic_timestamp_ms;
 }
 void CameraFrame::expandInfraredRgba() {
@@ -390,7 +415,7 @@ void Camera::decodePreview(const RawCameraFrame& raw, CameraFrame& frame) {
         }
     }
     convertCameraFrame(raw.bytes.data(), raw.bytes.size(), raw.width, raw.height, raw.stride, raw.format,
-        raw.range, raw.matrix, raw.infrared, raw.rotation, frame, true);
+        raw.range, raw.matrix, raw.infrared, raw.rotation, frame, FrameUse::preview);
     if (raw.infrared) frame.expandInfraredRgba();
     frame.monotonic_timestamp_ms = raw.monotonic_timestamp_ms;
 }
@@ -485,7 +510,8 @@ bool Camera::readFrame(CameraFrame* frame, int preview_width, int preview_height
                 format_ == V4L2_PIX_FMT_NV21, range_, matrix_, preview_width, preview_height, static_cast<int>(rotation_), *frame);
         } else {
             convertCameraFrame(pixels, payload, width_, height_, stride_, format_, range_, matrix_,
-                infrared_, static_cast<int>(rotation_), *frame, !analysis_only || format_ == V4L2_PIX_FMT_MJPEG);
+                infrared_, static_cast<int>(rotation_), *frame,
+                (!analysis_only || format_ == V4L2_PIX_FMT_MJPEG) ? FrameUse::preview : FrameUse::analysis);
         }
         if (frame) frame->monotonic_timestamp_ms = timestamp;
     } catch (...) { request(fd_, VIDIOC_QBUF, &buffer); throw; }

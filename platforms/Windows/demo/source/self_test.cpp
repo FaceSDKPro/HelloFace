@@ -27,16 +27,43 @@ struct TemporaryDirectory {
 }
 void runSelfTest() {
     {
+        HiFaceFlowResultV1 result{};
+        result.outcome = HIFACE_FLOW_OUTCOME_PASSED;
+        result.flags = HIFACE_FLOW_RESULT_HAS_SIMILARITY | HIFACE_FLOW_RESULT_HAS_LIVENESS;
+        result.similarity = .875f;
+        auto summary = recognitionResultText(result, true, "person-001");
+        require(summary.title == u8"验证通过" && summary.reference_id == "person-001" &&
+                summary.similarity == "87.50%" && summary.liveness == "0.0000",
+            "Use Android verification fields and preserve real zero liveness scores");
+        result.outcome = HIFACE_FLOW_OUTCOME_NOT_MATCHED;
+        result.flags = 0;
+        summary = recognitionResultText(result, true, "person-001");
+        require(summary.title == u8"验证未通过" && summary.similarity == u8"—" && summary.liveness.empty(),
+            "An absent Android verification similarity uses a dash; absent liveness has no row");
+        result.outcome = HIFACE_FLOW_OUTCOME_FINAL_CAPTURE_TIMEOUT;
+        result.flags = HIFACE_FLOW_RESULT_HAS_SIMILARITY;
+        summary = recognitionResultText(result, false, "person-001");
+        require(summary.reason.find(u8"最终采样未完成") != std::string::npos && summary.reference_id.empty() &&
+                summary.similarity.empty() && summary.liveness.empty(),
+            "Standalone liveness must show the terminal reason without identity fields or invented scores");
+    }
+    {
         Update update; update.searching = true;
         HiFaceSearchCameraFaceV1 face{};
         face.has_similarity = face.threshold_passed = 1; face.similarity = .9f;
         std::copy_n("person-001", 11, face.face_id);
         update.faces = {face};
+        update.search_progress = HIFACE_SEARCH_STAGE_SEARCHING;
+        require(searchStatusText(update, true).empty() && !searchStatusText(update).empty() &&
+                searchFaceText(update, face, true).empty(),
+            "M:N must suppress transient progress in both the result caption and the face overlay");
+        update.search_progress = HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL;
+        require(searchStatusText(update, true).empty(), "M:N must suppress progress between successful rounds");
         require(!searchFaceAccepted(update, face), "A candidate must not be presented as a confirmed identity");
         require(bestSearchMatchCaption(update, true).empty(), "Pending samples must not enter the result caption");
         require(bestSearchScoreCaption(update, true).empty(), "Pending samples must not enter diagnostic captions");
         update.matched = true; update.end_reason = HIFACE_SEARCH_END_MATCH_FOUND;
-        require(searchFaceAccepted(update, face) && searchFaceText(update, face).find("person-001") != std::string::npos,
+        require(searchFaceAccepted(update, face) && searchFaceText(update, face, true).find("person-001") != std::string::npos,
             "A completed match must identify the accepted person");
         update.faces.push_back(face); update.faces.back().threshold_passed = 0;
         require(!searchFaceAccepted(update, update.faces.back()) && searchStatusText(update).find("1 / 2") != std::string::npos,
@@ -62,7 +89,7 @@ void runSelfTest() {
         update = {}; update.searching = true; update.search_progress = HIFACE_SEARCH_STAGE_EMPTY_GALLERY;
         require(searchStatusText(update).find(u8"范围") != std::string::npos, "Empty scoped gallery must explain the active range");
         update.search_progress = HIFACE_SEARCH_STAGE_FACE_TOO_SMALL;
-        require(searchStatusText(update).find(u8"靠近") != std::string::npos, "Small-face progress must give actionable guidance");
+        require(searchStatusText(update, true).find(u8"靠近") != std::string::npos, "Small-face progress must give actionable guidance");
         update.paused = true;
         require(bestSearchScoreCaption(update, true).empty(), "Paused search must clear diagnostic captions");
         require(searchStatusText(update).find(u8"暂停") != std::string::npos, "Paused search must not claim continued recognition");

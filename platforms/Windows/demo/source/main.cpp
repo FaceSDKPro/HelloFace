@@ -5,6 +5,7 @@
 #include "image_search_view.h"
 #include "enrollment_draft.h"
 #include "search_power.h"
+#include "ui_geometry.h"
 #include "workflow_state.h"
 #include "face_photo_store.h"
 #include <unordered_map>
@@ -114,7 +115,7 @@ struct Ui {
     // Avoid posting duplicate navigation while a flow result is on its way back to the recognition page.
     bool recognition_return_pending = false;
     DemoFlowOutcome recognition_outcome = DemoFlowOutcome::Canceled;
-    std::wstring recognition_result_message;
+    RecognitionResultText recognition_result;
     std::shared_ptr<const Image> recognition_result_frame;
     UiRect recognition_strip;
     std::optional<ReferencePress> reference_press;
@@ -492,9 +493,12 @@ RecognitionLayout recognitionGeometry(const Ui& ui) {
         return hasRecognitionAction(window,verification) ? RecognitionActions::Selected : RecognitionActions::Empty;
     };
     const auto& frame = ui.recognition_result_frame;
+    const auto& result = ui.recognition_result;
+    const int fields = !result.reference_id.empty() + !result.similarity.empty() + !result.liveness.empty();
+    const int summary_height = 72 + fields * 26 + (result.reason.empty() ? 0 : 58);
     return {MulDiv(client.right,96,ui.theme.dpi),MulDiv(client.bottom,96,ui.theme.dpi),
-        !ui.recognition_result_message.empty(),actionState(true),actionState(false),
-        !ui.rendered_reference_ids.empty(),ui.scroll,frame ? frame->width : 0,frame ? frame->height : 0};
+        !result.title.empty(),actionState(true),actionState(false),
+        !ui.rendered_reference_ids.empty(),ui.scroll,frame ? frame->width : 0,frame ? frame->height : 0,summary_height};
 }
 int scrollTarget(HWND scrollbar, int code, int current, int line, int page) {
     switch (code) {
@@ -876,7 +880,7 @@ void update(Ui& ui) {
         PostMessageW(window, WM_COMMAND, MAKEWPARAM(ConfirmReplacement, BN_CLICKED), 0);
     }
     if (current_view && !ui.recognition_return_pending && isFaceFlowPage(ui.page) && !state->busy && !state->flow_active &&
-        (state->error || (!state->flow_summary.empty() && state->flow_completion > ui.handled_flow_completion))) {
+        (state->error || (state->recognition_result && state->flow_completion > ui.handled_flow_completion))) {
         // Return after this control update. The handler must recheck the worker snapshot.
         ui.recognition_return_pending = PostMessageW(window, WM_COMMAND, MAKEWPARAM(ShowFlowResult, BN_CLICKED), 0) != 0;
     }
@@ -918,11 +922,13 @@ void update(Ui& ui) {
         else if (state->paused || !state->camera_open || state->search_population == 0)
             detail << (state->paused ? L"已暂停；恢复后重新识别。" : !state->search_population
                 ? L"当前范围没有人员；请录入或检查分组/标签。" : L"打开摄像头开始搜索。");
-        else if (!ui.search_overlay_fresh) detail << L"等待新的识别结果…";
+        else if (!ui.search_overlay_fresh) {
+            if (!options.multi_face) detail << L"等待新的识别结果…";
+        }
         else if (state->update.faces.empty()) detail << widen(state->update.message);
         else {
             const auto best = bestSearchScoreCaption(state->update, !options.multi_face && options.liveness, chineseUi());
-            detail << widen(best.empty() ? searchStatusText(state->update) : best);
+            detail << widen(best.empty() ? searchStatusText(state->update, options.multi_face) : best);
         }
         const auto full=mode.str()+L"\r\n"+detail.str();
         if(full!=ui.last_search_results){
@@ -1020,20 +1026,50 @@ void paint(Ui& ui) {
         IntersectClipRect(dc,px(view.viewport.left),px(view.viewport.top),px(view.viewport.right),px(view.viewport.bottom));
         auto nativeRect = [&](UiRect area) { return rect(area.left,area.top,area.width(),area.height()); };
         constexpr UINT wrapped = DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS;
-        if (!ui.recognition_result_message.empty()) {
+        if (!ui.recognition_result.title.empty()) {
             const auto& result = view.result;
             card(dc,nativeRect(result),colors::surface,colors::line,px(16));
             const auto status = ui.recognition_outcome;
-            label(dc,ui.recognition_result_message.c_str(),nativeRect(view.result_summary),ui.theme.recognition,
-                status == DemoFlowOutcome::Passed ? colors::success : status == DemoFlowOutcome::Canceled ? colors::muted : colors::error,
-                wrapped);
+            const auto color = status == DemoFlowOutcome::Passed ? RGB(7,122,99) :
+                status == DemoFlowOutcome::Canceled ? colors::muted : colors::error;
+            const auto wash = status == DemoFlowOutcome::Passed ? RGB(230,244,239) :
+                status == DemoFlowOutcome::Canceled ? colors::background : RGB(255,239,237);
+            const auto& text = view.result_summary;
+            const auto& display = ui.recognition_result;
+            const auto title = widen(display.title);
+            SIZE title_size{};
+            const auto previous_font = SelectObject(dc,ui.theme.title);
+            GetTextExtentPoint32W(dc,title.c_str(),static_cast<int>(title.size()),&title_size);
+            SelectObject(dc,previous_font);
+            const int title_right = std::min(text.right,text.left+MulDiv(title_size.cx,96,ui.theme.dpi)+18);
+            card(dc, nativeRect({text.left-4,text.top,title_right,text.top+36}), wash, wash, px(8));
+            label(dc,title.c_str(),nativeRect({text.left+6,text.top,title_right-6,text.top+36}),
+                ui.theme.title,color,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            int row = text.top + 40;
+            const int label_width = display.liveness.empty() ? 62 : 108;
+            auto field = [&](const wchar_t* name, const std::string& value) {
+                if (value.empty()) return;
+                label(dc,name,nativeRect({text.left,row,text.left+label_width,row+24}),ui.theme.recognition,colors::muted);
+                label(dc,widen(value).c_str(),nativeRect({text.left+label_width,row,text.right,row+24}),
+                    ui.theme.recognition,colors::ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+                row += 26;
+            };
+            field(L"Face ID",display.reference_id);
+            if (!display.reason.empty()) {
+                label(dc,widen(display.reason).c_str(),nativeRect({text.left,row+4,text.right,row+56}),
+                    ui.theme.recognition,color,wrapped);
+                row += 58;
+            }
+            field(L"相似度",display.similarity);
+            field(L"静默活体分数",display.liveness);
             if (ui.recognition_result_frame && view.result_frame.width() > 0)
                 bitmap(dc, *ui.recognition_result_frame, nativeRect(view.result_frame));
         }
         for (const bool verification : {true,false}) {
             const auto& a = verification ? view.verification : view.liveness;
             card(dc,nativeRect(a.bounds),colors::surface,colors::line,px(16));
-            label(dc,verification ? L"1:1人脸验证+活体检测" : L"独立活体检测",nativeRect(a.title),ui.theme.title,colors::ink);
+            label(dc,verification ? L"1:1人脸验证+活体检测" : L"独立活体检测",nativeRect(a.title),ui.theme.title,
+                verification ? colors::ink : RGB(7,122,99));
             if (!verification) {
                 auto passive = a.passive;
                 const int description_top = passive.top + 24;
@@ -1140,14 +1176,27 @@ void paint(Ui& ui) {
                 && state->view_generation==ui.app.generation && searchOverlayFresh(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(),state->preview_at_ms,state->analysis_at_ms));
             for (size_t i = 0; show_search && (ui.page==Page::Search||ui.page==Page::Detection) && i < state->update.faces.size(); ++i) {
                 const auto& face = state->update.faces[i];
+                if (!std::isfinite(face.x) || !std::isfinite(face.y) || !std::isfinite(face.width) ||
+                    !std::isfinite(face.height) || face.width <= 0 || face.height <= 0) continue;
+                auto x = [&](float value) { return fit.x + static_cast<int>((state->settings.mirror ? state->preview->width - value : value) * fit.scale); };
+                auto y = [&](float value) { return fit.y + static_cast<int>(value * fit.scale); };
+                int left, right;
+                if (detection) {
+                    left = x(face.x);
+                    right = x(face.x + face.width);
+                    if (left > right) std::swap(left, right);
+                } else {
+                    const auto [start, end] = cameraSearchHorizontalBounds(face.x, face.width, state->preview->width,
+                                                                           fit.width, fit.scale, state->settings.mirror);
+                    if (start >= end) continue;
+                    left = fit.x + start;
+                    right = fit.x + end;
+                }
                 const bool passed = ui.page == Page::Search ? searchFaceAccepted(state->update, face) : state->update.matched;
                 const bool rejected = ui.page == Page::Search && (state->update.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED
                     || state->update.end_reason == HIFACE_SEARCH_END_TIMEOUT || state->update.end_reason == HIFACE_SEARCH_END_MATCH_FOUND);
                 const auto color = passed ? RGB(40,220,90) : ui.page!=Page::Search ? RGB(255,190,40) : rejected ? RGB(255,120,120) : RGB(174,184,198);
                 const auto pen = CreatePen(PS_SOLID, px(2), color); const auto previous_pen = SelectObject(dc, pen);
-                auto x = [&](float value) { return fit.x + static_cast<int>((state->settings.mirror ? state->preview->width - value : value) * fit.scale); };
-                auto y = [&](float value) { return fit.y + static_cast<int>(value * fit.scale); };
-                int left = x(face.x), right = x(face.x + face.width); if (left > right) std::swap(left, right);
                 const int top = y(face.y);
                 if (!detection || show_boxes) Rectangle(dc,left,top,right,y(face.y + face.height));
                 if (show_boxes && std::isfinite(face.confidence) && face.confidence >= 0 && face.confidence <= 1) {
@@ -1158,7 +1207,7 @@ void paint(Ui& ui) {
                     fill(dc,tag,colors::canvas);
                     label(dc,score.c_str(),tag,ui.theme.body,colors::text_on_dark,DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 }
-                if (i < state->update.details.size()) {
+                if (detection && i < state->update.details.size()) {
                     const auto& detail = state->update.details[i];
                     const auto contours=detectionContours(detail.mesh);
                     for(int pass=0;pass<2;++pass){
@@ -1179,8 +1228,9 @@ void paint(Ui& ui) {
                     SelectObject(dc,prior_pen);SelectObject(dc,dot_brush);DeleteObject(dot_pen);
                 }
                 if (face.has_similarity) {
-                    const auto label = widen(ui.page == Page::Search ? searchFaceText(state->update, face) : std::string(face.face_id) + " " + std::to_string(face.similarity));
-                    TextOutW(dc, left, y(face.y) - px(22), label.c_str(), static_cast<int>(label.size()));
+                    const auto label = widen(detection ? std::string(face.face_id) + " " + std::to_string(face.similarity)
+                        : searchFaceText(state->update, face, state->settings.search.multi_face));
+                    if (!label.empty()) TextOutW(dc, left, top - px(22), label.c_str(), static_cast<int>(label.size()));
                 }
                 SelectObject(dc, previous_pen); DeleteObject(pen);
             }
@@ -1189,7 +1239,7 @@ void paint(Ui& ui) {
                 RECT guide = area;
                 if (guided && !state->update.message.empty()) {
                     RECT hint{area.left+px(12),area.top+px(8),area.right-px(12),area.top+px(70)};
-                    card(dc,hint,colors::canvas,RGB(68,88,116),px(12));
+                    card(dc,hint,colors::canvas,state->error ? colors::error_on_dark : RGB(89,183,164),px(12));
                     InflateRect(&hint,-px(12),-px(2));
                     if (state->flow_active && state->view_generation == ui.app.generation && state->update.action_deadline_ms) {
                         const auto seconds = (std::max<int64_t>(0,state->update.action_deadline_ms-flowClockMs())+999)/1000;
@@ -1207,7 +1257,8 @@ void paint(Ui& ui) {
                 }
                 const int size = std::min(guide.right-guide.left,guide.bottom-guide.top)*3/4;
                 const int cx = (guide.left+guide.right)/2, cy = (guide.top+guide.bottom)/2;
-                const auto pen=CreatePen(PS_SOLID,px(3),RGB(103,173,91));const auto previous_pen=SelectObject(dc,pen);
+                const auto pen=CreatePen(PS_SOLID,px(3),guided ? RGB(67,219,176) : RGB(103,173,91));
+                const auto previous_pen=SelectObject(dc,pen);
                 const auto previous_brush=SelectObject(dc,GetStockObject(NULL_BRUSH));
                 if (size > 0) Ellipse(dc,cx-size/2,cy-size/2,cx+size/2,cy+size/2);
                 SelectObject(dc,previous_pen);SelectObject(dc,previous_brush);DeleteObject(pen);
@@ -1487,7 +1538,7 @@ bool configureFlowDraft(Ui& ui,bool verification){
     auto& draft=ui.drafts[static_cast<size_t>(verification?Page::Verification:Page::Liveness)];
     draft.actions=std::move(selected);draft.action_preset=actions?7:0;
     draft.silent=verification?checked(window,RecognitionSilent):true;
-    ui.recognition_result_message.clear();
+    ui.recognition_result = {};
     ui.recognition_result_frame.reset();
     ui.parameter_notice.clear(); return true;
 }
@@ -1496,9 +1547,9 @@ void action(Ui& ui, int id, int notification);
 // Return a liveness/verification outcome to the menu and reveal its inline result card.
 //
 // 将活体/验证终态返回主页，并滚动显示行内结果卡片。
-void showFaceFlowResult(Ui& ui, DemoFlowOutcome outcome, std::wstring message,
+void showFaceFlowResult(Ui& ui, DemoFlowOutcome outcome, RecognitionResultText result,
     std::shared_ptr<const Image> frame = {}) {
-    ui.recognition_result_message = std::move(message);
+    ui.recognition_result = std::move(result);
     ui.recognition_outcome = outcome;
     ui.recognition_result_frame = std::move(frame);
     action(ui,NavBase+static_cast<int>(Page::Recognition),BN_CLICKED);
@@ -1544,13 +1595,13 @@ void action(Ui& ui, int id, int notification) {
         if ((ui.return_after_save || ui.return_after_reference) && ui.pending_command) return;
         if (ui.app.current()->importing && MessageBoxW(window, L"停止导入并返回上一级？已保存的批次会保留。", L"停止导入并返回", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
         if (isFaceFlowPage(ui.page)) {
-            showFaceFlowResult(ui,DemoFlowOutcome::Canceled,L"本次检测已取消。");
+            showFaceFlowResult(ui,DemoFlowOutcome::Canceled,{u8"检测已取消", {}, {}, {}, {}});
             return;
         }
         id = NavBase + static_cast<int>(ui.history.parent(ui.page));
     }
     if (id == Cancel && isFaceFlowPage(ui.page)) {
-        showFaceFlowResult(ui,DemoFlowOutcome::Canceled,L"本次检测已取消。");
+        showFaceFlowResult(ui,DemoFlowOutcome::Canceled,{u8"检测已取消", {}, {}, {}, {}});
         return;
     }
     if (ui.page == Page::Home && id >= HomeBase && id < HomeBase + kFeatureCount)
@@ -1565,7 +1616,7 @@ void action(Ui& ui, int id, int notification) {
         previous.id = text(window, PersonId); previous.group = text(window, Group); previous.tag = text(window, Tag);
         const auto next_page = static_cast<Page>(id - NavBase), old_page = ui.page;
         if (old_page == Page::Recognition && next_page == Page::Home) {
-            ui.recognition_result_message.clear();
+            ui.recognition_result = {};
             ui.recognition_result_frame.reset();
         }
         if(next_page==Page::Verification)send(window,ReferenceChoice,CB_SETCURSEL,-1,0);
@@ -1600,7 +1651,7 @@ void action(Ui& ui, int id, int notification) {
         layout(ui);
         ui.pending_command = ui.app.current()->fatal ? 0 : ui.app.enqueue({Action::EnterPage, std::move(settings), {}, 0});
         update(ui);
-        if (ui.page==Page::Recognition && ui.recognition_result_message.empty() && IsWindowEnabled(child(window,RecognitionSilent)))
+        if (ui.page==Page::Recognition && ui.recognition_result.title.empty() && IsWindowEnabled(child(window,RecognitionSilent)))
             SetFocus(child(window,RecognitionSilent));
         else if (ui.page==Page::Home) SetFocus(child(window,HomeBase+std::max(0,homeIndex(old_page))));
         else SetFocus(child(window, Back));
@@ -1686,13 +1737,15 @@ void action(Ui& ui, int id, int notification) {
             const auto state=ui.app.current();
             if (!isFaceFlowPage(ui.page) || state->settings.page != ui.page ||
                 state->view_generation != ui.app.generation || state->flow_active || state->busy) break;
-            if (!state->error && (state->flow_summary.empty() || state->flow_completion <= ui.handled_flow_completion)) break;
+            if (!state->error && (!state->recognition_result || state->flow_completion <= ui.handled_flow_completion)) break;
             // Only consume a completion once the current page can display it.
             ui.handled_flow_completion = state->flow_completion;
             const auto outcome = state->error || state->fatal ? DemoFlowOutcome::Error
                 : state->flow_passed ? DemoFlowOutcome::Passed : DemoFlowOutcome::Rejected;
-            showFaceFlowResult(ui, outcome, widen(state->flow_summary.empty() ? state->update.message : state->flow_summary),
-                outcome == DemoFlowOutcome::Error ? nullptr : state->flow_frame);
+            if (outcome == DemoFlowOutcome::Error)
+                showFaceFlowResult(ui, outcome, {u8"检测出错", {}, state->update.message, {}, {}});
+            else
+                showFaceFlowResult(ui, outcome, *state->recognition_result, state->flow_frame);
             break;
         }
         case SaveReference: {

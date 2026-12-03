@@ -58,6 +58,7 @@ struct ViewState {
     bool flow_result_pending = false;
     bool flow_result_can_retry = true;
     bool flow_result_passed = false;
+    std::optional<RecognitionResult> recognition_result;
     std::shared_ptr<const Image> flow_result_frame; // Shared unchanged between workflow and result card.
     std::string duplicate_enrollment_id, result_title;
     std::vector<GalleryEntry> captured_faces;

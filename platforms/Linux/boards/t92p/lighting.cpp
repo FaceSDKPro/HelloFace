@@ -69,10 +69,12 @@ struct CameraLighting::Board {
 
     bool setActive(bool active, bool shutdown = false) noexcept {
         if (!state.shouldWrite(active, shutdown)) return state.isApplied(active);
-        // A 250 us pulse on the board's 1 ms PWM period preserves the 25% cap.
-        if (active && writeValue(duty, 250000) && writeValue(enable, 1)) {
+        // t92p-lighting.sh configures a 1 ms period; sysfs accepts nanoseconds.
+        constexpr int white_duty_percent = 70;
+        constexpr int white_duty_ns = 1'000'000 * white_duty_percent / 100;
+        if (active && writeValue(duty, white_duty_ns) && writeValue(enable, 1)) {
             state.applied(true);
-            std::fprintf(stderr, "[Lighting] white=25%%\n");
+            std::fprintf(stderr, "[Lighting] white=%d%%\n", white_duty_percent);
             return true;
         }
         const bool disabled = writeValue(enable, 0);

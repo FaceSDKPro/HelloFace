@@ -232,25 +232,37 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
     const auto old_clip = scene_.clip; scene_.clip = scene_.clip.intersect(r);
     scene_.image(image_rect, data->data(), iw, ih, mirror, camera && camera->x11_bgrx);
     scene_.clip = scene_.clip.intersect(image_rect);
+    const bool rgb_search = camera && page_ == "camera";
     for (const auto& box : boxes) {
         const bool detection = page_ == "detection";
         const uint32_t box_color = box.search_mark == SearchMark::Pending ? 0xa4b4c9 :
             box.search_mark == SearchMark::Rejected ? 0xff3c3c : box.search_mark == SearchMark::Matched ? 0x28dc64 : technology_green;
         if (!detection) {
-        const int x = image_rect.x + int((mirror ? iw - box.x - box.width : box.x) * scale), y = image_rect.y + int(box.y * scale);
-        const int bw = std::max(1, int(box.width * scale)), bh = std::max(1, int(box.height * scale));
-        const auto visible = Rect{x, y, bw, bh}.intersect(scene_.clip);
-        if (!visible.w || !visible.h) continue;
-        const int stroke = box.selected ? 6 : 4;
-        scene_.box({x, y, bw, stroke}, box_color);
-        scene_.box({x, y + bh - stroke, bw, stroke}, box_color);
-        scene_.box({x, y, stroke, bh}, box_color);
-        scene_.box({x + bw - stroke, y, stroke, bh}, box_color);
-        const int label_width = std::min(scene_.clip.w, std::max(bw, measure_(box.label, Font::Title) + 20));
-        const int label_x = std::clamp(x, scene_.clip.x, scene_.clip.x + scene_.clip.w - label_width);
-        const int label_y = std::max(scene_.clip.y, y - 36);
-        scene_.box({label_x, label_y, label_width, 34}, dark, 5);
-        text(label_x + 10, label_y + 25, box.label, text_on_dark, label_width - 20, Font::Title);
+            const double left = mirror ? iw - double(box.x) - box.width : box.x;
+            int x = image_rect.x + int(left * scale);
+            int bw = std::max(1, int(box.width * scale));
+            if (rgb_search) {
+                const int padding = std::lround(box.width * scale / 10.0);
+                const int start = std::clamp(int(std::lround(left * scale)) - padding, 0, image_rect.w);
+                const int end = std::clamp(int(std::lround((left + box.width) * scale)) + padding, 0, image_rect.w);
+                x = image_rect.x + start;
+                bw = end - start;
+            }
+            const int y = image_rect.y + int(box.y * scale), bh = std::max(1, int(box.height * scale));
+            const auto visible = Rect{x, y, bw, bh}.intersect(scene_.clip);
+            if (!visible.w || !visible.h) continue;
+            const int stroke = std::min({bw, bh, box.selected ? 6 : 4});
+            scene_.box({x, y, bw, stroke}, box_color);
+            scene_.box({x, y + bh - stroke, bw, stroke}, box_color);
+            scene_.box({x, y, stroke, bh}, box_color);
+            scene_.box({x + bw - stroke, y, stroke, bh}, box_color);
+            if (!box.label.empty()) {
+                const int label_width = std::min(scene_.clip.w, std::max(bw, measure_(box.label, Font::Title) + 20));
+                const int label_x = std::clamp(x, scene_.clip.x, scene_.clip.x + scene_.clip.w - label_width);
+                const int label_y = std::max(scene_.clip.y, y - 36);
+                scene_.box({label_x, label_y, label_width, 34}, dark, 5);
+                text(label_x + 10, label_y + 25, box.label, text_on_dark, label_width - 20, Font::Title);
+            }
         } else {
             // Project selected Android contour edges through the same preview/mirror transform.
             for (int pass = 0; pass < 2; ++pass) for (const auto& line : box.contours) {
@@ -262,7 +274,7 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
             }
         }
         const int point_size = detection ? 5 : 7;
-        for (const auto& point : box.points) if (point.x >= 0 && point.x < iw && point.y >= 0 && point.y < ih) {
+        for (const auto& point : box.points) if (!rgb_search && point.x >= 0 && point.x < iw && point.y >= 0 && point.y < ih) {
             const int point_x = image_rect.x + int((mirror ? iw - point.x : point.x) * scale);
             const int point_y = image_rect.y + int(point.y * scale);
             scene_.dot(point_x, point_y, point_size, detection ? 0x9c27b0 : box_color);
@@ -323,15 +335,22 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
         + strip_height + (pager_height ? pager_height + 2 : 0) + enrollment_gap + enrollment_height + verification_bottom_padding;
     const int live_height = options_height(false, live_actions, live_empty) + start_gap + start_height + inset;
     const int cards_height=wide?std::max(verify_height,live_height):verify_height+live_height+12;
-    constexpr int result_gap = 12, summary_height = 64, text_left = 26, min_text_width = 152;
+    constexpr int result_gap = 12, text_left = 30, min_text_width = 206;
+    constexpr int field_step = 26, reason_height = 62;
     constexpr int preview_width = 160, preview_height = 120;
     const int card_right = b.w - 12;
-    const int width_limit = std::clamp(card_right - text_left - result_gap - min_text_width - summary_height / 2,
+    const int width_limit = std::clamp(card_right - text_left - result_gap - min_text_width - 36,
         0, preview_width);
     const Image* frame = recognition_result_ ? recognition_result_->frame.get() : nullptr;
     const Rect fitted = frame && width_limit > 0
         ? fitImage({0, 0, width_limit, preview_height}, frame->width, frame->height) : Rect{};
-    const int result_height = recognition_result_ ? std::max(summary_height, fitted.h + 2 * result_gap) : 0;
+    int result_height = 0;
+    if (recognition_result_) {
+        const auto& result = *recognition_result_;
+        const int field_count = !result.reference_id.empty() + !result.similarity.empty() + !result.liveness.empty();
+        const int summary_height = 64 + field_count * field_step + (result.reason.empty() ? 0 : reason_height);
+        result_height = std::max(summary_height, fitted.h + 2 * result_gap);
+    }
     // Align the fitted pixels on the right. Letterboxing inside the preview must not change the gap.
     const int preview_inset = (result_height - fitted.h) / 2;
     const int preview_right = card_right - preview_inset;
@@ -349,7 +368,8 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
     auto options=[&](Rect area,bool verification,bool actions,bool empty){
         const std::string prefix=verification?"recognition:verify:":"recognition:live:";
         card(area);
-        wrap(area.x+inset,area.y+title_top,verification?verify_title:"Liveness Detection",ink,area.w-inset*2,2,Font::Large);
+        wrap(area.x+inset,area.y+title_top,verification?verify_title:chinese?u8"独立活体检测":"Liveness Detection",
+            verification ? ink : accent,area.w-inset*2,2,Font::Large);
         int y=area.y+options_top;
         if(verification){
             y+=title_wrap+verification_title_gap;
@@ -428,10 +448,34 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
         const int result_top = top + cards_height + result_gap;
         card({12, result_top, b.w - 24, result_height});
         const int text_right = fitted.w ? preview_right - fitted.w - result_gap : b.w - text_left;
-        const int text_top = result_top + (result_height - summary_height) / 2;
         const auto color = result.outcome == DemoFlowOutcome::Passed ? accent :
             result.outcome == DemoFlowOutcome::Canceled ? muted : danger;
-        wrap(text_left, text_top + 20, result.message, color, text_right - text_left, 2, touch ? Font::Body : Font::Small);
+        const auto wash = result.outcome == DemoFlowOutcome::Passed ? tint :
+            result.outcome == DemoFlowOutcome::Canceled ? 0xf0f1f4 : 0xffefed;
+        const int text_width = text_right - text_left;
+        const auto heading_font = measure_(result.message, Font::LargeBold) <= text_width - 8 ? Font::LargeBold : Font::Body;
+        const int heading_width = std::min(text_width + 8, measure_(result.message, heading_font) + 24);
+        scene_.box({text_left - 8, result_top + 12, heading_width, 36}, wash, 8);
+        text(text_left, result_top + 37, result.message, color, text_width - 8, heading_font);
+        int row = result_top + 68;
+        const auto detail_font = touch ? Font::Body : Font::Small;
+        const char* similarity_label = chinese ? u8"相似度" : "Similarity";
+        const char* liveness_label = chinese ? u8"静默活体分数" : "Passive liveness score";
+        const int label_width = std::max({result.reference_id.empty() ? 0 : measure_("Face ID", detail_font),
+            result.similarity.empty() ? 0 : measure_(similarity_label, detail_font),
+            result.liveness.empty() ? 0 : measure_(liveness_label, detail_font)});
+        const int value_x = text_left + std::min(label_width + 12, text_width - 64);
+        auto field = [&](const char* label, const std::string& value) {
+            if (value.empty()) return;
+            text(text_left, row, label, muted, value_x - text_left - 6, detail_font);
+            text(value_x, row, value, ink, text_right - value_x, detail_font);
+            row += field_step;
+        };
+        field("Face ID", result.reference_id);
+        if (!result.reason.empty())
+            row += wrap(text_left, row, result.reason, color, text_width, 3, detail_font) + 5;
+        field(similarity_label, result.similarity);
+        field(liveness_label, result.liveness);
         if (frame && fitted.w > 0)
             scene_.image({preview_right - fitted.w, result_top + preview_inset, fitted.w, fitted.h},
                 frame->rgba.data(), frame->width, frame->height, false);
@@ -611,7 +655,8 @@ void DemoUi::camera(const ViewState& s, Rect b) {
             const double dy = y + 1 - cy;
             const int extent = int(std::sqrt(std::max(0.0, double(radius)*radius-dy*dy)));
             scene_.box({0,y,cx-extent,2},background); scene_.box({cx+extent,y,b.w-cx-extent,2},background);
-            scene_.box({cx-extent,y,2,2},border); scene_.box({cx+extent-2,y,2,2},border);
+            const auto guide_color = prompt_above ? accent : border;
+            scene_.box({cx-extent,y,2,2},guide_color); scene_.box({cx+extent-2,y,2,2},guide_color);
         }
         button({16,12,86,40},"< Back","back",0,s.ready && !s.busy,Font::Caption);
         text(118,38,demoPage(page_)->title,ink,b.w-260,Font::Title);
@@ -713,7 +758,8 @@ void DemoUi::camera(const ViewState& s, Rect b) {
 // 继续复用原工作流和确认状态，仅为横屏桌面重新排布控件。
 void DemoUi::desktopCamera(const ViewState& s, Rect b) {
     scene_.box(b,background);
-    const bool guided=page_=="capture" || page_=="enrollment" || page_=="verification" || page_=="liveness";
+    const bool recognition_flow = page_ == "verification" || page_ == "liveness";
+    const bool guided=page_=="capture" || page_=="enrollment" || recognition_flow;
     const bool navigate=s.ready && !s.importing && !s.pending_enrollment && (!s.busy || s.can_cancel);
     button({16,12,86,36},"< Back","back",0,navigate);
     button({110,12,74,36},"Home","go-home",0,navigate);
@@ -740,16 +786,27 @@ void DemoUi::desktopCamera(const ViewState& s, Rect b) {
         const int radius=std::max(32,std::min(preview.w,preview.h)/2-24),cx=preview.x+preview.w/2,cy=preview.y+preview.h/2;
         for(int y=preview.y;y<preview.y+preview.h;y+=2){const double dy=y+1-cy;const int extent=std::abs(dy)<radius?int(std::sqrt(double(radius)*radius-dy*dy)):0;
             scene_.box({preview.x,y,cx-extent-preview.x,2},background);scene_.box({cx+extent,y,preview.x+preview.w-cx-extent,2},background);
-            if(extent){scene_.box({cx-extent,y,2,2},border);scene_.box({cx+extent-2,y,2,2},border);}}
+            if(extent){
+                const auto guide_color = recognition_flow ? accent : border;
+                scene_.box({cx-extent,y,2,2},guide_color);scene_.box({cx+extent-2,y,2,2},guide_color);
+            }}
     }
     const int x=side.x+16,w=side.w-32;
     const auto panel_y=[&](int offset){return side.y+int(offset*std::min(1.0,side.h/462.0));};
     text(x,panel_y(30),s.image_first?"Photo result":s.mode=='P'?"Search paused":demoPage(page_)->title,ink,w,Font::Large);
     const std::string dimensions = live ? std::to_string(s.frame->width)+" × "+std::to_string(s.frame->height)+" · " : "";
-    text(x,panel_y(64),"Preview: "+dimensions+number(s.fps)+" FPS",muted,w);
-    text(x,panel_y(94),"Analysis: "+number(s.analysis_fps)+" FPS / "+number(s.milliseconds)+" ms",muted,w,Font::Small);
-    text(x,panel_y(126),page_=="detection"?"Faces: "+std::to_string(s.liveBoxes().size()):"Library: "+std::to_string(s.count),accent,w);
-    wrap(x,panel_y(168),s.failed?errorPresentation(s).summary:page_=="camera" && s.count==0?"Your library is empty. Enroll a face or import features from Face library.":friendly(s.status),s.failed?danger:accent,w,side.h<440?3:5,Font::Body);
+    if (recognition_flow) {
+        const int prompt_top = panel_y(54);
+        const int prompt_height = std::min(92, std::max(54, panel_y(242) - prompt_top));
+        scene_.box({x,prompt_top,w,prompt_height},s.failed ? 0xffefed : tint,10);
+        wrap(x+12,prompt_top+24,s.failed ? errorPresentation(s).summary : friendly(s.status),
+            s.failed ? danger : accent,w-24,prompt_height >= 84 ? 4 : 2,Font::Body);
+    } else {
+        text(x,panel_y(64),"Preview: "+dimensions+number(s.fps)+" FPS",muted,w);
+        text(x,panel_y(94),"Analysis: "+number(s.analysis_fps)+" FPS / "+number(s.milliseconds)+" ms",muted,w,Font::Small);
+        text(x,panel_y(126),page_=="detection"?"Faces: "+std::to_string(s.liveBoxes().size()):"Library: "+std::to_string(s.count),accent,w);
+        wrap(x,panel_y(168),s.failed?errorPresentation(s).summary:page_=="camera" && s.count==0?"Your library is empty. Enroll a face or import features from Face library.":friendly(s.status),s.failed?danger:accent,w,side.h<440?3:5,Font::Body);
+    }
     if(page_=="camera") {
         const bool liveness=!s.settings.search_multi && s.settings.search_liveness;
         text(x,panel_y(280),s.settings.search_multi?"M:N | Liveness off":liveness?"1:N | Liveness on":"1:N | Liveness off",muted,w,Font::Small);
@@ -1425,7 +1482,7 @@ void DemoUi::back(const ViewState& state) {
         return;
     }
     if (parent == "recognition" && (page_ == "verification" || page_ == "liveness")) {
-        showFaceFlowResult(state, {"Detection canceled", DemoFlowOutcome::Canceled, {}});
+        showFaceFlowResult(state, {chineseLabels() ? u8"检测已取消" : "Detection canceled", DemoFlowOutcome::Canceled, {}, {}, {}, {}, {}});
         return;
     }
     page(parent, state);
@@ -1437,6 +1494,47 @@ bool DemoUi::showFaceFlowResult(const ViewState& state, FaceFlowInlineResult res
     recognition_result_ = std::move(result);
     reveal_recognition_result_ = true;
     return true;
+}
+DemoUi::FaceFlowInlineResult DemoUi::faceFlowResult(const ViewState& state) const {
+    const bool chinese = chineseLabels();
+    if (state.failed)
+        return {chinese ? u8"检测出错" : "Detection error", DemoFlowOutcome::Error, {}, {}, errorPresentation(state).summary, {}, {}};
+    const auto status = state.flow_result_passed ? DemoFlowOutcome::Passed : DemoFlowOutcome::Rejected;
+    FaceFlowInlineResult display{state.status, status, state.flow_result_frame, {}, {}, {}, {}};
+    if (!state.recognition_result) return display;
+
+    const auto& result = *state.recognition_result;
+    if (result.verification) display.reference_id = result.reference_id;
+    if (result.verification &&
+        (result.outcome == HIFACE_FLOW_OUTCOME_PASSED || result.outcome == HIFACE_FLOW_OUTCOME_NOT_MATCHED)) {
+        display.message = result.outcome == HIFACE_FLOW_OUTCOME_PASSED
+            ? (chinese ? u8"验证通过" : "Verification passed") : (chinese ? u8"验证未通过" : "Verification failed");
+        display.similarity = result.similarity ? number(*result.similarity * 100.f, 2) + "%" : u8"—";
+    } else if (result.outcome == HIFACE_FLOW_OUTCOME_PASSED) {
+        display.message = chinese ? u8"活体检测通过" : "Liveness detection passed";
+    } else {
+        display.message = chinese ? u8"活体检测未通过" : "Liveness detection failed";
+        switch (result.outcome) {
+            case HIFACE_FLOW_OUTCOME_SPOOF_DETECTED:
+                display.reason = chinese ? u8"疑似非真人" : "Suspected spoof"; break;
+            case HIFACE_FLOW_OUTCOME_NO_FACE_TIMEOUT:
+                display.reason = chinese ? u8"等待人脸超时" : "Timed out waiting for a face"; break;
+            case HIFACE_FLOW_OUTCOME_FACE_LOST:
+                display.reason = chinese ? u8"目标人脸已离开画面" : "The face left the frame"; break;
+            case HIFACE_FLOW_OUTCOME_MULTIPLE_FACES:
+                display.reason = chinese ? u8"画面中出现多张人脸" : "Multiple faces detected"; break;
+            case HIFACE_FLOW_OUTCOME_ACTION_TIMEOUT:
+                display.reason = chinese ? u8"指定动作超时" : "Action timed out"; break;
+            case HIFACE_FLOW_OUTCOME_FINAL_CAPTURE_TIMEOUT:
+                display.reason = chinese ? u8"最终采样未完成，请保持正脸并重试" : "Final capture incomplete. Keep your face forward and try again."; break;
+            case HIFACE_FLOW_OUTCOME_NOT_MATCHED:
+                display.message = chinese ? u8"验证未通过" : "Verification failed";
+                display.reason = chinese ? u8"不是同一个人" : "Different people"; break;
+            default: break;
+        }
+    }
+    if (result.liveness) display.liveness = number(*result.liveness, 4);
+    return display;
 }
 void DemoUi::requestClose(const ViewState& state) {
     if(!state.ready && state.failed){running_=false;return;}
@@ -2164,9 +2262,7 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
     }
     if (cameraPage(page_) && state.flow_result_pending && state.flow_result_generation > flow_result_generation_) {
         if (page_ == "verification" || page_ == "liveness") {
-            const auto outcome = state.failed ? DemoFlowOutcome::Error :
-                state.flow_result_passed ? DemoFlowOutcome::Passed : DemoFlowOutcome::Rejected;
-            if (showFaceFlowResult(state, {state.status, outcome, state.flow_result_frame}))
+            if (showFaceFlowResult(state, faceFlowResult(state)))
                 flow_result_generation_ = state.flow_result_generation;
         } else {
             flow_result_generation_ = state.flow_result_generation;

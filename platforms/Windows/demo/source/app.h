@@ -28,7 +28,8 @@ struct Snapshot {
     std::vector<Person> people;
     std::unordered_map<std::string, std::shared_ptr<const Image>> face_photos;
     std::vector<std::string> reference_ids;
-    std::string reference_id, comparison_error_a, comparison_error_b, flow_summary;
+    std::string reference_id, comparison_error_a, comparison_error_b;
+    std::optional<RecognitionResultText> recognition_result;
     std::shared_ptr<const Image> flow_frame; // Full terminal frame in display-ready BGRA.
     std::optional<float> comparison_similarity;
     std::array<bool, 2> comparison_slot_ready{};

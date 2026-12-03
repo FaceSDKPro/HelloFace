@@ -34,12 +34,16 @@ struct Update : hiface::FrameUpdate {
     std::string message;
     int64_t action_deadline_ms = 0;
 };
+struct RecognitionResultText {
+    std::string title, reference_id, reason, similarity, liveness;
+};
+RecognitionResultText recognitionResultText(const HiFaceFlowResultV1& result, bool verification, std::string reference_id);
 std::string flowOutcomeText(HiFaceFlowOutcomeV1 outcome);
 bool searchFaceAccepted(const Update& update, const HiFaceSearchCameraFaceV1& face);
-std::string searchFaceText(const Update& update, const HiFaceSearchCameraFaceV1& face);
+std::string searchFaceText(const Update& update, const HiFaceSearchCameraFaceV1& face, bool multi_search = false);
 std::string bestSearchMatchCaption(const Update& update, bool include_liveness);
 std::string bestSearchScoreCaption(const Update& update, bool include_liveness, bool chinese = false);
-std::string searchStatusText(const Update& update);
+std::string searchStatusText(const Update& update, bool multi_search = false);
 // Worker-thread SDK calls and presentation text. Capture only returns a draft;
 // App confirms persistence through EnrollmentDraft or ReferenceDraft.
 //
@@ -64,7 +68,7 @@ public:
     // pass/reject results, and no person is saved here.
     //
     // 同步借用工作线程持有的帧，将 SDK 结构化输出转成展示值；有效性回调可阻止过期任务，跳帧/取消与终态通过/拒绝不同，此处不保存人员。
-    Update process(const CameraFrame& frame, const std::function<bool()>& is_current = {});
+    Update process(const CameraFrame& frame, const std::function<bool()>& is_current = {}, bool multi_search = false);
     Update detectDetailed(const Image& image, uint32_t maximum, bool detailed);
     std::optional<ImageSearchResult> searchImage(const Image& image, const std::function<bool()>& current = {}) {
         return searchPhoto(client_, database_, image, current);

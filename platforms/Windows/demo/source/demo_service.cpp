@@ -40,11 +40,47 @@ std::string flowOutcomeText(HiFaceFlowOutcomeV1 outcome) {
     }
 }
 
+RecognitionResultText recognitionResultText(const HiFaceFlowResultV1& result, bool verification, std::string reference_id) {
+    RecognitionResultText display;
+    const bool passed = result.outcome == HIFACE_FLOW_OUTCOME_PASSED;
+    if (verification) display.reference_id = std::move(reference_id);
+    auto score = [](float value, int digits) {
+        std::ostringstream text;
+        text.imbue(std::locale::classic());
+        text << std::fixed << std::setprecision(digits) << value;
+        return text.str();
+    };
+    if (verification && (passed || result.outcome == HIFACE_FLOW_OUTCOME_NOT_MATCHED)) {
+        display.title = passed ? u8"验证通过" : u8"验证未通过";
+        display.similarity = (result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) && std::isfinite(result.similarity)
+            ? score(result.similarity * 100.f, 2) + "%" : u8"—";
+    } else if (passed) {
+        display.title = u8"活体检测通过";
+    } else {
+        display.title = u8"活体检测未通过";
+        switch (result.outcome) {
+            case HIFACE_FLOW_OUTCOME_SPOOF_DETECTED: display.reason = u8"疑似非真人"; break;
+            case HIFACE_FLOW_OUTCOME_NO_FACE_TIMEOUT: display.reason = u8"等待人脸超时"; break;
+            case HIFACE_FLOW_OUTCOME_FACE_LOST: display.reason = u8"目标人脸已离开画面"; break;
+            case HIFACE_FLOW_OUTCOME_MULTIPLE_FACES: display.reason = u8"画面中出现多张人脸"; break;
+            case HIFACE_FLOW_OUTCOME_ACTION_TIMEOUT: display.reason = u8"指定动作超时"; break;
+            case HIFACE_FLOW_OUTCOME_FINAL_CAPTURE_TIMEOUT: display.reason = u8"最终采样未完成，请保持正脸并重试"; break;
+            case HIFACE_FLOW_OUTCOME_NOT_MATCHED: display.title = u8"验证未通过"; display.reason = u8"不是同一个人"; break;
+            default: break;
+        }
+    }
+    if ((result.flags & HIFACE_FLOW_RESULT_HAS_LIVENESS) && std::isfinite(result.liveness_score))
+        display.liveness = score(result.liveness_score, 4);
+    return display;
+}
+
 bool searchFaceAccepted(const Update& update, const HiFaceSearchCameraFaceV1& face) {
     return update.searching && update.matched && update.end_reason == HIFACE_SEARCH_END_MATCH_FOUND
         && face.has_similarity && face.threshold_passed && face.face_id[0];
 }
-std::string searchFaceText(const Update& update, const HiFaceSearchCameraFaceV1& face) {
+std::string searchFaceText(const Update& update, const HiFaceSearchCameraFaceV1& face, bool multi_search) {
+    if (multi_search && update.end_reason == HIFACE_SEARCH_END_NONE && (!face.has_similarity || face.threshold_passed))
+        return {};
     std::ostringstream text;
     if (update.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED) text << u8"活体未通过 · 不确认身份";
     else if (searchFaceAccepted(update, face)) {
@@ -79,7 +115,7 @@ std::string bestSearchMatchCaption(const Update& update, bool include_liveness) 
         text << ", Liveness=" << update.liveness_score;
     return text.str();
 }
-std::string searchStatusText(const Update& update) {
+std::string searchStatusText(const Update& update, bool multi_search) {
     if (update.paused) return u8"搜索已暂停，恢复后重新识别";
     if (update.search_progress == HIFACE_SEARCH_STAGE_EMPTY_GALLERY) return u8"当前搜索范围没有人员，请先录入或检查分组、标签";
     if (update.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED) return u8"活体未通过，本轮不确认身份";
@@ -88,10 +124,12 @@ std::string searchStatusText(const Update& update) {
         for (const auto& face : update.faces) if (searchFaceAccepted(update, face)) ++matched;
         return u8"已识别 " + std::to_string(matched) + u8" / " + std::to_string(update.faces.size()) + u8" 张人脸";
     }
-    if (update.search_progress == HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL) return u8"成功间隔中，稍后开始下一轮识别";
+    if (update.search_progress == HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL)
+        return multi_search ? "" : u8"成功间隔中，稍后开始下一轮识别";
     if (update.search_progress == HIFACE_SEARCH_STAGE_FACE_TOO_SMALL) return u8"人脸太小，请靠近摄像头";
     if (update.end_reason == HIFACE_SEARCH_END_TIMEOUT) return u8"本轮未找到匹配人员，继续搜索";
-    return update.faces.empty() ? u8"请正对镜头" : u8"正在搜索，尚未确认身份";
+    if (update.faces.empty()) return u8"请正对镜头";
+    return multi_search ? "" : u8"正在搜索，尚未确认身份";
 }
 std::string bestSearchScoreCaption(const Update& update, bool include_liveness, bool chinese) {
     const auto matched = bestSearchMatchCaption(update, include_liveness);
@@ -132,7 +170,7 @@ void DemoService::cancelFlow() {
 // Translate structured SDK outcomes; never persist a person while processing a frame.
 //
 // 逐帧调用只解释 SDK 状态，人员保存必须由确认命令执行。
-Update DemoService::process(const CameraFrame& frame, const std::function<bool()>& current) {
+Update DemoService::process(const CameraFrame& frame, const std::function<bool()>& current, bool multi_search) {
     Update update;
     const auto frame_at_ms = flowClockMs();
     static_cast<hiface::FrameUpdate&>(update) = client_.process(frame, current);
@@ -150,7 +188,7 @@ Update DemoService::process(const CameraFrame& frame, const std::function<bool()
     } else if (update.paused) update.message = u8"搜索已暂停";
     else if (!update.searching) update.message = u8"检测到 " + std::to_string(update.faces.size()) + u8" 张人脸";
     else {
-        update.message = searchStatusText(update);
+        update.message = searchStatusText(update, multi_search);
         if (update.has_liveness) update.message += u8" | 活体=" + std::to_string(update.liveness_score);
     }
     return update;

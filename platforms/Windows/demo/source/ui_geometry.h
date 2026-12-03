@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <utility>
 
 namespace hiface_demo {
 // Device-pixel geometry shared by drawing, pointer hit testing and scrolling.
@@ -15,6 +16,16 @@ struct UiRect {
     int height() const { return std::max(0, bottom - top); }
     bool contains(int x, int y) const { return x >= left && x < right && y >= top && y < bottom; }
 };
+
+// Expand both sides by the same rounded number of preview pixels.
+inline std::pair<int, int> cameraSearchHorizontalBounds(double face_x, double face_width, int source_width,
+                                                        int preview_width, double scale, bool mirror) {
+    const double left = mirror ? source_width - face_x - face_width : face_x;
+    const int padding = std::lround(face_width * scale / 10.0);
+    const int start = std::clamp(int(std::lround(left * scale)) - padding, 0, preview_width);
+    const int end = std::clamp(int(std::lround((left + face_width) * scale)) + padding, 0, preview_width);
+    return {start, end};
+}
 // Action-selection state controlling recognition-card challenge rows and helper text; geometry uses
 // logical pixels before DPI scaling.
 //
@@ -80,9 +91,9 @@ struct RecognitionLayout {
     RecognitionCardLayout liveness{0, 0, 240, false, RecognitionActions::Disabled};
     int content_height = 0;
     RecognitionLayout(int width, int height, bool has_result, RecognitionActions verify_actions, RecognitionActions live_actions,
-        bool has_references, int scroll = 0, int image_width = 0, int image_height = 0) {
+        bool has_references, int scroll = 0, int image_width = 0, int image_height = 0, int summary_height = 72) {
         constexpr int gap = 12;
-        const int result_height = image_width > 0 && image_height > 0 ? 146 : 116;
+        const int result_height = std::max(summary_height, image_width > 0 && image_height > 0 ? 146 : 72);
         viewport = {12, 72, width - 12, std::max(73, height - 54)};
         const bool wide = width >= 900;
         const int verify_height = RecognitionCardLayout(0, 0, 240, true, verify_actions, has_references).bounds.height();

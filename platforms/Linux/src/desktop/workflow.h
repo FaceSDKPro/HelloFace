@@ -29,7 +29,14 @@ struct Box {
     std::optional<float> similarity, liveness;
 };
 std::vector<Box> detectionBoxes(const HiFaceFaceV1* faces, uint32_t count);
-std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool completed = true);
+std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool completed = true, bool multi_search = false);
+
+struct RecognitionResult {
+    HiFaceFlowOutcomeV1 outcome;
+    bool verification;
+    std::string reference_id;
+    std::optional<float> similarity, liveness;
+};
 // Worker-thread coordinator owning the SDK session and search/reference database connections. UI code
 // reads published state and submits commands through DesktopApp; all methods here are serialized on its
 // workflow thread.
@@ -140,6 +147,7 @@ public:
     std::string reference_id;
     std::vector<GalleryEntry> captured_faces;
     std::string duplicate_enrollment_id, result_title;
+    std::optional<RecognitionResult> recognition_result;
     std::shared_ptr<const Image> result_frame; // Optional RGBA view for verification/liveness cards.
     // All guided flows expose the same Core JPEG; empty/zero means no image for this result.
     std::vector<uint8_t> result_frame_jpeg;

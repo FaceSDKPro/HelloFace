@@ -148,6 +148,9 @@ void runSearch(const std::string& database, const RgbIrSettings& settings, Camer
         bool has_face = false;
         bool ir_only_face = false;
         if (sample) {
+            if (diagnostics && stats.accepted == 0)
+                std::fprintf(stderr, "[RGB/IR] SDK input: RGB=%dx%d IR=%dx%d\n",
+                    rgb_frame.width, rgb_frame.height, ir_frame.width, ir_frame.height);
             ++stats.accepted;
             const auto ir_status = sample->infrared.input_status;
             stats.ir_passed += ir_status == HIFACE_SEARCH_IR_PASSED;

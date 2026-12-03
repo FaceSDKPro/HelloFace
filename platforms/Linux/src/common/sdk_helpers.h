@@ -88,7 +88,7 @@ inline void check(HiFaceStatus status, const char* operation) {
         throw DemoError{std::string(operation) + ": " + statusName(status) + " (" + std::to_string(status) + ")", status};
 }
 
-inline const char* cameraSearchStatus(const HiFaceSearchCameraResultV1& result) {
+inline const char* cameraSearchStatus(const HiFaceSearchCameraResultV1& result, bool quiet_progress = false) {
     switch (result.end_reason) {
         case HIFACE_SEARCH_END_MATCH_FOUND: return "Match found";
         case HIFACE_SEARCH_END_TIMEOUT: return "No match (timeout)";
@@ -99,8 +99,8 @@ inline const char* cameraSearchStatus(const HiFaceSearchCameraResultV1& result) 
     switch (result.progress) {
         case HIFACE_SEARCH_STAGE_EMPTY_GALLERY: return "No faces in scope";
         case HIFACE_SEARCH_STAGE_FACE_TOO_SMALL: return "Move closer";
-        case HIFACE_SEARCH_STAGE_SEARCHING: return "Searching...";
-        case HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL: return "Waiting...";
+        case HIFACE_SEARCH_STAGE_SEARCHING: return quiet_progress ? "" : "Searching...";
+        case HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL: return quiet_progress ? "" : "Waiting...";
         default: return "No face";
     }
 }
