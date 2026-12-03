@@ -88,7 +88,7 @@ git clone --depth 1 --single-branch https://github.com/FaceSDKPro/HelloFace.git
 
 邮箱联系：[FaceAISDK.Service@gmail.com](mailto:FaceAISDK.Service@gmail.com)
 
-如果HelloFace 能帮到你, 请你尊贵的手点点赞加个 ⭐. 谢谢!
+**如果HelloFace 能帮到你, 请你尊贵的手点点赞加个 ⭐. 谢谢!**
 
 <table>
   <tr>
