@@ -5,6 +5,9 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import androidx.annotation.Nullable;
 import com.hiface.sdk.capture.FaceCaptureResult;
 import java.io.File;
@@ -212,11 +215,15 @@ public final class FacePhotoStore {
         IO.execute(work);
     }
 
-    public void remove(Context context, String id) {
+    public boolean remove(Context context, String id) {
         synchronized (LOCK) {
             try {
                 File target = file(context, id, false);
-                target.delete();
+                try {
+                    Os.remove(target.getPath());
+                } catch (ErrnoException e) {
+                    if (e.errno != OsConstants.ENOENT) return false;
+                }
                 File root = new File(context.getNoBackupFilesDir(), "face-photos-v1/" + library);
                 for (File parent = target.getParentFile(); parent != null && !parent.equals(
                         root); parent = parent.getParentFile()) {
@@ -224,7 +231,9 @@ public final class FacePhotoStore {
                         break;
                     }
                 }
+                return true;
             } catch (IOException | RuntimeException ignored) {
+                return false;
             }
         }
     }

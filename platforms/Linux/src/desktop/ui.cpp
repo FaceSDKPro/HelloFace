@@ -260,8 +260,9 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
                 const int label_width = std::min(scene_.clip.w, std::max(bw, measure_(box.label, Font::Title) + 20));
                 const int label_x = std::clamp(x, scene_.clip.x, scene_.clip.x + scene_.clip.w - label_width);
                 const int label_y = std::max(scene_.clip.y, y - 36);
-                scene_.box({label_x, label_y, label_width, 34}, dark, 5);
-                text(label_x + 10, label_y + 25, box.label, text_on_dark, label_width - 20, Font::Title);
+                scene_.box({label_x, label_y, label_width, 34}, rgb_search ? 0xe6e6e6 : dark, 5);
+                text(label_x + 10, label_y + 25, box.label, rgb_search ? ink : text_on_dark,
+                     label_width - 20, Font::Title);
             }
         } else {
             // Project selected Android contour edges through the same preview/mirror transform.

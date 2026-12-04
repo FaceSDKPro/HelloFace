@@ -1,6 +1,8 @@
 package com.hiface.sdk.demo;
 
 import android.app.Application;
+import com.hiface.sdk.demo.storage.FacePhotoStore;
+import com.hiface.sdk.demo.verification.FaceFeatureStore;
 import com.tencent.mmkv.MMKV;
 import java.util.Objects;
 
@@ -26,5 +28,6 @@ public final class HiFaceDemoApplication extends Application {
         // 固定密钥仅演示加密 API；生产应用应从 Keystore 或业务密钥系统获取。
         mmkv = Objects.requireNonNull(MMKV.mmkvWithID(
                 "hiface_demo_faces", MMKV.SINGLE_PROCESS_MODE, "HiFaceDemoKey_16"));
+        FacePhotoStore.execute(() -> new FaceFeatureStore().finishPendingRemoval(this));
     }
 }

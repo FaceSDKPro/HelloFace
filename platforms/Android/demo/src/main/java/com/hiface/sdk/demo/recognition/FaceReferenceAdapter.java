@@ -46,14 +46,16 @@ public final class FaceReferenceAdapter extends RecyclerView.Adapter<FaceReferen
         this.deletion = deletion;
     }
 
-    /** Preserve the scroll position and decoded portraits on camera return; captures may replace a photo. */
-    public void update(List<String> next, boolean reloadPhotos) {
+    /** Report a new leading ID so the page can reveal it after enrollment. */
+    public boolean update(List<String> next, boolean reloadPhotos) {
         if (!reloadPhotos && ids.equals(next)) {
-            return;
+            return false;
         }
+        boolean addedAtFront = !ids.isEmpty() && !next.isEmpty() && !ids.contains(next.get(0));
         ids.clear();
         ids.addAll(next);
         notifyDataSetChanged();
+        return addedAtFront;
     }
 
     @NonNull

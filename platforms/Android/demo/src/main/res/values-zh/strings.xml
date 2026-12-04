@@ -75,6 +75,7 @@
     <string name="enroll_confirm">完成</string>
     <string name="enroll_capture_complete">Face ID 与特征已保存到 Demo</string>
     <string name="enroll_save_failed">Face ID 与特征保存失败</string>
+    <string name="reference_delete_failed">参考人脸未删除完成，请重试。</string>
     <string name="enroll_capture_failed">人脸抓拍失败，请重试</string>
     <string name="capture_status_no_face">请将人脸移入圆框</string>
     <string name="capture_status_multiple_faces">请确保仅一人入镜</string>

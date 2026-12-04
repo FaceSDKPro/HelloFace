@@ -127,7 +127,9 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
             return;
         }
         List<String> ids = referenceStore.getFaceIds();
-        referenceAdapter.update(ids, reloadPhotos);
+        if (referenceAdapter.update(ids, reloadPhotos)) {
+            references.scrollToPosition(0);
+        }
         references.setVisibility(ids.isEmpty() ? View.GONE : View.VISIBLE);
         referenceHint.setText(defaultReferenceHint());
     }
@@ -331,9 +333,13 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.search_ui_delete_confirm, (dialog, which) -> {
                     FacePhotoStore.execute(() -> {
-                        referenceStore.remove(faceId);
-                        FacePhotoStore.REFERENCE.remove(getApplicationContext(), faceId);
-                        runOnUiThread(() -> refreshReferences(true));
+                        boolean removed = referenceStore.remove(getApplicationContext(), faceId);
+                        runOnUiThread(() -> {
+                            refreshReferences(true);
+                            if (!removed && !isDestroyed()) {
+                                Toast.makeText(this, R.string.reference_delete_failed, Toast.LENGTH_SHORT).show();
+                            }
+                        });
                     });
                 })
                 .show();

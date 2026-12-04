@@ -75,6 +75,7 @@
     <string name="enroll_confirm">Done</string>
     <string name="enroll_capture_complete">Face ID and feature saved in the Demo</string>
     <string name="enroll_save_failed">Unable to save the Face ID and feature</string>
+    <string name="reference_delete_failed">Could not finish deleting this reference. Please retry.</string>
     <string name="enroll_capture_failed">Face capture failed. Try again.</string>
     <string name="capture_status_no_face">Place your face inside the circle</string>
     <string name="capture_status_multiple_faces">Keep only one person in the frame</string>
