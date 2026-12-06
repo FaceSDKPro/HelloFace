@@ -56,12 +56,12 @@
 
 | Platform | Requirements | Integration | Application |
 |---|---|---|---|
-| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/android/android-original.svg" alt="" width="16" height="16" align="middle">&nbsp;Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.md) · [SDK API](platforms/Android/docs/SDK.md) | [Google Play](https://play.google.com/store/apps/details?id=com.hiface.sdk.debug) |
-| <img src="https://cdn.simpleicons.org/apple/828A96" alt="" width="16" height="16" align="middle">&nbsp;iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.md) · [SDK API](platforms/iOS/SDK/API.md) | — |
-| <img src="https://cdn.simpleicons.org/harmonyos/6479D9" alt="" width="16" height="16" align="middle">&nbsp;Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.md) · [SDK API](platforms/Harmony/SDK.md) | [AppGallery](https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug) |
-| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="16" height="16" align="middle">&nbsp;Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.md) | [Snap Store](https://snapcraft.io/helloface) |
-| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/windows11/windows11-original.svg" alt="" width="16" height="16" align="middle">&nbsp;Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.md) · [SDK API](platforms/Windows/sdk/README.md) | [Microsoft Store](https://apps.microsoft.com/detail/9N6PRPJRV309) |
-| 🌐&nbsp;Web | Browser,Need access camera  | [Try online](https://hiface-mdp.pages.dev/face/) | — |
+| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/android/android-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.md) · [SDK API](platforms/Android/docs/SDK.md) | [Google Play](https://play.google.com/store/apps/details?id=com.hiface.sdk.debug) |
+| <img src="https://cdn.simpleicons.org/apple/828A96" alt="" width="16" height="16" align="absmiddle">&nbsp;iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.md) · [SDK API](platforms/iOS/SDK/API.md) | — |
+| <img src="images/harmonyos-mark.png" alt="" width="16" height="16" align="absmiddle">&nbsp;Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.md) · [SDK API](platforms/Harmony/SDK.md) | [AppGallery](https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug) |
+| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.md) | [Snap Store](https://snapcraft.io/helloface) |
+| <img src="images/microsoft-mark.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.md) · [SDK API](platforms/Windows/sdk/README.md) | [Microsoft Store](https://apps.microsoft.com/detail/9N6PRPJRV309) |
+| 🌐&nbsp;Web | Browser with camera access (face capture and cropping only) | — | [https://hiface-mdp.pages.dev/face/](https://hiface-mdp.pages.dev/face/) |
 
 **More platforms (planned):** WeChat Mini Programs, ChromeOS, uni-app, Flutter plugins, React Native (RN) plugins, and more.
 
