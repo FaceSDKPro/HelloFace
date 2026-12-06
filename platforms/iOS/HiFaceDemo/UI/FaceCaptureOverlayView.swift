@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// Shared guidance layout for capture, verification, and liveness; the preview's shorter side adds only
-/// a safety margin around the circle.
+/// Fit the live preview around the same circle used by capture, verification, and liveness.
 ///
-/// 采集、验证和活体共用的引导布局。预览短边只比圆圈直径多一圈安全余量。
+/// 采集、验证和活体页面根据同一圆框布局实时预览。
 enum FaceCaptureLayout {
-    static let previewMargin: CGFloat = 24
     static let statusFontSize: CGFloat = 23
 
     static func circleBounds(
@@ -25,8 +23,17 @@ enum FaceCaptureLayout {
                       width: diameter, height: diameter)
     }
 
-    static func previewShortSide(circle: CGRect, availableSize: CGSize) -> CGFloat {
-        min(min(availableSize.width, availableSize.height), circle.width + previewMargin)
+    /// Center the display on the guide at 84% of aspect fit (8% per edge). Keep at least 2 pt
+    /// beyond the circle on each side, including when safe-area or text size constrains the guide.
+    ///
+    /// 预览以圆心对齐，宽高取等比适配尺寸的 84%（每边内收 8%）。即使安全区或字号限制了圆框，
+    /// 预览短边仍在圆框两侧至少各留 2 pt。
+    static func previewBounds(in viewport: CGSize, frame: CGSize, circle: CGRect) -> CGRect {
+        guard min(viewport.width, viewport.height, frame.width, frame.height) > 0 else { return .zero }
+        let fit = min(viewport.width / frame.width, viewport.height / frame.height)
+        let scale = max(fit * 0.84, (circle.width + 4) / min(frame.width, frame.height))
+        let width = frame.width * scale, height = frame.height * scale
+        return CGRect(x: circle.midX - width / 2, y: circle.midY - height / 2, width: width, height: height)
     }
 }
 
@@ -39,19 +46,12 @@ enum FaceCaptureLayout {
 struct FaceCaptureOverlayView: View {
     let status: String
     var countdownProgress: Double = 1
-    var topInset: CGFloat = 0
-    var bottomInset: CGFloat = 0
-    @ScaledMetric(relativeTo: .headline) private var statusFontSize = FaceCaptureLayout.statusFontSize
+    let circle: CGRect
+    let statusHeight: CGFloat
+    let statusFontSize: CGFloat
 
     var body: some View {
         GeometryReader { geometry in
-            let statusHeight = max(28, statusFontSize * 2.4)
-            let circle = FaceCaptureLayout.circleBounds(
-                in: geometry.size,
-                statusHeight: statusHeight,
-                topInset: topInset,
-                bottomInset: bottomInset
-            )
             let progress = countdownProgress.isFinite ? min(1, max(0, countdownProgress)) : 0
             ZStack(alignment: .topLeading) {
                 Path { path in
@@ -59,16 +59,15 @@ struct FaceCaptureOverlayView: View {
                     path.addEllipse(in: circle)
                 }
                 .fill(.white, style: FillStyle(eoFill: true))
-                Circle()
-                    .stroke(.white.opacity(0.4), lineWidth: 1.95)
-                    .frame(width: max(0, circle.width - 6), height: max(0, circle.height - 6))
-                    .position(x: circle.midX, y: circle.midY)
-                Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(Color(white: 0.97), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: max(0, circle.width - 6), height: max(0, circle.height - 6))
-                    .position(x: circle.midX, y: circle.midY)
+                ZStack {
+                    Circle().stroke(.white.opacity(0.4), lineWidth: 1.95)
+                    Circle()
+                        .trim(from: 0, to: progress)
+                        .stroke(Color(white: 0.97), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: max(0, circle.width - 6), height: max(0, circle.height - 6))
+                .position(x: circle.midX, y: circle.midY)
                 Text(status)
                     .font(.system(size: statusFontSize, weight: .bold))
                     .foregroundStyle(DemoTheme.primary)

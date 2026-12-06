@@ -4,6 +4,8 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.hardware.usb.UsbDevice;
 import android.os.Bundle;
@@ -43,6 +45,7 @@ import com.hiface.sdk.demo.ui.CaptureStatusUi;
 import com.hiface.sdk.demo.ui.DemoErrorUi;
 import com.hiface.sdk.demo.ui.DemoWindowInsets;
 import com.hiface.sdk.demo.ui.FaceCaptureOverlayView;
+import com.hiface.sdk.demo.ui.GuidedPreviewLayout;
 import com.hiface.sdk.detection.FaceDetectionResult;
 import com.hiface.sdk.flow.FaceFlowProgress;
 import com.hiface.sdk.frame.Yuv420Frame;
@@ -467,8 +470,15 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
 
     private void transformPreview() {
         if (actualConfig != null && preview.getWidth() > 0 && preview.getHeight() > 0) {
-            preview.setTransform(PreviewTransform.centerCrop(preview.getWidth(), preview.getHeight(),
-                    actualConfig.width, actualConfig.height, rotation));
+            int width = preview.getWidth(), height = preview.getHeight();
+            Matrix transform = PreviewTransform.fitCenter(width, height, actualConfig.width, actualConfig.height, rotation);
+            RectF fitted = new RectF(0, 0, width, height);
+            transform.mapRect(fitted);
+            float scale = GuidedPreviewLayout.scaleFromFit(width, height, Math.min(fitted.width(), fitted.height()),
+                    getResources().getDisplayMetrics().density);
+            transform.postScale(scale, scale, width * 0.5f, height * 0.5f);
+            transform.postTranslate(0, GuidedPreviewLayout.centerY(width, height) - height * 0.5f);
+            preview.setTransform(transform);
         }
     }
 

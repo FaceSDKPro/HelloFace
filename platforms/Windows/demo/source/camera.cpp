@@ -179,6 +179,10 @@ struct Camera::Impl {
             reader = std::move(state->reader); // break callback/reader ownership cycle / 打破回调与读取器之间的循环持有。
             state->changed.notify_all();
         }
+        // Flush/Shutdown can wait for callbacks: never hold their state mutex here.
+        // running=false above makes late callbacks discard samples before teardown completes.
+        //
+        // Flush/Shutdown 可能等待回调，因此不能持状态锁；上方 running=false 使迟到采样直接丢弃。
         if (reader) reader->Flush(MF_SOURCE_READER_ALL_STREAMS);
         if (source) source->Shutdown();
         reader.Reset(); source.Reset();

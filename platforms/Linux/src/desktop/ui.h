@@ -3,6 +3,7 @@
 #include "scene.h"
 #include "navigation.h"
 #include <functional>
+#include <initializer_list>
 #include <map>
 namespace hiface_linux_demo {
 // One laid-out UI action or input field with bounds, enablement, text-scroll offset, and accessible
@@ -38,6 +39,9 @@ public:
     // 根据已发布的工作流/相机快照构建场景；返回引用会在下一次 render 时替换，后端消费借用像素完成前须保留快照及图像持有者。
     const Scene& render(const ViewState& state, int width, int height);
     void click(int x, int y, const ViewState& state);
+    bool beginNavigationPress(int x, int y);
+    void finishNavigationPress(int x, int y, const ViewState& state);
+    void cancelNavigationPress() { navigation_press_.clear(); }
     bool defersClick(int x, int y) const;
     void beginDeferredClick(int x);
     void longPress(int x, int y, const ViewState& state);
@@ -77,8 +81,12 @@ private:
     void field(Rect rect, const std::string& key, const std::string& label, const std::string& initial = "", bool enabled = true, Font font = Font::Body);
     void toggle(int x, int y, int width, const std::string& key, const std::string& label, bool enabled = true, Font font = Font::Body);
     void rotationButtons(Rect rect, const std::string& selected, bool enabled, const std::string& action = "ui-rotation:");
-    static Rect fitImage(Rect frame, int width, int height, bool fill = false);
-    void picture(Rect rect, const Image* image, const CameraFrame* camera, bool mirror, const std::vector<Box>& boxes, bool fill = false);
+    struct ImageFit {
+        Rect bounds;
+        double scale;
+    };
+    static ImageFit fitImage(Rect frame, int width, int height, bool fill = false, Rect guide = {});
+    void picture(Rect rect, const Image* image, const CameraFrame* camera, bool mirror, const std::vector<Box>& boxes, bool fill = false, Rect guide = {});
     void empty(Rect rect, const std::string& title, const std::string& hint);
     void home(const ViewState& state, Rect body);
     void recognition(const ViewState& state, Rect body);
@@ -94,10 +102,11 @@ private:
         DemoFlowOutcome outcome;
         std::shared_ptr<const Image> frame;
         std::string reference_id, reason, similarity, liveness;
+        bool verification = false, can_retry = false;
     };
     bool showFaceFlowResult(const ViewState& state, FaceFlowInlineResult result);
     FaceFlowInlineResult faceFlowResult(const ViewState& state) const;
-    DemoSettings faceFlowSettings(const ViewState& state, bool verification) const;
+    bool canRetryRecognition(const ViewState& state) const;
     void uvcCameraFaceSearch(const ViewState& state, Rect bounds);
     void uvcSettingsDialog(const ViewState& state);
     void handleUvcSettings(const std::string& action, const ViewState& state);
@@ -106,8 +115,16 @@ private:
     ErrorPresentation errorPresentation(const ViewState& state) const;
     void camera(const ViewState& state, Rect body);
     void desktopCamera(const ViewState& state, Rect body);
+    void cameraSearch(const ViewState& state, Rect bounds);
+    int cameraFeatureHeader(const ViewState& state);
+    void cameraOptions(const ViewState& state, int header, bool show_photo);
+    void cameraGuide(Rect preview, Rect guide, uint32_t color);
+    void faceFlowCameraPage(const ViewState& state, Rect bounds);
+    void faceFlowRetry(const ViewState& state, Rect bounds);
+    void faceFlowPrompt(const ViewState& state, Rect bounds, const std::string& face_id);
     static constexpr int search_result_height = 78, search_control_gap = 12,
         search_button_height = 46, search_bottom_padding = 14;
+    void searchPlaceholder(Rect bounds, const char* title);
     void searchResults(const ViewState& state, Rect panel);
     void drawSearchResults(Rect panel, const char* mode, std::string summary, bool red,
                            Font mode_font = Font::Caption);
@@ -118,17 +135,26 @@ private:
     void imageSearch(const ViewState& state, Rect body);
     void library(const ViewState& state, Rect body);
     void references(const ViewState& state, Rect body);
-    void settings(const ViewState& state, Rect body);
+    void sdkSettings(const ViewState& state, Rect bounds);
+    void detectionSettings(const ViewState& state, Rect bounds);
     void searchSettings(const ViewState& state, Rect body);
+    void settingsScrollbar(int content_height);
+    void settingsFooter(Rect bounds, const ViewState& state, const std::string& validation, bool can_restore_defaults = true);
     void modal(const ViewState& state);
     void browser();
     void handle(const std::string& action, const ViewState& state);
     void emit(std::string type, std::vector<std::string> values = {});
-    void page(const std::string& next, const ViewState& state, bool force = false);
+    void page(const std::string& next, const ViewState& state, bool force = false, const std::string& face_id = "");
     void back(const ViewState& state);
-    void pageHeader(const ViewState& state, const std::string& title, bool camera);
+    bool canNavigate(const ViewState& state) const;
+    struct HeaderAction { const char* label; const char* id; int width; bool enabled; };
+    const Control* navigationControlAt(int x, int y) const;
+    void navigationButton(Rect bounds, const char* label, const char* action, bool enabled, bool back_arrow = false);
+    int navigationHeader(const std::string& title, bool enabled, bool show_home,
+                         std::initializer_list<HeaderAction> actions = {}, const char* back_action = "back");
+    int pageHeader(const ViewState& state, const std::string& title);
     void selectImageFace(int index, const ViewState& state);
-    void imagePhotoControls(Rect preview, const ViewState& state, bool enabled);
+    bool selectImageFaceAt(Rect preview, int x, int y, const ViewState& state);
     std::string resultText(const ViewState& state) const;
     void clearLibrarySelection();
     void loadMoreGallery(const ViewState& state);
@@ -153,12 +179,13 @@ private:
     std::string page_ = "home", settings_tab_ = "detection", library_tab_ = "people", selected_task_ = "S";
     std::vector<std::string> page_history_;
     std::string focused_, keyboard_focus_, notice_, invalid_field_;
+    std::string navigation_press_;
     int home_scroll_ = 0, home_max_scroll_ = 0;
     // The recognition page scrolls vertically. Its enrolled-reference strip scrolls horizontally.
     int recognition_scroll_ = 0, recognition_max_scroll_ = 0, reference_scroll_ = 0, reference_max_scroll_ = 0;
-    Rect recognition_reference_area_;
+    Rect recognition_viewport_, recognition_reference_area_;
     std::optional<FaceFlowInlineResult> recognition_result_;
-    bool reveal_recognition_result_ = false;
+    std::string verification_face_id_;
     std::string home_focus_;
     std::string observed_device_;
     int gallery_rows_ = 10;
@@ -180,14 +207,14 @@ private:
     bool result_dialog_ = false, replacement_declined_ = false;
     bool sdk_advanced_ = false;
     bool camera_device_list_open_ = false;
-    int search_settings_scroll_ = 0, search_settings_max_scroll_ = 0;
-    Rect search_settings_area_;
-    Rect feature_settings_area_;
-    int feature_settings_scroll_ = 0, feature_settings_max_scroll_ = 0;
+    Rect settings_viewport_;
+    int settings_scroll_ = 0, settings_max_scroll_ = 0;
+    int sdk_settings_drag_y_ = -1;
     [[maybe_unused]] Rect camera_zoom_track_{};
     [[maybe_unused]] bool camera_zoom_drag_ = false;
     void moveCameraZoom(int x);
     std::string search_reveal_field_;
+    std::optional<bool> search_single_liveness_;
     bool library_menu_ = false;
     bool soft_keyboard_enabled_ = false, soft_keyboard_open_ = false;
     bool soft_keyboard_upper_ = false, soft_keyboard_symbols_ = false;
@@ -195,7 +222,7 @@ private:
     bool enrollment_saving_ = false;
     // Worker attempt counter at submission time. A later counter acknowledges the save attempt.
     uint64_t enrollment_attempt_ = 0;
-    int selected_image_face_ = 0, image_face_offset_ = 0, image_face_rows_ = 3;
+    int selected_image_face_ = 0, image_face_page_size_ = 3;
     Rect image_result_area_;
     uint64_t image_search_generation_ = 0;
     int pointer_x_ = -1, pointer_y_ = -1;

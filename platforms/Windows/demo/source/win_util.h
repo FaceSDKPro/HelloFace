@@ -5,6 +5,7 @@
 #include <string>
 
 namespace hiface_demo {
+int wheelDistance(int unit, int page, bool horizontal = false);
 void checkHr(HRESULT status, const char* operation);
 std::wstring widen(const std::string& utf8);
 std::string utf8(const std::wstring& text);
@@ -13,7 +14,12 @@ std::filesystem::path demoDataDirectory();
 void initializeLog(const char* application);
 void writeLog(const std::string& message) noexcept;
 std::filesystem::path logDirectory();
-Image readImage(const std::filesystem::path& path, bool fit_to_sdk_limit = false);
+// Fitted imports use even dimensions within the limit; ordinary reads retain supported odd sizes.
+//
+// 适配导入使用上限内的偶数尺寸，普通读取保留已支持的奇数尺寸。
+Image readImage(const std::filesystem::path& path, bool fit_to_sdk_limit = false, unsigned limit = HIFACE_MAX_IMAGE_DIMENSION);
+// Decode bounded downloaded bytes in memory; imported images use Android's even <=1080px input.
+Image readImageBytes(const std::vector<uint8_t>& encoded);
 void writeImage(const std::filesystem::path& path, const Image& image);
 // Read a bounded HF1 file; save by atomic replacement so a failed export keeps the old file.
 //

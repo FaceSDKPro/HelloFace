@@ -1,4 +1,5 @@
 #pragma once
+#include "ui_language.h"
 #include "hiface/client.hpp"
 #include "hiface/database.hpp"
 #include <exception>
@@ -29,7 +30,7 @@ inline bool isAccessError(HiFaceStatus status) {
 inline std::string accessMessage(HiFaceStatus status) {
     const int code = accessErrorCode(status);
     if (!code) return {};
-    return u8"功能不可用（错误码 " + std::to_string(code) + u8"）";
+    return uiText(u8"功能不可用（错误码 ") + std::to_string(code) + uiText(u8"）");
 }
 
 // Keep the SDK error for diagnostics and use one prompt for unavailable features.

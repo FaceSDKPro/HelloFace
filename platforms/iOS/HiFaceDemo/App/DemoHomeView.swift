@@ -10,6 +10,8 @@ import os
 @MainActor
 struct DemoHomeView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var websiteToast: UUID?
     private let website = URL(string: "https://helloface.pages.dev/")!
 
@@ -56,7 +58,8 @@ struct DemoHomeView: View {
                         .accessibilityAction(named: Text(DemoL10n.text("复制设备信息"))) {
                             copyDeviceInfo()
                         }
-                    VStack(spacing: 11) {
+                    let twoColumns = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: twoColumns ? 2 : 1), spacing: 11) {
                         NavigationLink(destination: LazyDestination { CameraDemoView(mode: .detection) }) {
                             DemoCard(title: CameraDemoMode.detection.title, subtitle: CameraDemoMode.detection.subtitle, icon: CameraDemoMode.detection.icon)
                                 .accessibilityIdentifier("demo.feature.\(CameraDemoMode.detection.id)")

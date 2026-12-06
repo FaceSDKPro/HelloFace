@@ -18,6 +18,8 @@ struct Settings {
     unsigned detection_max = 10, camera_index = 0, width = 640, height = 480;
     bool detailed = true, mirror = false;
     bool parameters_valid = true; // Invalid saved drafts may navigate, but must not start a fallback flow. / 无效草稿允许进页，但不自动启动回退参数的流程。
+    bool open_preview_on_entry = true;
+    bool import_overwrite = true;
     int rotation = 0;
     int zoom_percent = 100;
     std::wstring camera_link;
@@ -31,8 +33,11 @@ struct Settings {
 enum class Action { Apply, EnterPage, OpenCamera, CloseCamera, StartFlow, Cancel, Pause,
     LoadA, LoadB, Compare, SetImageReference, ImportReference,
     ExportFeature, ExportPreview, ImageEnroll, RefreshGallery, NextPage,
-    DeletePerson, UpdatePerson, ImportJson, ExportJson, ImportImages, SearchPhoto, SearchPhotoAgain, ReleaseMemory, SaveEnrollment, ReplaceEnrollment,
-    SaveReference, SelectReference, DeleteReference };
+    DeletePerson, UpdatePerson, ImportJson, ExportJson, ImportImages, ImportImageUrls, SearchPhoto, SearchPhotoAgain, ReleaseMemory, SaveEnrollment, ReplaceEnrollment,
+    SaveReference, SelectReference, DeleteReference, ClearComparisonA, ClearComparisonB };
+inline bool isImportAction(Action action) {
+    return action == Action::ImportJson || action == Action::ImportImages || action == Action::ImportImageUrls;
+}
 // Owned command payload with independent view generation, completion sequence, and photo-slot request
 // identity.
 //
@@ -117,7 +122,8 @@ public:
 private:
     static int photoSlot(const Command& command) {
         if (command.settings.page != Page::Comparison) return -1;
-        return command.action == Action::LoadA ? 0 : command.action == Action::LoadB ? 1 : -1;
+        return command.action == Action::LoadA || command.action == Action::ClearComparisonA ? 0
+            : command.action == Action::LoadB || command.action == Action::ClearComparisonB ? 1 : -1;
     }
     std::deque<Command> pending_;
     // Advance only after push succeeds so UI completion tracking never acknowledges rejected work.

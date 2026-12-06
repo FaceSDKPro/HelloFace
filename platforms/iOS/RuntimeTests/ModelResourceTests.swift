@@ -11,6 +11,27 @@ import XCTest
 ///
 /// 在真实 Demo App 内针对二进制 SDK 运行，无需相机即可验证模型资源与 HF1 存储。
 final class ModelResourceTests: XCTestCase {
+    func testReferenceFeatureUsesSDKFormat() {
+        let prefix = FaceFeatureFormat.prefix
+        let body = String(repeating: "A", count: FaceFeatureFormat.textLength - prefix.utf8.count)
+        XCTAssertTrue(DemoFaceStore.isValidFeature(prefix + body))
+        XCTAssertFalse(DemoFaceStore.isValidFeature(prefix.lowercased() + body))
+        XCTAssertFalse(DemoFaceStore.isValidFeature(prefix + body.dropLast()))
+        XCTAssertFalse(DemoFaceStore.isValidFeature(prefix + body.dropLast() + "="))
+    }
+
+    func testVerificationSummaryFollowsConfiguredChecks() throws {
+        let comparison = try FaceVerificationConfiguration(referenceFeature: "sample", threshold: 0.75)
+        let threshold = String(format: DemoL10n.text("相似度阈值 %.2f"), comparison.threshold)
+        XCTAssertEqual(FaceFlowPresentation.verificationSummary(comparison), threshold)
+
+        let challenged = try FaceVerificationConfiguration(
+            referenceFeature: "sample", threshold: 0.75, requiresSilentLiveness: true, actions: [.blink]
+        )
+        XCTAssertEqual(FaceFlowPresentation.verificationSummary(challenged),
+                       [DemoL10n.text("眨眼"), DemoL10n.text("静默活体"), threshold].joined(separator: " · "))
+    }
+
     func testAccessPromptsEndWithTheStableCodeExactlyOnce() {
         let numbers: [HiFaceErrorCode: Int] = [
             .licenseMissing: 1602, .licenseInvalid: 1603, .licenseNotYetValid: 1604,
@@ -305,6 +326,22 @@ final class ModelResourceTests: XCTestCase {
 
 final class CameraSwitchTests: XCTestCase {
     @MainActor
+    func testApplyingUnchangedSearchSettingsKeepsCurrentRound() throws {
+        let model = CameraDemoModel(mode: .search)
+        model.start()
+        defer { model.stop() }
+        model.pipeline.onStarted?()
+        XCTAssertEqual(model.phase, .running)
+        model.updateSearchConfiguration(.default)
+        XCTAssertEqual(model.phase, .running)
+
+        let changed = try FaceSearchSessionConfiguration(mode: .multipleFaces)
+        model.updateSearchConfiguration(changed)
+        XCTAssertEqual(model.searchConfiguration, changed)
+        XCTAssertEqual(model.phase, .preparing)
+    }
+
+    @MainActor
     func testCameraReadyAfterSettingsRestartsDetection() {
         let model = CameraDemoModel(mode: .detection)
         model.start()
@@ -352,7 +389,7 @@ final class CameraSwitchTests: XCTestCase {
     @MainActor
     func testInterruptionBeforeSwitchRecoversOnDevice() async throws {
         #if targetEnvironment(simulator)
-        throw XCTSkip("Requires an active capture session on a physical iPhone")
+        throw XCTSkip("Requires an active capture session on a physical iPhone or iPad")
         #else
         let model = CameraDemoModel(mode: .detection)
         model.start()

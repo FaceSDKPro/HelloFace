@@ -7,62 +7,56 @@ import SwiftUI
 struct FaceCaptureCameraView: View {
     @ObservedObject var model: CameraDemoModel
     let onClose: () -> Void
-    var showsCameraSwitch = false
+    var onSwitchCamera: (() -> Void)?
     @ScaledMetric(relativeTo: .headline) private var statusFontSize = FaceCaptureLayout.statusFontSize
 
     var body: some View {
         GeometryReader { geometry in
+            // Reserve space above the opening using the same Dynamic Type size as the overlay.
+            //
+            // 圆框上方按提示文字实际使用的动态字号预留空间。
             let statusHeight = max(28, statusFontSize * 2.4)
-            let circle = FaceCaptureLayout.circleBounds(
-                in: geometry.size,
-                statusHeight: statusHeight,
-                topInset: geometry.safeAreaInsets.top,
-                bottomInset: geometry.safeAreaInsets.bottom
-            )
-            let previewShortSide = FaceCaptureLayout.previewShortSide(
-                circle: circle,
-                availableSize: geometry.size
-            )
-            ZStack {
-                // Reduce the displayed preview's shorter side on guided screens without changing frames, resolution,
-                // or SDK input.
-                //
-                // 引导页缩小预览的显示短边；底层帧、分辨率和 SDK 输入保持不变。
-                CameraPreview(session: model.pipeline.captureSession, mirrored: model.previewMirrored)
-                    .frame(width: previewShortSide, height: geometry.size.height)
-                    .ignoresSafeArea()
-                FaceCaptureOverlayView(
-                    status: model.status,
-                    countdownProgress: model.phase == .completed || model.phase == .failed
-                        ? 0 : model.actionCountdownProgress,
-                    topInset: geometry.safeAreaInsets.top,
-                    bottomInset: geometry.safeAreaInsets.bottom
-                )
-                .ignoresSafeArea()
-                VStack {
-                    DemoCameraControls(model: model, onClose: onClose, onDark: false,
-                                       showsResolution: false,
-                                       onSwitchCamera: cameraSwitchAction)
-                    Spacer()
-                    VStack(spacing: 8) {
-                        if let notice = model.cameraNotice {
-                            Text(notice).font(.footnote).multilineTextAlignment(.center)
-                        }
-                        Text(model.cameraDisplayMetrics)
-                            .font(.caption.monospacedDigit())
-                            .accessibilityLabel(DemoL10n.text("当前相机参数：{0}", [String(describing: model.cameraDisplayMetrics)]))
+            VStack {
+                DemoCameraControls(model: model, onClose: onClose, onDark: false,
+                                   showsResolution: false,
+                                   onSwitchCamera: onSwitchCamera)
+                Spacer()
+                VStack(spacing: 8) {
+                    if let notice = model.cameraNotice {
+                        Text(notice).font(.footnote).multilineTextAlignment(.center)
                     }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 16)
+                    Text(model.cameraDisplayMetrics)
+                        .font(.caption.monospacedDigit())
+                        .accessibilityLabel(DemoL10n.text("当前相机参数：{0}", [String(describing: model.cameraDisplayMetrics)]))
                 }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                GeometryReader { canvas in
+                    let circle = FaceCaptureLayout.circleBounds(
+                        in: canvas.size, statusHeight: statusHeight,
+                        topInset: geometry.safeAreaInsets.top, bottomInset: geometry.safeAreaInsets.bottom
+                    )
+                    let preview = FaceCaptureLayout.previewBounds(in: canvas.size, frame: model.previewFrameSize, circle: circle)
+                    ZStack(alignment: .topLeading) {
+                        CameraPreview(model)
+                            .frame(width: preview.width, height: preview.height)
+                            .position(x: preview.midX, y: preview.midY)
+                        FaceCaptureOverlayView(
+                            status: model.status,
+                            countdownProgress: model.phase == .completed || model.phase == .failed ? 0 : model.actionCountdownProgress,
+                            circle: circle, statusHeight: statusHeight, statusFontSize: statusFontSize
+                        )
+                    }
+                    .frame(width: canvas.size.width, height: canvas.size.height)
+                    .clipped()
+                }
+                .ignoresSafeArea()
             }
         }
         .background(.white)
-    }
-
-    private var cameraSwitchAction: (() -> Void)? {
-        guard showsCameraSwitch else { return nil }
-        return { model.switchCamera() }
     }
 }

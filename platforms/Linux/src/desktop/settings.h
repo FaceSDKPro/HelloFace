@@ -28,11 +28,9 @@ inline constexpr const auto& cameraPresets(bool embedded) {
 // 经校验的 Demo 相机、检测、单次流程及搜索选项，持久默认值与当前页可编辑表单快照分离。
 struct DemoSettings {
     uint32_t detection_faces = 10;
-    bool detailed = true, allow_multiple = true, verification_liveness = true;
-    bool random_actions = true, verification_random_actions = true, verification_allow_multiple = true;
-    float verification_threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
-    std::vector<HiFaceFlowActionV1> actions;
-    std::vector<HiFaceFlowActionV1> verification_actions;
+    bool detailed = true, verification_liveness = true;
+    std::vector<HiFaceFlowActionV1> actions{HIFACE_ACTION_BLINK, HIFACE_ACTION_NOD_HEAD};
+    std::vector<HiFaceFlowActionV1> verification_actions{HIFACE_ACTION_BLINK, HIFACE_ACTION_NOD_HEAD};
     bool search_multi = false, search_liveness = true;
     uint32_t search_faces = 3, search_interval = 0, search_timeout = 3000;
     float search_threshold = .8f;

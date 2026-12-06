@@ -13,7 +13,6 @@ enum DemoFaceStore {
     private static let service = "com.hiface.demo.face-feature.\(FaceFeatureFormat.featureSpaceID)"
     private static let selectionService = "\(service).selection"
     private static let selectionAccount = "selected-face-id"
-    private static let featureLength = 604
 
     /// Validate and upsert this-device-only Keychain feature data, then remember the selected reference.
     /// Feature and selection are separate writes: a propagated selection error does not roll back an
@@ -191,9 +190,13 @@ enum DemoFaceStore {
     }
 
     static func isValidFeature(_ feature: String) -> Bool {
-        let bytes = Array(feature.utf8)
-        guard bytes.count == featureLength, bytes.starts(with: [72, 70, 49, 58]) else { return false }
-        return bytes.dropFirst(4).allSatisfy { byte in
+        // Check the stored HF1 text against the SDK format. The SDK decodes the feature during comparison.
+        //
+        // 使用钥匙串中的参考特征前先按 SDK 的 HF1 文本格式校验，比对时由 SDK 解码特征。
+        let bytes = feature.utf8
+        let prefix = FaceFeatureFormat.prefix.utf8
+        guard bytes.count == FaceFeatureFormat.textLength, bytes.starts(with: prefix) else { return false }
+        return bytes.dropFirst(prefix.count).allSatisfy { byte in
             (65...90).contains(byte) || (97...122).contains(byte) ||
                 (48...57).contains(byte) || byte == 45 || byte == 95
         }

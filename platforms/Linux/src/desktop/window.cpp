@@ -590,7 +590,11 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
         ui.redraw = true;
         if (event.type == ClientMessage && static_cast<Atom>(event.xclient.data.l[0]) == ui.delete_window) ui.ui.requestClose(state);
         if (event.type == DestroyNotify) { ui.window = 0; break; }
-        if (event.type == FocusIn && ui.input_context) ui.XSetICFocus_fn(ui.input_context); if (event.type == FocusOut && ui.input_context) ui.XUnsetICFocus_fn(ui.input_context);
+        if (event.type == FocusIn && ui.input_context) ui.XSetICFocus_fn(ui.input_context);
+        if (event.type == FocusOut) {
+            if (ui.input_context) ui.XUnsetICFocus_fn(ui.input_context);
+            ui.ui.cancelNavigationPress();
+        }
         if (event.type == ConfigureNotify) {
             const bool swap = DisplayTransform{ui.rotation}.swapsAxes();
             const int min_physical_width = swap ? ui.min_height : ui.min_width;
@@ -624,13 +628,16 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
                 }
             }
             if (event.type == ButtonRelease) {
-                if(ui.reference_press_pending && event.xbutton.button==Button1) {
-                    ui.pointer(event.xbutton.x,event.xbutton.y,true);
-                    const auto point=ui.logicalPoint(event.xbutton.x,event.xbutton.y);
-                    const bool still=ui.pointer_inside && std::abs(point.first-ui.reference_press_x)<=12 && std::abs(point.second-ui.reference_press_y)<=12;
-                    if(still && event.xbutton.time-ui.reference_press_time>=500)ui.ui.longPress(point.first,point.second,state);
-                    else if(still)ui.ui.click(point.first,point.second,state);
-                    ui.reference_press_pending=false;
+                if (event.xbutton.button == Button1) {
+                    ui.pointer(event.xbutton.x, event.xbutton.y, true);
+                    const auto point = ui.logicalPoint(event.xbutton.x, event.xbutton.y);
+                    ui.ui.finishNavigationPress(point.first, point.second, state);
+                    if(ui.reference_press_pending) {
+                        const bool still=ui.pointer_inside && std::abs(point.first-ui.reference_press_x)<=12 && std::abs(point.second-ui.reference_press_y)<=12;
+                        if(still && event.xbutton.time-ui.reference_press_time>=500)ui.ui.longPress(point.first,point.second,state);
+                        else if(still)ui.ui.click(point.first,point.second,state);
+                        ui.reference_press_pending=false;
+                    }
                 }
                 ui.ui.releasePointer(&state);
             }
@@ -653,7 +660,9 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
                         ui.reference_press_pending=true;ui.reference_press_x=point.first;ui.reference_press_y=point.second;
                         ui.reference_press_time=event.xbutton.time;
                         ui.ui.beginDeferredClick(point.first);
-                    } else ui.ui.click(point.first, point.second, state);
+                    } else if (!ui.ui.beginNavigationPress(point.first, point.second)) {
+                        ui.ui.click(point.first, point.second, state);
+                    }
                 }
                 if (ui.pointer_inside && (event.xbutton.button == Button4 || event.xbutton.button == Button5))
                     ui.ui.scroll(event.xbutton.button == Button4 ? -1 : 1, point.first, point.second, state);

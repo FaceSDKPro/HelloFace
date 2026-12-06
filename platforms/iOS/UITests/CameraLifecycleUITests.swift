@@ -1,4 +1,133 @@
+import AVFoundation
 import XCTest
+
+final class DemoOrientationUITests: XCTestCase {
+    @MainActor
+    func testSettingsAndPhotoComparisonReturnToHome() {
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { device.orientation = original.isValidInterfaceOrientation ? original : .portrait }
+        device.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+
+        let settings = app.staticTexts["SDK参数设置"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        if !settings.isHittable { app.swipeUp() }
+        settings.tap()
+        let bar = app.navigationBars["SDK参数设置"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        bar.buttons.firstMatch.tap()
+
+        let comparison = app.staticTexts["静态人脸 1:1 对比"].firstMatch
+        XCTAssertTrue(comparison.waitForExistence(timeout: 5))
+        comparison.tap()
+        let left = app.buttons["照片 1，选择照片"], right = app.buttons["照片 2，选择照片"]
+        XCTAssertTrue(left.waitForExistence(timeout: 5))
+        XCTAssertTrue(right.isHittable)
+        XCTAssertLessThan(left.frame.maxX, right.frame.minX)
+        right.tap()
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(right.waitForExistence(timeout: 5))
+        app.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(comparison.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAccessibilityTextUsesOneHomeColumn() {
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { device.orientation = original.isValidInterfaceOrientation ? original : .portrait }
+        device.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                               "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue]
+        app.launch()
+        let detection = app.descendants(matching: .any)["demo.feature.实时人脸检测"].firstMatch
+        let recognition = app.descendants(matching: .any)["demo.feature.recognition"].firstMatch
+        XCTAssertTrue(detection.waitForExistence(timeout: 10))
+        XCTAssertTrue(recognition.exists)
+        XCTAssertLessThan(detection.frame.maxY, recognition.frame.minY)
+        XCTAssertEqual(detection.frame.minX, recognition.frame.minX, accuracy: 1)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "Home with accessibility text"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    @MainActor
+    func testHomeAndCameraFollowDeviceOrientationPolicy() {
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { device.orientation = original.isValidInterfaceOrientation ? original : .portrait }
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        device.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchArguments = ["--camera-lifecycle-test", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let window = app.windows.firstMatch
+        let entry = app.descendants(matching: .any)["demo.feature.实时人脸检测"].firstMatch
+        let recognition = app.descendants(matching: .any)["demo.feature.recognition"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        if !recognition.isHittable { allowCameraIfRequested() }
+        let homeScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        homeScreenshot.name = "Home after horizontal launch"
+        homeScreenshot.lifetime = .keepAlways
+        add(homeScreenshot)
+        XCTAssertTrue(recognition.isHittable, app.debugDescription)
+        XCTAssertEqual(window.frame.width > window.frame.height, isPad)
+        if isPad {
+            XCTAssertEqual(entry.frame.midY, recognition.frame.midY, accuracy: 2)
+            XCTAssertLessThan(entry.frame.maxX, recognition.frame.minX)
+        } else {
+            XCTAssertLessThan(entry.frame.maxY, recognition.frame.minY)
+        }
+        entry.tap()
+        allowCameraIfRequested()
+
+        let preview = app.descendants(matching: .any)["camera.preview"].firstMatch
+        func checkPreview(_ orientation: AVCaptureVideoOrientation, landscape: Bool) {
+            let oriented = NSPredicate(format: "exists == true AND value == %@", String(orientation.rawValue))
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: oriented, object: preview)],
+                                          timeout: 8), .completed, app.debugDescription)
+            XCTAssertEqual(window.frame.width > window.frame.height, landscape)
+            XCTAssertGreaterThan(preview.frame.width, window.frame.width / 3)
+            XCTAssertEqual(preview.frame.midX, window.frame.midX, accuracy: 1)
+            XCTAssertEqual(preview.frame.width > preview.frame.height, landscape)
+            #if targetEnvironment(simulator)
+            let aspectRatio: CGFloat = landscape ? 4.0 / 3.0 : 3.0 / 4.0
+            XCTAssertEqual(preview.frame.width, preview.frame.height * aspectRatio, accuracy: 1.5)
+            #endif
+            XCTAssertTrue(window.frame.insetBy(dx: -1, dy: -1).contains(preview.frame))
+            XCTAssertTrue(app.buttons["返回"].firstMatch.isHittable)
+        }
+
+        checkPreview(isPad ? .landscapeRight : .portrait, landscape: isPad)
+        device.orientation = .landscapeRight
+        checkPreview(isPad ? .landscapeLeft : .portrait, landscape: isPad)
+        if isPad {
+            device.orientation = .portraitUpsideDown
+            checkPreview(.portraitUpsideDown, landscape: false)
+        }
+        device.orientation = .portrait
+        checkPreview(.portrait, landscape: false)
+    }
+
+    @MainActor
+    private func allowCameraIfRequested() {
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS %@", "camera", "相机")
+        ).firstMatch
+        if prompt.waitForExistence(timeout: 2) {
+            prompt.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "OK", "允许", "好"])).firstMatch.tap()
+        }
+    }
+}
 
 /// Run on a real device: verify recovery from raw capture timestamps, not isRunning or screen presence.
 ///
@@ -7,7 +136,7 @@ final class CameraLifecycleUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         #if targetEnvironment(simulator)
-        throw XCTSkip("Camera lifecycle tests require a physical iPhone camera")
+        throw XCTSkip("Camera lifecycle tests require a physical iPhone or iPad camera")
         #endif
     }
 
@@ -93,6 +222,10 @@ final class SearchPresentationUITests: XCTestCase {
     @MainActor
     func testNormalSearchPresentation() {
         continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        if UIDevice.current.userInterfaceIdiom == .pad { device.orientation = .landscapeRight }
+        defer { device.orientation = original.isValidInterfaceOrientation ? original : .portrait }
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
@@ -108,10 +241,24 @@ final class SearchPresentationUITests: XCTestCase {
         XCTAssertTrue(mode.exists && result.exists)
         let baseline = result.frame.minY
         mode.tap()
-        XCTAssertTrue(app.navigationBars["人脸搜索识别"].waitForExistence(timeout: 5))
-        app.navigationBars["人脸搜索识别"].buttons["返回"].tap()
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        let details = app.navigationBars["人脸搜索识别"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        details.buttons["返回"].tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
         XCTAssertEqual(result.frame.minY, baseline, accuracy: 0.5)
+        let settingsButton = app.buttons["搜索设置"]
+        let settings = app.navigationBars["人脸搜索设置"]
+        for (action, orientation) in [("取消", UIDeviceOrientation.landscapeLeft), ("应用", .landscapeRight)] {
+            settingsButton.tap()
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            device.orientation = orientation
+            let button = settings.buttons[action]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            button.tap()
+            XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(settingsButton.isHittable)
+            XCTAssertEqual(result.frame.minY, baseline, accuracy: 1)
+        }
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Face search normal presentation"
         screenshot.lifetime = .keepAlways
@@ -182,6 +329,10 @@ final class RecognitionLayoutUITests: XCTestCase {
 
     @MainActor
     func testAlbumPickerCanCancelBackToRecognition() {
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { device.orientation = original.isValidInterfaceOrientation ? original : .portrait }
+        device.orientation = .landscapeLeft
         let app = openRecognition()
         let album = app.buttons["相册添加"].firstMatch
         XCTAssertTrue(album.waitForExistence(timeout: 5))
@@ -198,9 +349,12 @@ final class RecognitionLayoutUITests: XCTestCase {
         album.tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        device.orientation = .landscapeRight
         cancel.tap()
         XCTAssertTrue(app.navigationBars["人脸识别"].waitForExistence(timeout: 5))
         XCTAssertTrue(camera.isHittable)
+        let bounds = app.windows.firstMatch.frame
+        XCTAssertEqual(bounds.width > bounds.height, UIDevice.current.userInterfaceIdiom == .pad)
         XCTAssertFalse(app.navigationBars["录入参考人脸"].exists)
     }
 

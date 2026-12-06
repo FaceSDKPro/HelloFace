@@ -552,6 +552,12 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
             if(feature->camera_mode=='S' && workflow.mode()=='P')workflow.enterPausedSearch();
             else if(feature->camera_mode!='D')workflow.action(feature->camera_mode);
         };
+        auto reconnect_page_camera = [&] {
+            const bool photo = bool(workflow.image_first);
+            connect(photo);
+            // RGB search starts from its page or a camera connection, with no separate Start button.
+            if (photo || (page == "camera" && workflow.mode() == 'D')) start_page_camera();
+        };
         workflow.status = "Choose a feature from Home to begin.";
         auto gallery = [&](bool append = false) {
             ++gallery_attempt;
@@ -595,29 +601,44 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                     if (workflow.importing()) require(command.type == "cancel-import" || command.type == "gallery",
                         "Stop the import before another operation");
                     if (command.type == "page") {
-                        require(v.at(0) == "home" || pageAvailable(v.at(0),embedded), "Feature page is unavailable in this Demo mode");
+                        const auto& next_page = v.at(0);
+                        require(next_page == "home" || pageAvailable(next_page, embedded), "Feature page is unavailable in this Demo mode");
                         search_power.reset();
-                        if(page=="gallery" && v.at(0)!="gallery") {
-                            workflow.gallery_rows.clear();workflow.gallery_has_more=false;workflow.gallery_next_offset=0;
+                        if (page == "gallery" && next_page != "gallery") {
+                            workflow.gallery_rows.clear();
+                            workflow.gallery_has_more = false;
+                            workflow.gallery_next_offset = 0;
                         }
-                        const bool returning_to_photo = page == "gallery" && v.at(0) == "image-search";
-                        if (page == "image-search" && v.at(0) == "gallery") {
-                            suspended_photo = workflow.search_photo; suspended_report = workflow.photo_search;
-                            suspended_photo_path = workflow.search_photo_path; suspended_photo_ms = workflow.inference_ms;
+                        const bool returning_to_photo = page == "gallery" && next_page == "image-search";
+                        if (page == "image-search" && next_page == "gallery") {
+                            suspended_photo = workflow.search_photo;
+                            suspended_report = workflow.photo_search;
+                            suspended_photo_path = workflow.search_photo_path;
+                            suspended_photo_ms = workflow.inference_ms;
                         } else if (!returning_to_photo) {
-                            suspended_photo.reset(); suspended_report.reset(); suspended_photo_path.clear();
+                            suspended_photo.reset();
+                            suspended_report.reset();
+                            suspended_photo_path.clear();
                         }
+
                         if (page == RgbIrSearchPage::route) stop_rgbir();
                         workflow.clearPageResults();
-                        if ((v.at(0)=="verification" || v.at(0)=="liveness") && !command.fields.empty())
+                        if ((next_page == "verification" || next_page == "liveness") && !command.fields.empty())
                             workflow.applyFaceFlowOptions(parseSettings(command.fields));
-                        page = v.at(0); analysis_fps = 0; analysis_frames = 0;
-                        comparison_completed[0] = comparison_generations_[0]; comparison_completed[1] = comparison_generations_[1];
+                        page = next_page;
+                        analysis_fps = 0;
+                        analysis_frames = 0;
+                        comparison_completed[0] = comparison_generations_[0];
+                        comparison_completed[1] = comparison_generations_[1];
                         if (returning_to_photo) {
-                            workflow.search_photo = std::move(suspended_photo); workflow.photo_search = std::move(suspended_report);
-                            workflow.search_photo_path = std::move(suspended_photo_path); workflow.inference_ms = suspended_photo_ms;
+                            workflow.search_photo = std::move(suspended_photo);
+                            workflow.photo_search = std::move(suspended_report);
+                            workflow.search_photo_path = std::move(suspended_photo_path);
+                            workflow.inference_ms = suspended_photo_ms;
                         }
                         if (cameraPage(page)) {
+                            // Resolve the selected reference before starting verification.
+                            if (page == "verification" && v.size() > 1) workflow.selectCapturedReference(v.at(1));
                             connect();
                             const auto mode = demoPage(page)->camera_mode;
                             if (mode != 'D') {
@@ -651,8 +672,8 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                     } else if (command.type == "connect") {
                         require(!v.at(0).empty(), "Choose a camera device before connecting");
                         require(fixed_camera.empty() || v.at(0) == fixed_camera, "This board uses the fixed camera " + fixed_camera);
-                        const bool photo=bool(workflow.image_first);
-                        device = v.at(0); connect(photo);if(photo)start_page_camera();
+                        device = v.at(0);
+                        reconnect_page_camera();
                     } else if(command.type=="restart-camera") {
                         const bool paused=workflow.mode()=='P';
                         connect();
@@ -667,7 +688,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                             for (int i = 0; i < 64; ++i) {
                                 next_index = (next_index + 1) % 64; device = "/dev/video" + std::to_string(next_index);
                                 if (!std::filesystem::exists(device)) continue;
-                                try { const bool photo=bool(workflow.image_first);connect(photo);if(photo)start_page_camera();connected = true; break; } catch (const DemoError&) {}
+                                try { reconnect_page_camera(); connected = true; break; } catch (const DemoError&) {}
                             }
                             if (!connected) {
                                 device=previous_device;
@@ -741,6 +762,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                         camera_failure_message = error.message;
                         resume_search_after_camera_failure = workflow.mode() == 'S' ||
                             (command.type == "page" && cameraPage(page) && demoPage(page)->camera_mode == 'S') ||
+                            (page == "camera" && workflow.mode() != 'P' && (command.type == "connect" || command.type == "next")) ||
                             (command.type == "action" && !command.values.empty() && command.values[0] == "S");
                     }
                     if (command.type == "action" && !command.values.empty()) workflow.showFlowError(command.values[0][0], error);

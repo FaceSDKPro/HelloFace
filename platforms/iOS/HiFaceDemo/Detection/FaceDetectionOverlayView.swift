@@ -23,40 +23,19 @@ struct FaceDetectionOverlayView: View {
     let mirrored: Bool
 
     var body: some View {
-        GeometryReader { _ in
+        if let result, result.imageWidth > 0, result.imageHeight > 0 {
             Canvas { context, size in
-                guard let result, result.imageWidth > 0, result.imageHeight > 0 else { return }
-                let imageWidth = CGFloat(result.imageWidth)
-                let imageHeight = CGFloat(result.imageHeight)
-                // Match preview-layer resizeAspect: show the entire image and account for centered padding.
-                //
-                // 与预览层的 resizeAspect 一致：完整显示画面，并计入居中留边。
-                let scale = CameraPreviewLayout.scale(
-                    view: size, image: CGSize(width: imageWidth, height: imageHeight)
-                )
-                let offsetX = (size.width - imageWidth * scale) / 2
-                let offsetY = (size.height - imageHeight * scale) / 2
+                let imageSize = CGSize(width: result.imageWidth, height: result.imageHeight)
+                let transform = FaceOverlayLayout.imageToView(imageSize, in: size, mirrored: mirrored)
 
                 func mapped(_ point: HiFacePoint) -> CGPoint {
-                    var x = CGFloat(point.x) * scale + offsetX
-                    if mirrored { x = size.width - x }
-                    return CGPoint(x: x, y: CGFloat(point.y) * scale + offsetY)
+                    CGPoint(x: CGFloat(point.x), y: CGFloat(point.y)).applying(transform)
                 }
 
                 for (index, face) in result.faces.enumerated() {
-                    var x = CGFloat(face.bounds.x) * scale + offsetX
-                    let width = CGFloat(face.bounds.width) * scale
-                    if mirrored { x = size.width - x - width }
-                    // Match Android by widening only display boxes 10% per side; landmarks and SDK coordinates stay
-                    // unchanged.
-                    //
-                    // 与 Android 一致，仅把显示框左右各扩大 10%；关键点和 SDK 坐标保持原值。
-                    let rect = FaceOverlayLayout.expandedFaceRect(CGRect(
-                        x: x,
-                        y: CGFloat(face.bounds.y) * scale + offsetY,
-                        width: width,
-                        height: CGFloat(face.bounds.height) * scale
-                    ))
+                    let bounds = CGRect(x: CGFloat(face.bounds.x), y: CGFloat(face.bounds.y),
+                                        width: CGFloat(face.bounds.width), height: CGFloat(face.bounds.height))
+                    let rect = FaceOverlayLayout.expandedFaceRect(bounds.applying(transform))
                     let faceColor = index == 0 ? Color.green : Color.cyan
                     context.stroke(
                         Path(roundedRect: rect, cornerRadius: 10),
@@ -111,7 +90,7 @@ struct FaceDetectionOverlayView: View {
                     }
                 }
             }
+            .allowsHitTesting(false)
         }
-        .allowsHitTesting(false)
     }
 }

@@ -16,8 +16,7 @@ struct FaceSearchView: View {
             DemoCameraControls(model: model, onClose: onClose,
                                onSwitchCamera: model.switchCamera,
                                onSearchSettings: { showsSearchSettings = true })
-            LiveCameraViewfinder(session: model.pipeline.captureSession, mirrored: model.previewMirrored,
-                                 frameSize: model.previewFrameSize) {
+            CameraPreview.viewfinder(for: model) {
                 ZStack(alignment: .bottomLeading) {
                     FaceSearchOverlayView(overlay: model.searchOverlay, mirrored: model.overlayMirrored)
                     if model.searchDetectedCount > 1 {
@@ -98,6 +97,7 @@ struct FaceSearchView: View {
                     .navigationTitle(DemoL10n.text("人脸搜索识别"))
                     .toolbar { Button(DemoL10n.text("返回")) { showsResultDetails = false } }
             }
+            .navigationViewStyle(.stack)
         }
     }
 

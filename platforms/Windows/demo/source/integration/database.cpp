@@ -18,7 +18,9 @@ std::vector<Person> copyResults(HiFaceSearchResultsHandle raw) {
     // 在释放结果句柄前复制 C 字符串，列表/详情不依赖 SDK 缓冲的寿命。
     Results results(raw, hiface_search_results_destroy_v1);
     std::vector<Person> people;
-    for (uint32_t i = 0; i < hiface_search_results_count_v1(raw); ++i) {
+    const auto count = hiface_search_results_count_v1(raw);
+    people.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
         HiFaceSearchEntryV1 entry{}; entry.struct_size = sizeof(entry);
         float unused_score = 0;
         check(hiface_search_results_get_v1(raw, i, &entry, &unused_score), "read gallery entry");
@@ -100,7 +102,14 @@ std::vector<SearchMatch> Database::search(const std::string& text, uint32_t top_
     const std::string& group, const std::string& tag) const {
     validateText(group); validateText(tag);
     auto feature = decodeFeature(text);
-    struct Clear { Feature& feature; ~Clear() { feature.fill(0); } } clear{feature};
+    struct Clear {
+        Feature& feature;
+        ~Clear() {
+            // 特征仅供本次搜索，析构时使用不可被优化掉的写入清理。
+            volatile float* data = feature.data();
+            for (size_t i = 0; i < feature.size(); ++i) data[i] = 0;
+        }
+    } clear{feature};
     HiFaceSearchResultsHandle raw = nullptr;
     check(hiface_search_query_v1(database_, feature.data(), feature.size(), group.c_str(), tag.c_str(),
         top_k, threshold, &raw), "search HF1 feature");

@@ -1,21 +1,6 @@
 import HiFace
 import SwiftUI
 
-/// Demo default search policy shared by pages and models. Immediate next-round timing applies after
-/// successful search; SDK configuration validation still owns supported ranges.
-///
-/// 页面与模型共用的 Demo 默认搜索策略；匹配成功后默认立即开始下一轮，参数支持范围仍由 SDK 配置校验。
-enum DemoFaceSearchConfiguration {
-    /// Start a new round immediately after a match by default; this affects only the next successful search
-    /// round.
-    ///
-    /// 默认匹配成功后立即开始下一轮；仅影响成功后的下一轮搜索。
-    static let successIntervalMilliseconds = 0
-    static let recommended = (try? FaceSearchSessionConfiguration(
-        searchIntervalMilliseconds: successIntervalMilliseconds
-    )) ?? .default
-}
-
 /// Editable search-configuration draft validated only when the user applies it. Deliver a new SDK
 /// configuration to the owning page without mutating a running session from individual controls.
 ///
@@ -180,7 +165,7 @@ struct SearchSettingsView: View {
 
     private func reset() {
         focusedField = nil
-        let value = DemoFaceSearchConfiguration.recommended
+        let value = FaceSearchSessionConfiguration.default
         mode = value.mode
         group = value.group ?? ""
         tag = value.tag ?? ""
@@ -195,6 +180,9 @@ struct SearchSettingsView: View {
     private func apply() {
         focusedField = nil
         do {
+            // Group and tag are exact AND filters. The interval follows a match. The timeout covers one search round.
+            //
+            // 分组和标签同时填写时须两者都精确匹配。间隔从匹配成功后开始计算，超时限定单轮搜索的时长。
             let value = try FaceSearchSessionConfiguration(
                 mode: mode,
                 group: normalized(group),

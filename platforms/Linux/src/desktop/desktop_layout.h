@@ -36,18 +36,32 @@ inline DesktopSize landscapeSize(int width, int height, int available_width, int
 //
 // 包含嵌入式单列模式及受限滚动位置的响应式首页网格几何。
 struct HomeLayout {
+    static constexpr int gap = 14;
     Rect viewport;
-    int columns, rows, step, card_height, count;
-    HomeLayout(int width, int height, int entries,bool embedded=false)
-        : viewport{28,112,width-56,std::max(1,height-180)},
-          columns(embedded?1:width>=1080?4:2), rows((entries+columns-1)/columns), count(entries) {
-        card_height = embedded ? 76 : std::clamp((viewport.h-11*(rows-1))/rows, 76, 144);
-        step = card_height + 11;
+    int columns, rows, step, card_height;
+    HomeLayout(int width, int height, int entries, bool embedded = false)
+        : columns(embedded || width < 720 ? 1 : width < 1080 ? 2 : 3), rows((entries + columns - 1) / columns) {
+        const int margin = embedded ? 20 : 28;
+        const int content_width = std::clamp(width - 2 * margin, 1, embedded ? 680 : 1160);
+        viewport = {(width - content_width) / 2, 112, content_width, std::max(1, height - 190)};
+        card_height = embedded ? 76 : std::clamp((viewport.h - gap * (rows - 1)) / rows, 76, 184);
+        step = card_height + gap;
     }
-    int maxScroll() const { return std::max(0, rows*step-11-viewport.h); }
+    int maxScroll() const { return std::max(0, rows * step - gap - viewport.h); }
     Rect card(int index, int scroll) const {
-        const int width = (viewport.w-11*(columns-1))/columns;
-        return {viewport.x+(index%columns)*(width+11), viewport.y+(columns==1?0:std::max(0,(viewport.h-(rows*step-11))/2))+(index/columns)*step-scroll,width,card_height};
+        const int usable_width = viewport.w - gap * (columns - 1);
+        const int column = index % columns;
+        const int left = column * usable_width / columns;
+        const int right = (column + 1) * usable_width / columns;
+        const int offset = columns == 1 ? 0 : std::clamp((viewport.h - rows * step + gap) / 3, 0, 72);
+        return {viewport.x + left + column * gap, viewport.y + offset + (index / columns) * step - scroll,
+                right - left, card_height};
+    }
+    int reveal(int index, int scroll) const {
+        const Rect tile = card(index, 0);
+        const int top = tile.y - viewport.y;
+        const int bottom = top + std::min(tile.h, viewport.h);
+        return std::clamp(std::clamp(scroll, bottom - viewport.h, top), 0, maxScroll());
     }
 };
 }

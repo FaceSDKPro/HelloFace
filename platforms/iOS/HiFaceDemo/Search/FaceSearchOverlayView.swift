@@ -10,32 +10,15 @@ struct FaceSearchOverlayView: View {
     let mirrored: Bool
 
     var body: some View {
-        GeometryReader { _ in
+        if let frame = overlay.frame, !frame.faces.isEmpty, frame.imageWidth > 0, frame.imageHeight > 0 {
             Canvas { context, size in
-                guard let frame = overlay.frame, !frame.faces.isEmpty,
-                      frame.imageWidth > 0, frame.imageHeight > 0 else { return }
-                let imageWidth = CGFloat(frame.imageWidth)
-                let imageHeight = CGFloat(frame.imageHeight)
-                let scale = CameraPreviewLayout.scale(
-                    view: size, image: CGSize(width: imageWidth, height: imageHeight)
-                )
-                let offsetX = (size.width - imageWidth * scale) / 2
-                let offsetY = (size.height - imageHeight * scale) / 2
+                let imageSize = CGSize(width: frame.imageWidth, height: frame.imageHeight)
+                let transform = FaceOverlayLayout.imageToView(imageSize, in: size, mirrored: mirrored)
 
                 for (index, face) in frame.faces.enumerated() {
-                    var x = CGFloat(face.bounds.x) * scale + offsetX
-                    let width = CGFloat(face.bounds.width) * scale
-                    if mirrored { x = size.width - x - width }
-                    // Widen drawing boxes only, never cross-frame matching bounds; association always uses original SDK
-                    // bounds.
-                    //
-                    // 只扩大绘制框，不参与跨帧匹配；关联逻辑始终使用 SDK 原始 bounds。
-                    let rect = FaceOverlayLayout.expandedFaceRect(CGRect(
-                        x: x,
-                        y: CGFloat(face.bounds.y) * scale + offsetY,
-                        width: width,
-                        height: CGFloat(face.bounds.height) * scale
-                    ))
+                    let bounds = CGRect(x: CGFloat(face.bounds.x), y: CGFloat(face.bounds.y),
+                                        width: CGFloat(face.bounds.width), height: CGFloat(face.bounds.height))
+                    let rect = FaceOverlayLayout.expandedFaceRect(bounds.applying(transform))
                     let box = overlay.box(at: index)
                     let color = Self.color(box.color)
                     context.stroke(
@@ -71,8 +54,8 @@ struct FaceSearchOverlayView: View {
                     }
                 }
             }
+            .allowsHitTesting(false)
         }
-        .allowsHitTesting(false)
     }
 
     private static func color(_ value: FaceSearchOverlayState.BoxColor) -> Color {

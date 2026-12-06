@@ -7,6 +7,7 @@ inline int64_t flowClockMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
+constexpr int64_t kCaptureHoldMs = 1000;
 // Hold the last changed Core prompt and one monotonic deadline for the full action sequence, including
 // temporary face loss between steps. This countdown is presentation only.
 //
@@ -15,10 +16,15 @@ struct GuidedFlowProgress {
     HiFaceFlowEventV1 last{};
     // steady_clock milliseconds; zero means no action-sequence countdown is active.
     int64_t deadline_ms = 0;
+    // Start only on Core's stable frontal hold; losing pose/face/stability resets the visual countdown.
+    int64_t capture_deadline_ms = 0;
 
-    void observe(const HiFaceFlowEventV1& event, int64_t now_ms) {
+    void observe(const HiFaceFlowEventV1& event, int64_t now_ms, bool capture = false) {
         if (event.kind != HIFACE_FLOW_EVENT_PROGRESS) return;
         last = event;
+        if (capture && event.stage == HIFACE_STAGE_HOLD_STILL) {
+            if (!capture_deadline_ms) capture_deadline_ms = now_ms + kCaptureHoldMs;
+        } else capture_deadline_ms = 0;
         if (!event.has_action) deadline_ms = 0;
         else if (!deadline_ms && event.stage == HIFACE_STAGE_PERFORM_ACTION &&
                  event.step_count > 0 && event.step_count <= static_cast<int32_t>(HIFACE_MAX_FACE_FLOW_ACTIONS))
@@ -32,13 +38,17 @@ struct GuidedFlowProgress {
 // 在 SDK 帧更新值上补充本地化引导及展示动作截止时间，供 Demo 工作线程/UI 边界传递。
 struct Update : hiface::FrameUpdate {
     std::string message;
+    // Stable guidance without per-frame scores/countdowns, suitable for deduplicated offline speech.
+    std::string speech;
     int64_t action_deadline_ms = 0;
+    int64_t capture_deadline_ms = 0;
 };
 struct RecognitionResultText {
     std::string title, reference_id, reason, similarity, liveness;
 };
 RecognitionResultText recognitionResultText(const HiFaceFlowResultV1& result, bool verification, std::string reference_id);
 std::string flowOutcomeText(HiFaceFlowOutcomeV1 outcome);
+std::string detectionLabel(const HiFaceFaceV1& face);
 bool searchFaceAccepted(const Update& update, const HiFaceSearchCameraFaceV1& face);
 std::string searchFaceText(const Update& update, const HiFaceSearchCameraFaceV1& face, bool multi_search = false);
 std::string bestSearchMatchCaption(const Update& update, bool include_liveness);

@@ -56,20 +56,6 @@ public final class FaceCaptureOverlayView extends View {
     private static final float PROGRESS_STROKE_WIDTH_DP = 2.4f;
 
     /**
-     * Use 80% of the shorter side in portrait and 70% in landscape.
-     *
-     * 竖屏取宽高中短边的 80%，横屏取短边的 70%。
-     */
-    private static final float PORTRAIT_CIRCLE_SHORT_SIDE_FRACTION = 0.8f;
-    private static final float LANDSCAPE_CIRCLE_SHORT_SIDE_FRACTION = 0.7f;
-    /**
-     * Shift upward in portrait and center in landscape, preserving room for status text above the circle.
-     *
-     * 竖屏适当上移；横屏居中，为圆上方的状态文字保留完整高度。
-     */
-    private static final float PORTRAIT_CIRCLE_CENTER_Y_FRACTION = 0.43f;
-    private static final float LANDSCAPE_CIRCLE_CENTER_Y_FRACTION = 0.5f;
-    /**
      * Inset the ring slightly within the transparent opening to hide rectangular camera edges at
      * antialiased boundaries.
      *
@@ -305,16 +291,9 @@ public final class FaceCaptureOverlayView extends View {
             return;
         }
 
-        float shortSide = Math.min(width, height);
-        boolean portrait = height >= width;
-        float diameter = shortSide * (portrait
-                ? PORTRAIT_CIRCLE_SHORT_SIDE_FRACTION
-                : LANDSCAPE_CIRCLE_SHORT_SIDE_FRACTION);
-        float radius = diameter * 0.5f;
+        float radius = GuidedPreviewLayout.diameter(width, height) / 2;
         float centerX = width * 0.5f;
-        float centerY = height * (portrait
-                ? PORTRAIT_CIRCLE_CENTER_Y_FRACTION
-                : LANDSCAPE_CIRCLE_CENTER_Y_FRACTION);
+        float centerY = GuidedPreviewLayout.centerY(width, height);
         circleBounds.set(
                 centerX - radius,
                 centerY - radius,

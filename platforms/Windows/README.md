@@ -1,4 +1,4 @@
-# HiFace Windows · 0.8.19
+# HiFace Windows · 0.8.20
 
 English | [简体中文](README.zh-CN.md)
 
@@ -14,7 +14,7 @@ Keep the complete directory. No development tools or model downloads are needed.
 
 The Demo uses a landscape desktop layout: four columns on wide windows, two on compact windows. Camera controls stay above the preview, parameters in a collapsible sidebar, and confirmation actions below.
 
-The separate portable Demo ZIP starts with `HelloFace.bat` and contains only the GUI, runtime DLLs, signed package identity, licenses and a short guide. Source, CLI, self-tests and synthetic data belong to the optional developer bundle.
+The separate portable Demo ZIP starts with `HelloFace.bat` and includes 10,000 synthetic HF1 features in `data/features_10000.json`. Import them from the face library menu. The optional developer bundle includes source code, the CLI, self-tests and the sample image URL list.
 
 ## Build from source
 

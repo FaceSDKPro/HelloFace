@@ -31,6 +31,17 @@ inline constexpr int kBackControl = 900, kParametersControl = 901, kHomePrevious
 // Capture, verification and liveness belong to the recognition menu.
 inline constexpr Page feature_pages[] = {Page::Detection, Page::Recognition,
     Page::Search, Page::Comparison, Page::ImageSearch, Page::CameraSettings};
+// Short home captions keep navigation distinct from detailed feature headers.
+struct HomeInfo { const wchar_t* title; const wchar_t* description; };
+inline constexpr HomeInfo home_info[] = {
+    {L"人脸检测", L"实时检测与关键点"},
+    {L"人脸识别", L"参考人脸验证与活体"},
+    {L"人脸搜索", L"在本机人脸库中搜索"},
+    {L"图片比对", L"两张照片，快速比对"},
+    {L"图片搜索", L"从照片搜索本机人脸库"},
+    {L"相机设置", L"设备、画面与预览"}
+};
+static_assert(sizeof(home_info) / sizeof(HomeInfo) == kFeatureCount);
 inline constexpr Page recognition_pages[] = {Page::Verification, Page::Liveness};
 inline bool menuPage(Page page) { return page == Page::Home || page == Page::Recognition; }
 // Route inventory for validation, not a global navigation sidebar.
@@ -45,6 +56,7 @@ inline bool isCapturePage(Page page) { return page == Page::Reference || page ==
 //
 // 验证与独立活体共用单次人脸流程的页面处理逻辑。
 inline bool isFaceFlowPage(Page page) { return page == Page::Verification || page == Page::Liveness; }
+inline bool responsivePage(Page page) { return page==Page::Search || page==Page::Recognition || page==Page::Gallery || page==Page::Comparison || isFaceFlowPage(page); }
 inline bool usesCamera(Page page) { return page_info[static_cast<std::size_t>(page)].camera; }
 inline bool startsCameraOnEntry(Page page, bool parameters_valid = true) {
     return parameters_valid && usesCamera(page) && page != Page::CameraSettings && page != Page::Verification;

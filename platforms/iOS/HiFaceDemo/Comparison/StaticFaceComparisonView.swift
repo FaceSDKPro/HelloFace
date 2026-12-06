@@ -132,6 +132,10 @@ struct StaticFaceComparisonView: View {
                     .font(.subheadline)
                     .foregroundStyle(DemoTheme.contentSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)
+                Text(DemoL10n.text("建议默认阈值为 0.8"))
+                    .font(.caption)
+                    .foregroundStyle(DemoTheme.contentSecondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

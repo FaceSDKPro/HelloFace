@@ -10,8 +10,7 @@ struct FaceDetectionView: View {
     var body: some View {
         VStack(spacing: 0) {
             DemoCameraControls(model: model, onClose: onClose, onSwitchCamera: model.switchCamera)
-            LiveCameraViewfinder(session: model.pipeline.captureSession, mirrored: model.previewMirrored,
-                                 frameSize: model.previewFrameSize) {
+            CameraPreview.viewfinder(for: model) {
                 FaceDetectionOverlayView(result: model.detection, mirrored: model.overlayMirrored)
             }
             VStack {

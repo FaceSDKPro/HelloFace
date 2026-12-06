@@ -11,6 +11,19 @@ struct FaceOverlayLayoutTests {
 
         let empty = FaceOverlayLayout.expandedFaceRect(.zero)
         precondition(empty == .zero)
-        print("Face overlay layout: horizontal display width expands to 1.2x")
+
+        let view = CGSize(width: 300, height: 300)
+        for (image, origin) in [(CGSize(width: 400, height: 200), CGPoint(x: 0, y: 75)),
+                                (CGSize(width: 200, height: 400), CGPoint(x: 75, y: 0))] {
+            let fit = FaceOverlayLayout.imageToView(image, in: view)
+            let mirrored = FaceOverlayLayout.imageToView(image, in: view, mirrored: true)
+            let rect = source.applying(fit)
+            precondition(CGPoint.zero.applying(fit) == origin)
+            precondition(rect == CGRect(x: origin.x + 30, y: origin.y + 18.75, width: 75, height: 120))
+            precondition(source.applying(mirrored) == CGRect(x: view.width - rect.maxX, y: rect.minY,
+                                                            width: rect.width, height: rect.height))
+            precondition(source.origin.applying(mirrored) == CGPoint(x: view.width - rect.minX, y: rect.minY))
+        }
+        print("Face overlays: aspect fit, mirrored boxes and landmarks, and display expansion passed")
     }
 }

@@ -13,6 +13,13 @@
 
 namespace hiface_demo {
 constexpr UINT kFrameReady = WM_APP + 1;
+struct ComparisonPhoto {
+    std::filesystem::path filename;
+    std::shared_ptr<const Image> preview;
+    std::string error;
+    uint64_t request = 0;
+    bool preparing = false, ready = false;
+};
 // Published UI state shared through const snapshots. Images and display metadata may outlive a worker
 // iteration, while SDK handles, features, camera objects, and mutable database state remain on the worker
 // thread.
@@ -20,7 +27,7 @@ constexpr UINT kFrameReady = WM_APP + 1;
 // 通过 const 快照发布给 UI 的状态；图像与展示资料可跨工作线程迭代保留，SDK 句柄、特征、相机对象和可变数据库状态留在工作线程。
 struct Snapshot {
     Settings settings;
-    std::shared_ptr<const Image> preview, image_a, image_b, aligned_a, aligned_b, captured; // Comparison slots contain display-ready BGRA.
+    std::shared_ptr<const Image> preview, captured;
     Update update;
     std::shared_ptr<const Image> search_photo; // BGRA for the native view / 供原生视图显示的 BGRA。
     std::filesystem::path search_file;
@@ -28,22 +35,23 @@ struct Snapshot {
     std::vector<Person> people;
     std::unordered_map<std::string, std::shared_ptr<const Image>> face_photos;
     std::vector<std::string> reference_ids;
-    std::string reference_id, comparison_error_a, comparison_error_b;
+    std::string reference_id;
     std::optional<RecognitionResultText> recognition_result;
     std::shared_ptr<const Image> flow_frame; // Full terminal frame in display-ready BGRA.
     std::optional<float> comparison_similarity;
-    std::array<bool, 2> comparison_slot_ready{};
-    // Slot being extracted: 0 for A, 1 for B, -1 when idle.
-    int comparison_extracting = -1;
+    std::array<ComparisonPhoto, 2> comparison_photos;
+    bool enrollment_photo = false;
     // Monotonic completion number lets the UI open each guided-flow result dialog once.
     uint64_t flow_completion = 0;
     bool flow_passed = false;
-    bool pending_reference = false, comparison_ready = false;
+    bool pending_reference = false;
     // Whole-library count, filtered management count, and current camera-search scope size.
     uint64_t total = 0, filtered = 0, search_population = 0;
-    uint32_t offset = 0;
     // Command completion, photo-search request, and view lifetime use separate counters.
     uint64_t completed_command = 0, search_generation = 0, view_generation = 0;
+    uint64_t import_command = 0;
+    std::optional<ImportProgress> import_progress;
+    std::string import_source;
     // Monotonic stamps for checking freshness separately for the preview and its analysis.
     int64_t preview_at_ms = -1, analysis_at_ms = -1;
     bool gallery_more = false, enrollment_conflict = false;
@@ -67,6 +75,10 @@ public:
     std::atomic<uint64_t> generation{0};
     // Coalesce snapshots into one pending UI message. The UI reads the latest snapshot when it runs.
     std::atomic<bool> notification_pending{false};
+    // Visibility is independent of import/write generations. The worker releases camera resources and
+    // rejects in-flight camera results while minimized, locked, or sleeping.
+    void setCameraSuspended(bool suspended);
+    bool cameraSuspended() const { return camera_suspended_.load(); }
     ~App();
     // Start the worker once after window and database are configured. The worker creates its own native
     // resources; pair this with stop() before destroying the UI that receives notifications.
@@ -84,6 +96,11 @@ public:
     //
     // 提交值快照并返回已接纳序号，供 UI 确认完成；线程不可用或队列满时可能抛错，页面代次仅在接纳后推进，调用方须先处理入队失败。
     uint64_t enqueue(Command command);
+    // Stop only the currently published import; its confirmed batches remain saved.
+    // A later import has a different command sequence and cannot inherit this request.
+    //
+    // 仅停止当前已发布的导入；已提交批次保留，后续导入的命令序号不同，不继承停止请求。
+    bool requestImportStop();
     // Read the latest shared snapshot under a short lock, then render without holding that lock. Existing
     // snapshots remain alive for their readers and expose no direct SDK access.
     //
@@ -92,6 +109,9 @@ public:
 private:
     std::atomic<bool> stopping_{false};
     std::atomic<bool> active_{false};
+    std::atomic<bool> camera_suspended_{false};
+    std::atomic<uint64_t> camera_epoch_{0};
+    std::atomic<uint64_t> stopped_import_{0};
     std::thread worker_;
     std::mutex mutex_;
     std::condition_variable changed_;

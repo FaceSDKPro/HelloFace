@@ -67,13 +67,8 @@ std::vector<FormField> settingsFields(const DemoSettings& s) {
         {"detection_faces", "Detection faces (1..10)", std::to_string(s.detection_faces)},
         {"detailed", "468 landmarks / pose (0/1)", boolean(s.detailed)},
         {"actions", "Actions: blink,nod,shake,mouth; empty = silent", actions},
-        {"allow_multiple", "Allow other faces in liveness (0/1)", boolean(s.allow_multiple)},
-        {"random_actions", "Three random liveness actions (0/1)", boolean(s.random_actions)},
         {"verification_actions", "Verification actions", verification_actions},
-        {"verification_random_actions", "Two random verification actions (0/1)", boolean(s.verification_random_actions)},
-        {"verification_allow_multiple", "Allow other faces in verification (0/1)", boolean(s.verification_allow_multiple)},
         {"verification_liveness", "Verification silent liveness (0/1)", boolean(s.verification_liveness)},
-        {"verification_threshold", "Verification threshold (0..1)", number(s.verification_threshold)},
         {"search_multi", "Search mode: 0 = 1:N, 1 = M:N", boolean(s.search_multi)},
         {"search_liveness", "1:N silent liveness (0/1; disabled for M:N)", boolean(s.search_liveness)},
         {"search_faces", "M:N max faces (1..5)", std::to_string(s.search_faces)},
@@ -116,17 +111,14 @@ DemoSettings parseSettings(const std::vector<FormField>& fields) {
     };
     DemoSettings s;
     s.detection_faces = integer("detection_faces", 1, 10); s.detailed = integer("detailed", 0, 1);
-    s.allow_multiple = integer("allow_multiple", 0, 1); s.verification_liveness = integer("verification_liveness", 0, 1);
-    s.random_actions = integer("random_actions", 0, 1);
-    s.verification_random_actions = integer("verification_random_actions", 0, 1);
-    s.verification_allow_multiple = integer("verification_allow_multiple", 0, 1);
-    s.verification_threshold = number("verification_threshold", 0, 1);
+    s.verification_liveness = integer("verification_liveness", 0, 1);
     s.search_multi = integer("search_multi", 0, 1); s.search_liveness = integer("search_liveness", 0, 1) && !s.search_multi;
     s.search_faces = integer("search_faces", 1, 5); s.search_threshold = number("search_threshold", .75, .85);
     s.search_interval = integer("search_interval", 0, 3000); s.search_timeout = integer("search_timeout", 1000, 3000);
     s.group = values["group"]; s.tag = values["tag"];
     s.camera_width = integer("camera_width", 2, 1920); s.camera_height = integer("camera_height", 2, 1080);
-    require(!(s.camera_width & 1) && !(s.camera_height & 1), "Camera dimensions must be even");
+    require(!(s.camera_width & 1), "camera_width must be even");
+    require(!(s.camera_height & 1), "camera_height must be even");
     if (!embeddedDisplay() && values.count("camera_resolution_override"))
         s.camera_resolution_overridden = integer("camera_resolution_override", 0, 1) != 0;
     s.camera_fps = integer("camera_fps", 1, 60); s.camera_mjpeg = integer("camera_mjpeg", 0, 1); s.mirror = integer("mirror", 0, 1);
@@ -140,6 +132,7 @@ DemoSettings parseSettings(const std::vector<FormField>& fields) {
     s.camera_rotation = integer("camera_rotation", 0, 270);
     require(s.camera_rotation % 90 == 0, "camera_rotation must be 0, 90, 180 or 270");
     auto parseActions = [&](const std::string& key, std::vector<HiFaceFlowActionV1>& output) {
+        output.clear();
         std::istringstream actions(values[key]); std::string action;
         while (std::getline(actions, action, ',')) {
             const auto begin = action.find_first_not_of(" \t"), end = action.find_last_not_of(" \t");
@@ -170,6 +163,9 @@ DemoSettings loadSettings(const std::string& file) {
         require(bool(row >> key >> std::quoted(value)), "Invalid settings line");
         row >> std::ws; require(row.eof(), "Trailing saved setting content");
         require(!seen[key], "Duplicate saved setting: " + key); seen[key] = true;
+        // Accept older settings files with retired face-flow options.
+        if (key == "random_actions" || key == "verification_random_actions" || key == "allow_multiple" ||
+            key == "verification_allow_multiple" || key == "verification_threshold") continue;
         bool found = false;
         for (auto& field : fields) if (field.key == key) { field.value = value; found = true; break; }
         require(found, "Unknown saved setting: " + key);

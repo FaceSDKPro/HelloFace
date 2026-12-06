@@ -25,7 +25,6 @@ private struct ImageSearchFace: Identifiable {
 @MainActor
 private final class ImageSearchModel: ObservableObject {
     @Published private(set) var preview: CGImage?
-    @Published private(set) var imageSize = CGSize.zero
     @Published private(set) var faces: [ImageSearchFace] = []
     @Published private(set) var status = DemoL10n.text("选择一张包含人脸的图片")
     @Published private(set) var processing = false
@@ -47,11 +46,13 @@ private final class ImageSearchModel: ObservableObject {
         version += 1
         let token = version
         preview = image.makeCGImage()
-        imageSize = CGSize(width: image.width, height: image.height)
         faces = []
         processing = true
         status = DemoL10n.text("正在检测、矫正并搜索…")
         task = Task { [weak self, sdk] in
+            // captureFaces preserves each face's source-image bounds even if extracting its feature fails.
+            //
+            // captureFaces 为每张脸返回原图坐标框，某张脸提取特征失败时仍可标出它的位置。
             let extracted = await sdk.captureFaces(image)
             guard let self, !Task.isCancelled, token == version else { return }
             defer { if token == version { task = nil } }
@@ -79,6 +80,9 @@ private final class ImageSearchModel: ObservableObject {
                         case .success(let capture):
                             crop = capture.alignedFace?.makeCGImage()
                             do {
+                                // The default query returns the best match across all groups and tags, or none if every score falls below the threshold.
+                                //
+                                // 照片查询默认搜索所有分组和标签，只返回达到 SDK 阈值的最佳匹配，空数组表示未匹配。
                                 if count > 0, let match = try await database.search(feature: capture.feature).first {
                                     label = match.entry.faceID + "," + String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), match.score)
                                     matched = true
@@ -216,18 +220,12 @@ struct FaceImageSearchView: View {
                 if let image = model.preview {
                     Image(decorative: image, scale: 1).resizable().scaledToFit()
                         .frame(width: geometry.size.width, height: geometry.size.height)
-                    // Keep detection boxes in original image pixels; apply aspect-fit mapping only for display.
-                    //
-                    // 检测框沿用原图像素坐标，只在显示层做 aspect-fit 映射。
-                    let scale = min(geometry.size.width / model.imageSize.width,
-                                    geometry.size.height / model.imageSize.height)
-                    let offsetX = (geometry.size.width - model.imageSize.width * scale) / 2
-                    let offsetY = (geometry.size.height - model.imageSize.height * scale) / 2
+                    let transform = FaceOverlayLayout.imageToView(CGSize(width: image.width, height: image.height),
+                                                                  in: geometry.size)
                     ForEach(model.faces) { face in
-                        let rect = CGRect(x: offsetX + CGFloat(face.bounds.x) * scale,
-                                          y: offsetY + CGFloat(face.bounds.y) * scale,
-                                          width: CGFloat(face.bounds.width) * scale,
-                                          height: CGFloat(face.bounds.height) * scale)
+                        let bounds = CGRect(x: CGFloat(face.bounds.x), y: CGFloat(face.bounds.y),
+                                            width: CGFloat(face.bounds.width), height: CGFloat(face.bounds.height))
+                        let rect = bounds.applying(transform)
                         Rectangle().stroke(face.matched ? Color.green : Color.orange,
                                            lineWidth: selected == face.id ? 4 : 2)
                             .frame(width: rect.width, height: rect.height)

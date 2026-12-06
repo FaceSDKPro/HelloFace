@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import HiFace
 import SwiftUI
@@ -41,6 +42,7 @@ final class CameraDemoModel: ObservableObject {
     @Published var overlayMirrored = true
     @Published var cameraResolution = DemoL10n.text("等待相机画面")
     @Published private(set) var previewFrameSize = CGSize(width: 3, height: 4)
+    @Published private(set) var videoOrientation: AVCaptureVideoOrientation = .portrait
     @Published var cameraZoom = DemoL10n.text("等待倍率")
     @Published var cameraNotice: String?
     @Published var status = DemoL10n.text("正在启动…")
@@ -66,7 +68,7 @@ final class CameraDemoModel: ObservableObject {
     @Published private(set) var searchOverlay = FaceSearchOverlayState()
     @Published private(set) var searchDetectedCount = 0
     @Published private(set) var searchSelectedCount = 0
-    @Published private(set) var searchConfiguration = DemoFaceSearchConfiguration.recommended
+    @Published private(set) var searchConfiguration = FaceSearchSessionConfiguration.default
 
     var searchFrame: FaceSearchFrame? { searchOverlay.frame }
 
@@ -79,9 +81,6 @@ final class CameraDemoModel: ObservableObject {
     // MARK: - SDK and lifecycle state
     // SDK 与生命周期状态。
 
-    // This model creates and closes the SDK; the camera pipeline reuses the same instance.
-    //
-    // 当前模型负责创建和关闭 SDK，相机管线复用同一实例。
     let sdk: HiFaceSDK
     let pipeline: CameraPipeline
     // nil uses the camera screen’s default challenge. An empty array explicitly requests no actions.
@@ -128,7 +127,13 @@ final class CameraDemoModel: ObservableObject {
         promptSpeech = mode == .liveness || mode == .verification
             ? DemoPromptSpeech(language: DemoL10n.text("zh-CN"))
             : nil
+        // Use the bundled models and automatic CPU thread count. Send frames to the SDK instance that started the flow.
+        //
+        // 默认使用随包模型并自动选择推理线程数。用启动相机流程的同一个 SDK 实例送帧。
         sdk = HiFaceSDK()
+        // Only the detection overlay needs the 468-point mesh and head pose.
+        //
+        // 只有检测页需要 468 点轮廓和头姿，其他流程使用默认检测输出。
         let detectionConfiguration = mode == .detection
             ? (try? FaceDetectionConfiguration(maxFaces: 10, includesDetailedLandmarks: true)) ?? .default
             : FaceDetectionConfiguration.default
@@ -279,10 +284,9 @@ final class CameraDemoModel: ObservableObject {
         detection = nil
     }
 
-    /// Stop prompt speech and release the current one-shot request through cancellation. Search has a
-    /// separate session lifetime and is handled by the caller.
+    /// cancel() invalidates pending callbacks from this one-shot request. Continuous search has its own session.
     ///
-    /// 停止语音提示并取消、释放当前单次请求；连续搜索使用独立会话，其生命周期由调用方处理。
+    /// cancel() 使该请求尚未交付的回调失效，连续搜索由独立会话管理。
     private func cancelGuidedRequest() {
         promptSpeech?.stop()
         request?.cancel()
@@ -409,6 +413,9 @@ final class CameraDemoModel: ObservableObject {
                 throw HiFaceError(code: .alreadyExists, message: "Face ID already exists")
             }
             try Task.checkCancellation()
+            // saveFeature replaces an existing faceID. Pass its original tag when an overwrite is confirmed.
+            //
+            // saveFeature 会覆盖同一 faceID 的记录，确认覆盖时传回原标签。
             try await database.saveFeature(faceID: faceID, feature: feature, tag: tag, group: group)
             await FacePhotoStore.save(image: photo, faceID: faceID)
             await database.close()
@@ -437,7 +444,7 @@ final class CameraDemoModel: ObservableObject {
             try DemoFaceStore.select(faceID: faceID)
             selectedReferenceID = faceID
             status = DemoL10n.text("已选择 {0}", [String(describing: faceID)])
-            detail = DemoL10n.text("点击开始，完成动作、活体和 1:1 验证")
+            detail = DemoL10n.text("准备 1:1 验证")
             return true
         } catch {
             status = DemoL10n.text("选择参考身份失败")
@@ -475,11 +482,10 @@ final class CameraDemoModel: ObservableObject {
                 allowsMultipleFaces: true
             )
             actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
-            detail = String(
-                format: DemoL10n.text("动作：%@；随后检测活体并验证（阈值 %.2f%%）"),
-                FaceFlowPresentation.actionList(actions),
-                configuration.threshold * 100
-            )
+            detail = FaceFlowPresentation.verificationSummary(configuration)
+            // Compare live frames with the enrolled HF1. With silent liveness enabled, both checks must pass.
+            //
+            // 用实时画面与已录入的 HF1 特征比对。启用静默活体时，身份比对和活体检测均通过才算验证成功。
             request = sdk.startCameraVerification(
                 configuration: configuration,
                 callbacks: flowCallbacks()
@@ -502,6 +508,10 @@ final class CameraDemoModel: ObservableObject {
 
     func updateSearchConfiguration(_ configuration: FaceSearchSessionConfiguration) {
         guard mode == .search, !isSwitchingCamera else { return }
+        // Updating a live SDK session starts a new round. Keep the current round when the settings match.
+        //
+        // SDK 在运行中更新配置会重新开始一轮搜索，参数相同时保留当前轮次。
+        if phase == .running && configuration == searchConfiguration { return }
         searchConfiguration = configuration
         searchSession?.update(configuration: configuration)
         // Retain nonrecoverable errors; applying settings must not restart a rejected session.
@@ -534,6 +544,34 @@ final class CameraDemoModel: ObservableObject {
 
     // MARK: - Camera controls
     // 相机控制。
+
+    func setInterfaceOrientation(_ orientation: UIInterfaceOrientation) {
+        let video: AVCaptureVideoOrientation
+        switch orientation {
+        case .portrait: video = .portrait
+        case .portraitUpsideDown: video = .portraitUpsideDown
+        case .landscapeLeft: video = .landscapeLeft
+        case .landscapeRight: video = .landscapeRight
+        default: return
+        }
+        guard video != videoOrientation else { return }
+        videoOrientation = video
+        if orientation.isLandscape != (previewFrameSize.width > previewFrameSize.height) {
+            previewFrameSize = CGSize(width: previewFrameSize.height, height: previewFrameSize.width)
+        }
+
+        // pause() invalidates pending search callbacks. Resume the same session after old-orientation frames drain.
+        //
+        // pause() 使待交付的搜索回调失效，旧方向的帧排空后再恢复同一会话。
+        let activeSearch = phase == .running && cameraReady && !isSwitchingCamera ? searchSession : nil
+        pipeline.setVideoOrientation(video) { [weak self] in
+            guard let self, started, !suspended, cameraReady, !isSwitchingCamera, phase == .running else { return }
+            activeSearch?.resume()
+        }
+        activeSearch?.pause()
+        if mode == .search { clearSearchDisplay() }
+        detection = nil
+    }
 
     /// Let the pipeline admit a lens switch before changing screen state. Preserve an active
     /// standalone-liveness challenge; pause search and rebuild other one-shot requests after the new lens
@@ -577,11 +615,9 @@ final class CameraDemoModel: ObservableObject {
     // MARK: - SDK request creation
     // SDK 请求创建。
 
-    /// Dispatch the selected mode after readiness checks: detection needs no one-shot handle,
-    /// capture/liveness create requests, verification selects a reference, and search owns a long-lived
-    /// session. Countdown values mirror SDK configuration for display only.
+    /// Start the selected flow when the camera is ready to supply frames.
     ///
-    /// 就绪检查后按模式分派：检测无需单次句柄，采集/活体创建请求，验证先选择基准，搜索持有长生命周期会话；倒计时仅按 SDK 配置展示。
+    /// 相机准备好送帧后启动选定的流程。
     private func startFlow() {
         failureAllowsRetry = true
         switch mode {
@@ -593,11 +629,10 @@ final class CameraDemoModel: ObservableObject {
             phase = .running
             status = DemoL10n.text("保持正脸稳定")
             detail = DemoL10n.text("保持正脸稳定，生成特征与预览")
-            // Core requires 700 ms of stable frontal pose for capture; synchronize only the visual ring here,
-            // without making business decisions.
-            //
-            // Core 要求采集时正脸连续稳定 700 ms；这里只同步可视圆环，不参与业务判定。
             actionTimeoutMilliseconds = Self.captureStableCountdownMilliseconds
+            // The ring shows the 700 ms hold. Use the HF1 feature from onResult for enrollment after confirmation.
+            //
+            // 圆环显示正脸稳定 700 毫秒的进度。SDK 通过 onResult 返回 HF1 特征，用户确认后再录入。
             request = sdk.startCameraCapture(callbacks: FaceCaptureCallbacks(
                 onProgress: { [weak self] progress in self?.handle(progress) },
                 onResult: { [weak self] result in self?.handleCapture(result) },
@@ -613,7 +648,11 @@ final class CameraDemoModel: ObservableObject {
                 )
                 actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
                 status = DemoL10n.text("准备活体检测")
-                detail = DemoL10n.text("动作：{0}；随后检测静默活体", [String(describing: FaceFlowPresentation.actionList(actions))])
+                detail = actions.isEmpty ? DemoL10n.text("静默活体")
+                    : DemoL10n.text("动作：{0}；随后检测静默活体", [FaceFlowPresentation.actionList(actions)])
+                // An empty actions array runs passive liveness alone. Otherwise the SDK checks the actions in order first.
+                //
+                // actions 为空时只做静默活体，配置了动作时先按顺序完成动作，再做静默活体。
                 request = sdk.startCameraLiveness(
                     configuration: configuration,
                     callbacks: flowCallbacks()
@@ -627,6 +666,9 @@ final class CameraDemoModel: ObservableObject {
             phase = .running
             status = DemoL10n.text("正在准备")
             detail = DemoL10n.text("准备完成后自动开始")
+            // onFrame supplies live boxes. In onResult, endReason gives the verdict and frame.frameID identifies the sample.
+            //
+            // onFrame 用于画框。每轮搜索的结论取自 onResult 的 endReason，frame.frameID 标识对应的采样帧。
             searchSession = sdk.startCameraSearch(
                 configuration: searchConfiguration,
                 callbacks: FaceSearchCallbacks(
@@ -642,6 +684,9 @@ final class CameraDemoModel: ObservableObject {
     // MARK: - SDK callbacks
     // SDK 回调。
 
+    // The SDK delivers these callbacks on MainActor. Both pass and rejection reach onResult. Execution errors reach onError.
+    //
+    // SDK 在主线程回调。活体或验证的通过与拒绝都走 onResult，配置或执行错误走 onError。
     private func flowCallbacks() -> FaceFlowCallbacks {
         FaceFlowCallbacks(
             onProgress: { [weak self] progress in self?.handle(progress) },
@@ -670,10 +715,8 @@ final class CameraDemoModel: ObservableObject {
             return
         }
         if progress.stage == .performAction, progress.stepCount > 0 {
-            let nextStep = min(max(progress.stepNumber, 1), progress.stepCount)
             actionStepCount = progress.stepCount
             startActionCountdownIfNeeded()
-            detail = DemoL10n.text("动作 {0}/{1}，完成后检测静默活体", [String(describing: nextStep), String(describing: actionStepCount)])
         } else if progress.action != nil,
                   progress.stage == .waitingForFace || progress.stage == .multipleFaces || progress.stage == .faceTooSmall {
             // Brief face loss or distance changes do not pause Core's total action deadline or reset the visual
@@ -743,10 +786,9 @@ final class CameraDemoModel: ObservableObject {
         return .success(())
     }
 
-    /// Publish the SDK liveness/verification outcome and its optional scores/media, then pause analysis.
-    /// Missing scores remain absent; UI formatting must not replace the SDK pass/reject decision.
+    /// Present the SDK verdict and keep scores optional for steps that yielded none.
     ///
-    /// 发布 SDK 的活体/验证终态及可选分数、媒体后暂停分析；缺失分数保持为空，UI 文案不能替代 SDK 的通过/拒绝判定。
+    /// 显示 SDK 的最终判定，未产生分数的步骤保留空值。
     private func handle(_ result: FaceFlowResult) {
         guard started else { return }
         promptSpeech?.finish()

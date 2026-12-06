@@ -1,6 +1,19 @@
 @preconcurrency import AVFoundation
 import HiFace
 
+extension AVCaptureConnection {
+    /// Match the preview and data output to the same window. Only the front-camera preview is mirrored.
+    ///
+    /// 预览和数据输出跟随同一窗口的方向，仅镜像前置摄像头预览。
+    func configureVideo(orientation: AVCaptureVideoOrientation, mirrored: Bool) {
+        if isVideoOrientationSupported, videoOrientation != orientation { videoOrientation = orientation }
+        if isVideoMirroringSupported {
+            if automaticallyAdjustsVideoMirroring { automaticallyAdjustsVideoMirroring = false }
+            if isVideoMirrored != mirrored { isVideoMirrored = mirrored }
+        }
+    }
+}
+
 /// AVFoundation counterpart of Android CameraPreviewFragment. Manage permissions, session, lenses,
 /// preview, and synchronous frames only; the SDK owns face flows, model threads, and business outcomes.
 /// The camera must produce clear images; for face search, a camera with a wide dynamic range above
@@ -51,6 +64,8 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // Drop frame submissions while a lens change is in progress.
     private var inputTransitioning = false
     private var sessionUnavailable = false
+    private var videoOrientation: AVCaptureVideoOrientation = .portrait
+    private var pendingOrientationChange: UUID?
     // Start/stop invalidates session callbacks. A pause or lens change also invalidates earlier frames.
     private var lifecycleGeneration = 0
     private var frameGeneration = 0
@@ -336,7 +351,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private func configureIfNeeded(generation: Int) -> Bool {
         guard !configured else { return true }
         captureSession.beginConfiguration()
-        defer { captureSession.commitConfiguration() }
+        defer {
+            if !configured { captureSession.inputs.forEach(captureSession.removeInput) }
+            captureSession.commitConfiguration()
+        }
         captureSession.inputs.forEach(captureSession.removeInput)
         captureSession.outputs.forEach(captureSession.removeOutput)
         let currentPosition = withControlLock { position }
@@ -344,7 +362,6 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             reportError(DemoL10n.text("无法打开所选相机"), generation: generation)
             return false
         }
-        withControlLock { position = actualPosition }
         guard applyResolutionFormat() else {
             reportError(DemoL10n.text("当前相机不支持可用的分析分辨率"), generation: generation)
             return false
@@ -358,13 +375,14 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
             kCVPixelBufferPixelFormatTypeKey as String:
                 kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         ]
-        output.setSampleBufferDelegate(self, queue: frameQueue)
         guard captureSession.canAddOutput(output) else {
             reportError(DemoL10n.text("相机不支持 NV12 分析输出"), generation: generation)
             return false
         }
+        output.setSampleBufferDelegate(self, queue: frameQueue)
         captureSession.addOutput(output)
         configureOutputConnections()
+        withControlLock { position = actualPosition }
         configured = true
         return true
     }
@@ -497,14 +515,43 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
     }
 
-    private func configureOutputConnections() {
-        for output in captureSession.outputs {
-            guard let connection = output.connection(with: .video) else { continue }
-            if connection.isVideoOrientationSupported { connection.videoOrientation = .portrait }
-            if connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = false
+    /// Drain queued buffers from the old orientation before delivering new coordinates to the screen.
+    ///
+    /// 在交付新方向的坐标前排空旧方向已入队的缓冲区。
+    @MainActor
+    func setVideoOrientation(_ orientation: AVCaptureVideoOrientation,
+                             onApplied: @escaping @MainActor @Sendable () -> Void) {
+        let change = UUID()
+        withControlLock {
+            videoOrientation = orientation
+            pendingOrientationChange = change
+            reportedFrameWidth = 0
+            reportedFrameHeight = 0
+            // An interrupted session already invalidated frames and needs its generation for recovery.
+            //
+            // 相机中断时旧帧已失效，恢复时仍需使用中断时的代次。
+            if !sessionUnavailable { invalidatePendingFrames() }
+        }
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            configureOutputConnections()
+            frameQueue.async {
+                Task { @MainActor in
+                    let applied = self.withControlLock {
+                        guard self.pendingOrientationChange == change else { return false }
+                        self.pendingOrientationChange = nil
+                        return true
+                    }
+                    if applied { onApplied() }
+                }
             }
+        }
+    }
+
+    private func configureOutputConnections() {
+        let orientation = withControlLock { videoOrientation }
+        for output in captureSession.outputs {
+            output.connection(with: .video)?.configureVideo(orientation: orientation, mirrored: false)
         }
     }
 
@@ -595,11 +642,9 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // MARK: - Frame delivery
     // 帧交付。
 
-    /// AVFoundation frameQueue entry point. Borrow the sample buffer for synchronous SDK processing only
-    /// after checking lifecycle, analysis, transition, and cadence gates; publish owned detection values
-    /// through generation-checked main-actor delivery.
+    /// Gate frames by camera state and cadence. A rotation or lens switch invalidates queued detections.
     ///
-    /// AVFoundation 的 frameQueue 送帧入口；检查生命周期、分析开关、切摄及节奏后同步借用采样缓冲调用 SDK，再通过代次校验向主 actor 交付检测值。
+    /// 按相机状态和频率送帧，旋转或切换镜头时丢弃排队中的旧检测结果。
     func captureOutput(
         _ output: AVCaptureOutput,
         didOutput sampleBuffer: CMSampleBuffer,
@@ -620,23 +665,31 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         #endif
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               let (generation, previewMirrored) = withControlLock({ () -> (Int, Bool)? in
-            guard wantsRunning, analysisEnabled, !inputTransitioning, !sessionUnavailable else { return nil }
+            guard wantsRunning, analysisEnabled, !inputTransitioning, !sessionUnavailable,
+                  pendingOrientationChange == nil else { return nil }
             if !analysisCadence.accepts(timestamp: timestamp, interval: applicationFrameIntervalSeconds) {
                 return nil
             }
             return (frameGeneration, position == .front)
         }) else { return }
         do {
+            // AVFoundation already rotated the NV12 pixels, so pass .degrees0. isMirrored describes
+            // the preview only. The SDK returns coordinates in the unmirrored image.
+            //
+            // AVFoundation 已将 NV12 像素转至窗口方向，因此传 .degrees0。isMirrored 仅描述预览镜像，SDK 坐标对应未镜像画面。
             let frame = try HiFaceCameraFrame(
                 pixelBuffer: pixelBuffer,
                 rotation: .degrees0,
                 isMirrored: previewMirrored
             )
             guard acceptFrame(width: frame.width, height: frame.height, generation: generation) else { return }
+            // processFrame reads the buffer synchronously. Detection uses its return value.
+            // Active camera flows consume the same submission and deliver results through their callbacks.
+            //
+            // processFrame 同步读取缓冲区。检测页用返回值画框，采集、活体、验证和搜索复用本次送帧，通过各自的回调交付结果。
             switch sdk.processFrame(frame, configuration: detectionConfiguration) {
             case .success(let result):
                 lastReportedError = nil
-                // Only the detection screen draws this result. The other screens receive SDK flow callbacks.
                 guard mode == .detection else { return }
                 enqueueDetection(
                     result,
@@ -645,12 +698,9 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 )
             case .failure(let error) where error.code == .notReady || error.code == .busy
                     || error.code == .processingFailed:
-                // The flow coordinator already sends processingFailed to capture/liveness/verification callbacks; the
-                // camera must not promote the same transient error into session failure. Without an active flow, drop
-                // only that frame, matching Android.
+                // Skip this frame. Active one-shot requests report processingFailed through onError.
                 //
-                // 流程协调器已经把 processingFailed 交给录入/活体/验证回调；相机层不能再把
-                // 同一个瞬时错误升级成会话故障。无活动流程时也与 Android 一样只丢弃该帧。
+                // 跳过当前帧。正在运行的单次请求会通过 onError 报告 processingFailed。
                 break
             case .failure(let error):
                 throw error

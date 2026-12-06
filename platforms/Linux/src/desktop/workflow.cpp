@@ -8,7 +8,6 @@
 #include <cstring>
 #include <fstream>
 #include <iomanip>
-#include <random>
 #include <sstream>
 #include <unordered_map>
 namespace hiface_linux_demo {
@@ -39,12 +38,6 @@ const char* actionInstruction(HiFaceFlowActionV1 action) {
         default: return "follow the action";
     }
 }
-std::vector<HiFaceFlowActionV1> randomActions(size_t count) {
-    std::array<HiFaceFlowActionV1, 4> choices{HIFACE_ACTION_BLINK, HIFACE_ACTION_NOD_HEAD, HIFACE_ACTION_SHAKE_HEAD, HIFACE_ACTION_MOUTH_OPEN};
-    std::mt19937 generator(std::random_device{}()); std::shuffle(choices.begin(), choices.end(), generator);
-    return {choices.begin(), choices.begin() + count};
-}
-
 std::string stage(HiFaceFlowStageV1 value) {
     switch (value) {
         case HIFACE_STAGE_MULTIPLE_FACES: return "One person at a time";
@@ -231,6 +224,7 @@ void FaceWorkflow::enterPausedSearch() {
     mode_ = 'P'; status = "Search paused";
 }
 void FaceWorkflow::applyFaceFlowOptions(const DemoSettings& settings) {
+    // The recognition launcher supplies per-run choices without writing settings.conf.
     settings_ = parseSettings(settingsFields(settings));
 }
 void FaceWorkflow::applySettings(const DemoSettings& settings) {
@@ -275,51 +269,76 @@ void FaceWorkflow::clearReference() {
     aligned_preview.reset(); status = "Verification reference cleared";
 }
 void FaceWorkflow::startFlow(char mode) {
-    if (mode == 'V') require(has_reference_, "Capture, load a photo, or select a gallery reference first");
+    const bool verification = mode == 'V', liveness = mode == 'L';
+    const bool guided_capture = mode == 'C' || mode == 'E';
+    if (verification) require(has_reference_, "Capture, load a photo, or select a gallery reference first");
     if (mode == 'E' && !enrollment_id_.empty()) {
-        uint32_t exists = 0; check(hiface_search_contains_v1(database_.handle, enrollment_id_.c_str(), &exists), "check enrollment ID");
+        uint32_t exists = 0;
+        check(hiface_search_contains_v1(database_.handle, enrollment_id_.c_str(), &exists), "check enrollment ID");
         require(!exists, "ALREADY_EXISTS: choose a different enrollment ID");
     }
     stop();
-    loadModels(session_, "", mode == 'L' || (mode == 'V' && settings_.verification_liveness));
+    // Standalone liveness needs the passive model even with an empty action list.
+    const bool passive_liveness = liveness || (verification && settings_.verification_liveness);
+    loadModels(session_, "", passive_liveness);
+
     HiFaceFlowConfigV1 config{};
-    config.struct_size = sizeof(config); config.api_version = HIFACE_C_API_VERSION_V1;
-    config.mode = mode == 'L' ? HIFACE_FLOW_ACTION_LIVENESS : mode == 'V'
-        ? (settings_.verification_liveness ? HIFACE_FLOW_FACE_AUTHENTICATION : HIFACE_FLOW_FACE_VERIFICATION) : HIFACE_FLOW_GUIDED_CAPTURE;
-    config.frontal_hold_ms = mode == 'C' || mode == 'E' ? HIFACE_CAPTURE_FRONTAL_HOLD_MS : HIFACE_LIVENESS_FRONTAL_HOLD_MS;
+    config.struct_size = sizeof(config);
+    config.api_version = HIFACE_C_API_VERSION_V1;
+    config.mode = HIFACE_FLOW_GUIDED_CAPTURE;
+    if (verification) config.mode = passive_liveness ? HIFACE_FLOW_FACE_AUTHENTICATION : HIFACE_FLOW_FACE_VERIFICATION;
+    else if (liveness) config.mode = HIFACE_FLOW_ACTION_LIVENESS;
+    config.frontal_hold_ms = guided_capture ? HIFACE_CAPTURE_FRONTAL_HOLD_MS : HIFACE_LIVENESS_FRONTAL_HOLD_MS;
     config.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
-    config.verification_threshold = settings_.verification_threshold;
-    config.multiple_faces_allowed = mode == 'V' ? settings_.verification_allow_multiple : mode == 'L' && settings_.allow_multiple;
-    if (mode == 'L' || mode == 'V') {
-        const auto actions = mode == 'V' ? (settings_.verification_random_actions ? randomActions(2) : settings_.verification_actions)
-                                         : (settings_.random_actions ? randomActions(3) : settings_.actions);
-        config.action_count = actions.size(); std::copy(actions.begin(), actions.end(), config.actions);
+    config.verification_threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
+    config.multiple_faces_allowed = false;
+    if (verification || liveness) {
+        const auto& actions = verification ? settings_.verification_actions : settings_.actions;
+        config.action_count = actions.size();
+        std::copy(actions.begin(), actions.end(), config.actions);
         config.action_timeout_ms = HIFACE_FLOW_DEFAULT_ACTION_TIMEOUT_MS;
         config.face_acquisition_timeout_ms = HIFACE_FLOW_DEFAULT_FACE_ACQUISITION_TIMEOUT_MS;
         config.face_lost_timeout_ms = HIFACE_FLOW_DEFAULT_FACE_LOST_TIMEOUT_MS;
         config.multiple_faces_timeout_ms = HIFACE_FLOW_DEFAULT_MULTIPLE_FACES_TIMEOUT_MS;
         config.final_capture_timeout_ms = HIFACE_FLOW_DEFAULT_FINAL_CAPTURE_TIMEOUT_MS;
     }
-    if (mode == 'V') { config.verification_reference = reference_.data(); config.verification_reference_count = reference_.size(); }
+    if (verification) {
+        config.verification_reference = reference_.data();
+        config.verification_reference_count = reference_.size();
+    }
     check(hiface_session_face_flow_start_v1(session_.handle, &config, monotonicMilliseconds()), "start flow");
-    mode_ = mode; status = "Look at the camera and hold still";
+    mode_ = mode;
+    status = "Look at the camera and hold still";
 }
 void FaceWorkflow::action(char key) {
-    if (key == 'X' || key == 'D') { cancelImport(); stop(); status = "Detection running"; return; }
+    if (key == 'X' || key == 'D') {
+        cancelImport();
+        stop();
+        status = "Detection running";
+        return;
+    }
     require(!importing_, "Stop the import before starting another operation");
     if (key == 'C' || key == 'E' || key == 'L' || key == 'V') { startFlow(key); return; }
-    if (key == 'S') {
-        stop();
-        loadModels(session_, "", settings_.search_liveness && !settings_.search_multi);
-        check(hiface_search_warm_up_v1(database_.handle, settings_.group.c_str(), settings_.tag.c_str()), "warm search scope");
-        HiFaceSearchCameraConfigV1 config{};
-        config.struct_size = sizeof(config); config.max_faces = settings_.search_faces;
-        config.multi_face = settings_.search_multi; config.need_liveness = settings_.search_liveness && !settings_.search_multi;
-        config.threshold = settings_.search_threshold; config.timeout_ms = settings_.search_timeout; config.interval_ms = settings_.search_interval;
-        config.group = settings_.group.c_str(); config.tag = settings_.tag.c_str();
-        check(hiface_session_search_start_v1(session_.handle, &config), "start camera search");
-        mode_ = 'S'; status = "Face the camera.";
-    }
+    if (key != 'S') return;
+
+    stop();
+    const bool passive_liveness = settings_.search_liveness && !settings_.search_multi;
+    loadModels(session_, "", passive_liveness);
+    // Warm the same group/tag scope the continuous search will use.
+    check(hiface_search_warm_up_v1(database_.handle, settings_.group.c_str(), settings_.tag.c_str()), "warm search scope");
+    HiFaceSearchCameraConfigV1 config{};
+    config.struct_size = sizeof(config);
+    config.max_faces = settings_.search_faces;
+    config.multi_face = settings_.search_multi;
+    config.need_liveness = passive_liveness;
+    config.threshold = settings_.search_threshold;
+    config.timeout_ms = settings_.search_timeout;
+    config.interval_ms = settings_.search_interval;
+    config.group = settings_.group.c_str();
+    config.tag = settings_.tag.c_str();
+    check(hiface_session_search_start_v1(session_.handle, &config), "start camera search");
+    mode_ = 'S';
+    status = "Face the camera.";
 }
 void FaceWorkflow::finishFlow() {
     HiFaceFlowResultV1 result{}; result.struct_size = sizeof(result);
@@ -330,8 +349,10 @@ void FaceWorkflow::finishFlow() {
     check(hiface_session_face_flow_copy_result_with_media_v1(session_.handle, &result, feature.data(),
         feature.size(), preview.data(), preview.size(), nullptr, 0, &media), "copy flow result");
     const char finished_mode = mode_;
+    const bool verification = finished_mode == 'V', liveness = finished_mode == 'L';
+    const bool guided_capture = finished_mode == 'C' || finished_mode == 'E';
     // Enrollment uses the aligned preview and JPEG; only recognition cards need an extra RGBA image.
-    auto frame = finished_mode == 'V' || finished_mode == 'L' ? copyFlowFrame(session_.handle) : nullptr;
+    auto frame = verification || liveness ? copyFlowFrame(session_.handle) : nullptr;
     // Always release the completed Core flow, including when a later disk write fails.
     //
     // 即使后续磁盘写入失败，也必须释放已经结束的 Core 流程。
@@ -346,8 +367,7 @@ void FaceWorkflow::finishFlow() {
     std::string message = outcome(result.outcome);
     if (result.flags & HIFACE_FLOW_RESULT_HAS_LIVENESS) message += " | liveness " + score(result.liveness_score);
     if (result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) message += " | similarity " + score(result.similarity);
-    if (finished_mode == 'V' || finished_mode == 'L') {
-        const bool verification = finished_mode == 'V';
+    if (verification || liveness) {
         RecognitionResult display{result.outcome, verification, verification ? reference_id : "", {}, {}};
         if ((result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) && std::isfinite(result.similarity))
             display.similarity = result.similarity;
@@ -355,10 +375,10 @@ void FaceWorkflow::finishFlow() {
             display.liveness = result.liveness_score;
         recognition_result = std::move(display);
     }
-    // Core requires an output buffer for its crop. Only enrollment needs to retain it in the Demo.
-    if ((finished_mode == 'C' || finished_mode == 'E') && (result.flags & HIFACE_FLOW_RESULT_HAS_PREVIEW))
+    // Keep the aligned thumbnail for the capture confirmation step.
+    if (guided_capture && (result.flags & HIFACE_FLOW_RESULT_HAS_PREVIEW))
         aligned_preview = std::make_shared<Image>(Image{HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, std::move(preview)});
-    if (result.outcome == HIFACE_FLOW_OUTCOME_PASSED && (finished_mode == 'C' || finished_mode == 'E')) {
+    if (result.outcome == HIFACE_FLOW_OUTCOME_PASSED && guided_capture) {
         require(result.flags & HIFACE_FLOW_RESULT_HAS_FEATURE, "Capture returned no feature");
         require(result.flags & HIFACE_FLOW_RESULT_HAS_PREVIEW, "Capture returned no aligned preview");
         stageEnrollment(feature, finished_mode);
@@ -366,9 +386,9 @@ void FaceWorkflow::finishFlow() {
         return;
     }
     status = message;
-    if (finished_mode == 'C' || finished_mode == 'E' || finished_mode == 'L' || finished_mode == 'V') {
+    if (guided_capture || verification || liveness) {
         result_passed = result.outcome == HIFACE_FLOW_OUTCOME_PASSED;
-        result_title = finished_mode == 'V' ? "1:1 Face Verification" : finished_mode == 'L' ? "Liveness" : "Face Capture";
+        result_title = verification ? "1:1 Face Verification" : liveness ? "Liveness" : "Face Capture";
         result_pending_ = true; result_can_retry = true; ++flow_result_generation;
     }
 }

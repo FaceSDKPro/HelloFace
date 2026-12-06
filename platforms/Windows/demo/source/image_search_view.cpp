@@ -1,3 +1,4 @@
+#include "ui_language.h"
 #include "image_search_view.h"
 #include "win_util.h"
 #include <algorithm>
@@ -8,21 +9,13 @@
 namespace hiface_demo {
 namespace {
 RECT native(const UiRect& area) { return {area.left, area.top, area.right, area.bottom}; }
-void drawImage(HDC dc, const Image& image, const UiRect& area) {
-    if (image.rgba.empty() || !area.width() || !area.height()) return;
-    const auto fit = fitImage(image.width, image.height, area);
-    BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); info.bmiHeader.biWidth = image.width;
-    info.bmiHeader.biHeight = -image.height; info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-    SetStretchBltMode(dc, HALFTONE); SetBrushOrgEx(dc, 0, 0, nullptr);
-    StretchDIBits(dc, fit.x, fit.y, fit.width, fit.height, 0, 0, image.width, image.height, image.rgba.data(), &info, DIB_RGB_COLORS, SRCCOPY);
-}
 }
 void ImageSearchView::create(HWND parent, Theme& theme) {
     theme_ = &theme;
     WNDCLASSW type{}; type.lpfnWndProc = procedure; type.hInstance = GetModuleHandleW(nullptr);
     type.lpszClassName = L"HiFaceImageSearchView"; type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&type);
-    window_ = CreateWindowExW(WS_EX_CONTROLPARENT, type.lpszClassName, L"图片人脸搜索结果：方向键选择人脸", WS_CHILD | WS_TABSTOP | WS_CLIPCHILDREN,
+    window_ = CreateWindowExW(WS_EX_CONTROLPARENT, type.lpszClassName, uiText(L"图片人脸搜索结果：方向键选择人脸"), WS_CHILD | WS_TABSTOP | WS_CLIPCHILDREN,
         0, 0, 10, 10, parent, nullptr, type.hInstance, this);
     if (!window_) throw std::runtime_error("Cannot create image search view");
     details_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
@@ -37,8 +30,14 @@ PhotoLayout ImageSearchView::geometry() const {
 }
 void ImageSearchView::layout(const RECT& rectangle, bool visible) {
     if (!window_) return;
-    MoveWindow(window_, rectangle.left, rectangle.top, rectangle.right - rectangle.left, rectangle.bottom - rectangle.top, TRUE);
-    ShowWindow(window_, visible ? SW_SHOW : SW_HIDE); scroll(scroll_); updateDetails();
+    if (!visible) {
+        ShowWindow(window_, SW_HIDE);
+        return;
+    }
+    SetWindowPos(window_, nullptr, rectangle.left, rectangle.top,
+        rectangle.right - rectangle.left, rectangle.bottom - rectangle.top,
+        SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_SHOWWINDOW);
+    scroll(scroll_); updateDetails();
 }
 void ImageSearchView::setState(bool busy, bool error, const std::wstring& message, const std::wstring& filename) {
     if (busy_ == busy && error_ == error && message_ == message && filename_ == filename) return;
@@ -53,35 +52,41 @@ void ImageSearchView::updateDetails() {
     if (!visible) return;
     const auto& face = result_->faces[static_cast<size_t>(selected_)];
     std::wostringstream text;
-    text << L"人脸 " << selected_ + 1 << L" / " << result_->faces.size() << L"   ";
+    text << uiText(L"人脸 ") << selected_ + 1 << L" / " << result_->faces.size() << L"   ";
     if (face.match) {
-        text << L"已匹配 · 相似度 " << std::fixed << std::setprecision(4) << face.match->score
-             << L"\r\n人员 ID：" << widen(face.match->entry.id)
-             << L"\r\n分组：" << (face.match->entry.group.empty() ? L"—" : widen(face.match->entry.group))
-             << L"   标签：" << (face.match->entry.tag.empty() ? L"—" : widen(face.match->entry.tag));
+        text << uiText(L"已匹配 · 相似度 ") << std::fixed << std::setprecision(4) << face.match->score
+             << uiText(L"\r\n人员 ID：") << widen(face.match->entry.id)
+             << uiText(L"\r\n分组：") << (face.match->entry.group.empty() ? L"—" : widen(face.match->entry.group))
+             << uiText(L"   标签：") << (face.match->entry.tag.empty() ? L"—" : widen(face.match->entry.tag));
     } else {
-        text << widen(face.label) << L"\r\n" << (result_->empty_library ? L"人脸库为空，请先录入人员后重新搜索。"
-            : face.status == HIFACE_STATUS_OK ? L"没有达到 0.80 的匹配，请确认该人员已录入人脸库。" : L"请换用清晰、正面且人脸更大的照片。")
-             << L"\r\n点击人脸框或缩略图，也可用方向键切换。";
+        text << widen(face.label) << L"\r\n" << (result_->empty_library ? uiText(L"人脸库为空，请先录入人员后重新搜索。")
+            : face.status == HIFACE_STATUS_OK ? uiText(L"没有达到 0.80 的匹配，请确认该人员已录入人脸库。") : uiText(L"请换用清晰、正面且人脸更大的照片。"))
+             << uiText(L"\r\n点击人脸框或缩略图，也可用方向键切换。");
     }
     const auto value = text.str();
     const int length = GetWindowTextLengthW(details_); std::wstring previous(static_cast<size_t>(length) + 1, L'\0');
     GetWindowTextW(details_, previous.data(), length + 1); previous.resize(length);
     if (previous != value) SetWindowTextW(details_, value.c_str());
-    const auto accessible = L"图片搜索结果 · " + std::to_wstring(selected_ + 1) + L" / " + std::to_wstring(result_->faces.size()) + L" · " + widen(face.label);
+    const auto accessible = uiText(L"图片搜索结果 · ") + std::to_wstring(selected_ + 1) + L" / " + std::to_wstring(result_->faces.size()) + L" · " + widen(face.label);
     SetWindowTextW(window_, accessible.c_str());
 }
 void ImageSearchView::setContent(std::shared_ptr<const Image> photo, std::shared_ptr<const ImageSearchResult> result) {
     if (photo_ == photo && result_ == result) return;
-    photo_ = std::move(photo); result_ = std::move(result); thumbnails_.clear(); scroll_ = 0; selected_ = -1;
-    if (result_) {
-        for (const auto& face : result_->faces) {
+    // Prepare every owned thumbnail before replacing visible content. Painting and
+    // keyboard selection must never observe a result with a partial thumbnail cache.
+    //
+    // 全部缩略图准备成功后再替换可见内容，绘制及键盘选择不能读取半成品结果缓存。
+    std::vector<Image> thumbnails;
+    if (result) {
+        thumbnails.reserve(result->faces.size());
+        for (const auto& face : result->faces) {
             auto preview = face.preview;
             for (size_t i = 0; i + 3 < preview.rgba.size(); i += 4) std::swap(preview.rgba[i], preview.rgba[i + 2]);
-            thumbnails_.push_back(std::move(preview));
+            thumbnails.push_back(std::move(preview));
         }
-        if (!result_->faces.empty()) selected_ = 0;
     }
+    photo_ = std::move(photo); result_ = std::move(result); thumbnails_ = std::move(thumbnails);
+    scroll_ = 0; selected_ = result_ && !result_->faces.empty() ? 0 : -1; wheel_ = {};
     scroll(0); updateDetails(); InvalidateRect(window_, nullptr, FALSE);
 }
 void ImageSearchView::scroll(int position) {
@@ -100,26 +105,26 @@ void ImageSearchView::select(int index) {
     scroll(geometry().reveal(selected_, scroll_, static_cast<int>(result_->faces.size())));
     updateDetails(); InvalidateRect(window_, nullptr, FALSE);
 }
-void ImageSearchView::paint() {
-    PAINTSTRUCT paint{}; auto target = BeginPaint(window_, &paint); RECT client{}; GetClientRect(window_, &client);
-    const auto dc = CreateCompatibleDC(target); const auto buffer = CreateCompatibleBitmap(target, std::max(1L, client.right), std::max(1L, client.bottom));
-    const auto previous = SelectObject(dc, buffer);
+void ImageSearchView::paint(HDC supplied) {
+    BufferedPaint paint(window_,supplied);
+    const auto dc = paint.dc;
+    if (!dc) return;
+    const auto client = paint.client;
     auto px = [&](int value) { return theme_->px(value); };
     fill(dc, client, colors::canvas);
     const auto layout = geometry();
     RECT title{px(14), px(6), client.right - px(14), px(30)};
-    const auto hint = busy_ ? L"正在搜索…  可取消，或直接选择其他图片" : result_ && !result_->faces.empty()
-        ? L"点击人脸或结果 · 方向键切换 · 滚轮浏览 · 文字可复制" : L"Ctrl+O 选择图片 · F5 重新搜索 · Esc 返回";
+    const auto hint = busy_ ? uiText(L"正在搜索…  可取消，或直接选择其他图片") : result_ && !result_->faces.empty()
+        ? uiText(L"点击人脸或结果 · 方向键切换 · 滚轮浏览 · 文字可复制") : uiText(L"Ctrl+O 选择图片 · F5 重新搜索 · Esc 返回");
     label(dc, hint, title, theme_->small, colors::secondary_on_dark, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    std::wstring source = filename_.empty() ? L"JPEG / PNG / BMP / TIFF · 最多 10 张脸" : filename_;
+    std::wstring source = filename_.empty() ? uiText(L"JPEG / PNG / BMP / TIFF · 最多 10 张脸") : filename_;
     if (photo_) source += L"  ·  " + std::to_wstring(photo_->width) + L" × " + std::to_wstring(photo_->height);
     title.top = px(30); title.bottom = std::min(px(54), static_cast<int>(layout.photo.top));
     label(dc, source.c_str(), title, theme_->small, colors::secondary_on_dark, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
     const auto area = layout.photo;
     if (photo_) {
-        drawImage(dc, *photo_, area);
-        if (result_) {
-            const auto fit = fitImage(photo_->width, photo_->height, area);
+        const auto fit = drawBgra(dc,*photo_,native(area));
+        if (result_ && fit.width && fit.height) {
             const int saved = SaveDC(dc); IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
             const auto old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
             for (size_t i = 0; i < result_->faces.size(); ++i) {
@@ -142,7 +147,7 @@ void ImageSearchView::paint() {
         }
     } else {
         auto empty = native(area);
-        label(dc, busy_ ? L"正在读取图片并检测人脸…" : error_ ? L"图片搜索未完成，请查看结果提示" : L"选择图片，查看每张人脸的匹配结果\n支持多人合照，无需打开摄像头",
+        label(dc, busy_ ? uiText(L"正在读取图片并检测人脸…") : error_ ? uiText(L"图片搜索未完成，请查看结果提示") : uiText(L"选择图片，查看每张人脸的匹配结果\n支持多人合照，无需打开摄像头"),
             empty, theme_->body, colors::secondary_on_dark, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
     }
     if (busy_ || error_ || result_ || photo_) {
@@ -150,7 +155,7 @@ void ImageSearchView::paint() {
         if (busy_ || !result_ || result_->faces.empty()) {
             details.left += px(10); details.right -= px(10);
             auto notice = message_;
-            if (!busy_ && result_ && result_->faces.empty()) notice = L"未检测到人脸\n请换用清晰的正面人像或合照，再次搜索。";
+            if (!busy_ && result_ && result_->faces.empty()) notice = uiText(L"未检测到人脸\n请换用清晰的正面人像或合照，再次搜索。");
             label(dc, notice.c_str(), details, theme_->small, error_ ? colors::error : busy_ ? colors::primary : colors::ink, DT_LEFT | DT_VCENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
         }
     }
@@ -165,8 +170,8 @@ void ImageSearchView::paint() {
             const int side=layout.sidebar?px(64):std::clamp(layout.strip.height()-px(60),px(32),px(80));
             const int image_left=layout.sidebar?left+px(8):left+px(69)-side/2;
             UiRect image{image_left,static_cast<int>(tile.top)+px(8),image_left+side,static_cast<int>(tile.top)+px(8)+side};
-            if (!thumbnails_[i].rgba.empty()) drawImage(dc, thumbnails_[i], image);
-            else label(dc, L"无法提取", native(image), theme_->small, colors::muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if (!thumbnails_[i].rgba.empty()) drawBgra(dc,thumbnails_[i],native(image));
+            else label(dc, uiText(L"无法提取"), native(image), theme_->small, colors::muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             RECT caption=layout.sidebar?RECT{left+side+px(18),tile.top+px(8),tile.right-px(8),tile.bottom-px(8)}:RECT{left+px(6),tile.top+side+px(8),tile.right-px(6),tile.bottom-px(4)};
             const auto text = std::to_wstring(i + 1) + L"  " + widen(result_->faces[i].label);
             label(dc, text.c_str(), caption, theme_->small, result_->faces[i].match ? colors::success : colors::ink,(layout.sidebar?DT_LEFT:DT_CENTER)|DT_VCENTER|DT_WORDBREAK|DT_END_ELLIPSIS);
@@ -174,8 +179,6 @@ void ImageSearchView::paint() {
         }
         RestoreDC(dc, saved);
     }
-    BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, previous); DeleteObject(buffer); DeleteDC(dc); EndPaint(window_, &paint);
 }
 LRESULT CALLBACK ImageSearchView::procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     auto* view = reinterpret_cast<ImageSearchView*>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -188,6 +191,7 @@ LRESULT CALLBACK ImageSearchView::procedure(HWND window, UINT message, WPARAM wp
         switch (message) {
             case WM_ERASEBKGND: return 1;
             case WM_PAINT: view->paint(); return 0;
+            case WM_PRINTCLIENT: view->paint(reinterpret_cast<HDC>(wparam)); return 0;
             case WM_SIZE:
                 view->scroll(view->selected_ < 0 ? view->scroll_ : view->geometry().reveal(view->selected_, view->scroll_, static_cast<int>(view->result_->faces.size())));
                 view->updateDetails(); return 0;
@@ -202,7 +206,16 @@ LRESULT CALLBACK ImageSearchView::procedure(HWND window, UINT message, WPARAM wp
                 else if (wparam == VK_HOME) view->select(0);
                 else if (wparam == VK_END && view->result_) view->select(static_cast<int>(view->result_->faces.size()) - 1);
                 return 0;
-            case WM_MOUSEWHEEL: view->scroll(view->scroll_ - GET_WHEEL_DELTA_WPARAM(wparam) / WHEEL_DELTA * view->theme_->px(100)); return 0;
+            case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
+                const auto layout = view->geometry();
+                const bool horizontal = message == WM_MOUSEHWHEEL;
+                if (horizontal && layout.sidebar) return 0;
+                const int delta = GET_WHEEL_DELTA_WPARAM(wparam) * (horizontal ? 1 : -1);
+                const int distance = wheelDistance(view->theme_->px(32), layout.viewport(), horizontal);
+                const int next = view->wheel_.travel(delta,distance);
+                if (next) view->scroll(view->scroll_ + next);
+                return 0;
+            }
             case WM_VSCROLL: case WM_HSCROLL: {
                 SCROLLINFO info{}; info.cbSize = sizeof(info); info.fMask = SIF_TRACKPOS; GetScrollInfo(window,view->geometry().sidebar?SB_VERT:SB_HORZ,&info);
                 int next = view->scroll_;

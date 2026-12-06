@@ -3,6 +3,7 @@
 #include <cmath>
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <memory>
 #include <thread>
 #include "hiface/hiface_windows.h"
@@ -24,7 +25,11 @@ int32_t HIFACE_CALL receiveSearchImage(const uint8_t* jpeg, size_t size, uint32_
 // 临时参考特征在成功、取消和异常退出时都清理；返回结果另持有自身数据。
 struct ClearFeature {
     Feature& value;
-    ~ClearFeature() { value.fill(0); }
+    ~ClearFeature() {
+        // volatile 写入避免退出前的敏感数据擦除被优化器当作无效存储删除。
+        volatile float* data = value.data();
+        for (size_t i = 0; i < value.size(); ++i) data[i] = 0;
+    }
 };
 int64_t nowMilliseconds() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -105,11 +110,15 @@ void Client::loadAllModels() {
     load(HIFACE_MODEL_SILENT_LIVENESS_M);
 }
 HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* reference) {
+    if (options.kind != FlowKind::Capture && options.kind != FlowKind::Liveness && options.kind != FlowKind::Verification)
+        throw std::invalid_argument("Invalid camera flow kind");
     if (options.actions.size() > HIFACE_MAX_FACE_FLOW_ACTIONS || !std::isfinite(options.threshold)
         || options.threshold < 0 || options.threshold > 1)
         throw std::runtime_error("Expected at most four actions and a threshold in [0,1]");
     if (options.kind == FlowKind::Capture && !options.actions.empty())
         throw std::runtime_error("Guided capture does not accept actions");
+    if (options.frontal_hold_ms && *options.frontal_hold_ms < 0)
+        throw std::runtime_error("Frontal hold must be non-negative");
     HiFaceFlowConfigV1 config{};
     config.struct_size = sizeof(config); config.api_version = HIFACE_C_API_VERSION_V1;
     config.mode = options.kind == FlowKind::Capture ? HIFACE_FLOW_GUIDED_CAPTURE
@@ -117,7 +126,8 @@ HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* referen
         : options.silent_liveness ? HIFACE_FLOW_FACE_AUTHENTICATION : HIFACE_FLOW_FACE_VERIFICATION;
     config.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
     config.verification_threshold = options.threshold;
-    config.frontal_hold_ms = options.kind == FlowKind::Capture ? HIFACE_CAPTURE_FRONTAL_HOLD_MS : HIFACE_FLOW_DEFAULT_FRONTAL_HOLD_MS;
+    config.frontal_hold_ms = options.frontal_hold_ms.value_or(options.kind == FlowKind::Capture
+        ? HIFACE_CAPTURE_FRONTAL_HOLD_MS : HIFACE_FLOW_DEFAULT_FRONTAL_HOLD_MS);
     config.multiple_faces_allowed = options.allow_multiple ? 1 : 0;
     if (options.kind != FlowKind::Capture) {
         config.action_count = static_cast<uint32_t>(options.actions.size());
@@ -173,10 +183,15 @@ void Client::configureSearch(const SearchOptions& options) {
     try {
         startSearch();
     } catch (...) {
+        const auto failure = std::current_exception();
         search_ = std::move(next);
         search_enabled_ = true;
-        startSearch();
-        throw;
+        // Preserve the first failure if rollback also fails. startSearch leaves
+        // detection usable and allows a later explicit useSearch(true) retry.
+        //
+        // 恢复旧配置再次失败也保留最初错误；实际搜索关闭，基础检测和显式重试仍可使用。
+        try { startSearch(); } catch (...) {}
+        std::rethrow_exception(failure);
     }
 }
 void Client::setLiveness(bool enabled) {
@@ -234,7 +249,10 @@ void Client::beginFlow(const FlowOptions& options, const std::optional<FaceResul
         encryption ? encryption->sessionId.data() : nullptr, encryption ? encryption->sessionId.size() : 0,
         encryption ? encryption->encryptionKey.data() : nullptr, encryption ? encryption->encryptionKey.size() : 0,
         encryption ? encryption->site.data() : nullptr, encryption ? encryption->site.size() : 0, options.recordVideo);
-    if (status != HIFACE_STATUS_OK) { startSearch(); check(status, "start camera flow"); }
+    if (status != HIFACE_STATUS_OK) {
+        try { startSearch(); } catch (...) {}
+        check(status, "start camera flow");
+    }
     flow_mode_ = config.mode; flow_active_ = true;
 }
 void Client::stopFlow() {
@@ -296,9 +314,12 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     // JPEG 是五端统一的照片结果；仅旧活体/验证显示路径还需 RGBA，录入不重复保留整帧。
     if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE && (!current || current()))
         completed.frame = copyFlowFrame(session_);
+    if (status != HIFACE_STATUS_OK) {
+        try { stopFlow(); startSearch(); } catch (...) {}
+        check(status, "copy flow result");
+    }
     stopFlow();
     startSearch();
-    check(status, "copy flow result");
     update.flow_active = false;
     if (current && !current()) { update.cancelled = true; return; }
     if (envelope[0] != '\0') completed.resultEnvelope.emplace(envelope.data());
@@ -367,7 +388,7 @@ FrameUpdate Client::process(const CameraFrame& input, const std::function<bool()
             update.frame_jpeg.clear(); update.frame_width = update.frame_height = 0;
         }
     }
-    update.faces.assign(result.faces, result.faces + result.face_count);
+    if (result.face_count) update.faces.assign(result.faces, result.faces + result.face_count);
     update.end_reason = result.end_reason; update.has_liveness = result.has_liveness_score != 0; update.liveness_score = result.liveness_score;
     update.matched = result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND;
     update.searching = true; update.search_progress = result.progress;
@@ -422,7 +443,13 @@ std::vector<ImageFaceCapture> Client::captureFaces(const Image& image, uint32_t 
     // Feature buffers are temporary; the returned successful captures own copies.
     //
     // 特征缓冲仅临时使用；成功返回的采集结果持有独立副本。
-    struct Clear { std::vector<float>& values; ~Clear() { std::fill(values.begin(), values.end(), 0); } } clear{features};
+    struct Clear {
+        std::vector<float>& values;
+        ~Clear() {
+            volatile float* data = values.data();
+            for (size_t i = 0; i < values.size(); ++i) data[i] = 0;
+        }
+    } clear{features};
     std::vector<uint8_t> pixels(previews ? maximum * size_t{HIFACE_ALIGNED_PREVIEW_RGBA_BYTES} : 0);
     uint32_t count = 0;
     check(hiface_session_capture_faces_rgba_v1(session_, image.rgba.data(), image.rgba.size(), image.width, image.height,

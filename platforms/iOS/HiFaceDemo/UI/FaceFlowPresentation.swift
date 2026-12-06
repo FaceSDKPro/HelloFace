@@ -51,6 +51,14 @@ enum FaceFlowPresentation {
         actions.map { DemoL10n.text(actionLabels($0).name) }.joined(separator: "、")
     }
 
+    static func verificationSummary(_ configuration: FaceVerificationConfiguration) -> String {
+        [
+            actionList(configuration.actions),
+            configuration.requiresSilentLiveness ? DemoL10n.text("静默活体") : "",
+            String(format: DemoL10n.text("相似度阈值 %.2f"), configuration.threshold)
+        ].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private static func actionLabels(_ action: FaceAction) -> (name: String, title: String) {
         switch action {
         case .shakeHead: ("摇头", "请摇头{0}")

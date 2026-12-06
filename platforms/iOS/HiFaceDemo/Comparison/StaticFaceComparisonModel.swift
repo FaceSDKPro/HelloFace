@@ -78,6 +78,9 @@ final class StaticFaceComparisonModel: ObservableObject {
         }
 
         photoTasks[side] = Task { [weak self, sdk] in
+            // capture selects the largest face. Keep its HF1 feature for comparison and its optional aligned image for display.
+            //
+            // capture 选取照片中最大的人脸，保留 HF1 特征供比对，可选的对齐图用于预览。
             let capture = await sdk.capture(image)
             guard let self, !Task.isCancelled, versions[side] == version else { return }
             defer {
@@ -89,7 +92,6 @@ final class StaticFaceComparisonModel: ObservableObject {
             case .success(let result):
                 let alignedPreview = result.alignedFace?.makeCGImage()
                 update(side) {
-                    // Reuse the displayed source if the SDK has no aligned preview.
                     $0.preview = alignedPreview ?? $0.preview
                     $0.feature = result.feature
                     $0.status = DemoL10n.text("已就绪，点击可更换")
@@ -115,16 +117,18 @@ final class StaticFaceComparisonModel: ObservableObject {
         }
     }
 
-    /// Snapshot the two successfully extracted features and compare them asynchronously. Check the
-    /// comparison version before publication so replacing either photo invalidates the pending score.
+    /// Replacing either photo invalidates the pending comparison.
     ///
-    /// 固定两份已成功提取的特征后异步比对；发布前校验对比版本，任一照片更换都会使在途分数失效。
+    /// 任一照片被替换后，丢弃尚未交付的旧比对结果。
     func compare() {
         guard let leftFeature = left.feature, let rightFeature = right.feature else { return }
         cancelComparison()
         let version = comparisonVersion
         isComparing = true
         comparisonTask = Task { [weak self, sdk] in
+            // Reuse the two HF1 features. compare returns a similarity score in 0...1.
+            //
+            // 直接比对两份 HF1 特征，返回 0～1 的相似度。
             let result = await sdk.compare(feature: leftFeature, with: rightFeature)
             guard let self, !Task.isCancelled, comparisonVersion == version else { return }
             defer {

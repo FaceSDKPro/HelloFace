@@ -20,6 +20,7 @@ int cameraPresetIndex(unsigned width, unsigned height) {
 }
 namespace {
 constexpr std::size_t max_camera_link = 2048;
+constexpr char camera_preferences_header[] = "HiFace-camera-v4";
 bool valid(const CameraPreferences& p) {
     return cameraPresetIndex(p.width, p.height) >= 0 && p.rotation >= 0 && p.rotation <= 270 && p.rotation % 90 == 0
         && p.zoom_percent >= 100 && p.zoom_percent <= 400
@@ -35,26 +36,13 @@ CameraPreferences loadCameraPreferences(const std::filesystem::path& file) {
     input.seekg(0);
     std::string header;
     if (!std::getline(input, header)) return {};
-    // Accept settings saved by editors that use Windows line endings.
     if (!header.empty() && header.back() == '\r') header.pop_back();
+    if (header != camera_preferences_header) return {};
     CameraPreferences p;
     int mirror = 0, overridden = 0;
-    if (!(input >> p.width >> p.height >> p.rotation >> mirror) || (mirror != 0 && mirror != 1)) return {};
-    if (header == "HiFace-camera-v1") {
-        // Old 16:9 sizes follow their corresponding 4:3 tiers. Legacy VGA uses the feature default.
-        int preset = 0;
-        if (p.width == 1280 && p.height == 720) preset = 1;
-        else if (p.width == 1920 && p.height == 1080) preset = 2;
-        else if (cameraPresetIndex(p.width, p.height) != 0) return {};
-        const auto size = camera_presets[preset];
-        p.width = size.width;
-        p.height = size.height;
-        overridden = preset != 0;
-    } else if (header == "HiFace-camera-v2" || header == "HiFace-camera-v3" || header == "HiFace-camera-v4") {
-        if (!(input >> overridden) || (overridden != 0 && overridden != 1)) return {};
-        if (header != "HiFace-camera-v2" && !(input >> p.zoom_percent)) return {};
-        if (header == "HiFace-camera-v4" && !(input >> std::quoted(p.default_camera_link))) return {};
-    } else return {};
+    if (!(input >> p.width >> p.height >> p.rotation >> mirror >> overridden
+        >> p.zoom_percent >> std::quoted(p.default_camera_link))) return {};
+    if ((mirror != 0 && mirror != 1) || (overridden != 0 && overridden != 1)) return {};
     if (!valid(p)) return {};
     input >> std::ws;
     if (!input.eof()) return {};
@@ -70,12 +58,10 @@ void saveCameraPreferences(const std::filesystem::path& file, const CameraPrefer
     // 作用域退出时清理未提交的相机偏好临时文件的守卫。
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::error_code ignored; std::filesystem::remove(path, ignored); } } cleanup{temporary};
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-    const bool has_device = !p.default_camera_link.empty();
-    output << (has_device ? "HiFace-camera-v4\n" : p.zoom_percent == 100 ? "HiFace-camera-v2\n" : "HiFace-camera-v3\n")
-        << p.width << ' ' << p.height << ' ' << p.rotation << ' ' << p.mirror << ' ' << p.resolution_overridden;
-    if (has_device || p.zoom_percent != 100) output << ' ' << p.zoom_percent;
-    if (has_device) output << ' ' << std::quoted(p.default_camera_link);
-    output << '\n';
+    // One complete format, including the default zoom and an empty device link.
+    output << camera_preferences_header << '\n' << p.width << ' ' << p.height << ' ' << p.rotation << ' '
+        << p.mirror << ' ' << p.resolution_overridden << ' ' << p.zoom_percent << ' '
+        << std::quoted(p.default_camera_link) << '\n';
     output.close();
     if (!output) throw std::runtime_error("Cannot save camera preferences");
 #ifdef _WIN32

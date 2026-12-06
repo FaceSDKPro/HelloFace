@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-SDK：**0.8.19**
+SDK：**0.8.20**
 
 支持检测、采集、活体、1:1 比对、1:N/M:N 搜索和人脸库管理，算法在设备端运行。
 
@@ -12,9 +12,9 @@ SDK：**0.8.19**
 
 1. 用 Xcode 打开 `HiFaceDemo.xcodeproj`，选择 `HiFaceDemo`。
 2. 在 Signing & Capabilities 配置自己的 Team 和 Bundle ID。
-3. 在 iOS 15+ 的 iPhone 运行并允许相机权限。
+3. 在 iOS 15+ 的 iPhone 或 iPadOS 15+ 的 iPad 上运行，并允许访问相机。
 
-模拟器和 My Mac 适合界面或编译检查；相机和性能需在 iPhone 验证。
+同一个 App 在 iPhone 上使用竖屏，在 iPad 上支持竖屏和左右横屏。模拟器和 My Mac 可用于构建和界面检查，iPad 模拟器可验证旋转。相机采集、人脸识别和性能需在真机验证。
 
 ## 工程
 

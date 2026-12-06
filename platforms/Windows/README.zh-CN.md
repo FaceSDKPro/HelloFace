@@ -1,4 +1,4 @@
-# HiFace Windows · 0.8.19
+# HiFace Windows · 0.8.20
 
 [English](README.md) | 简体中文
 
@@ -14,7 +14,7 @@
 
 Demo 采用横屏桌面布局：宽窗口四列、紧凑窗口两列。相机操作位于预览上方，参数位于可收起侧栏，确认操作固定在下方。
 
-单独的精简 Demo ZIP 双击 `HelloFace.bat` 启动，仅携带 GUI、运行 DLL、签名旁车、许可和简短说明。源码、CLI、自检及合成数据放在可选开发包中。
+单独的精简 Demo ZIP 双击 `HelloFace.bat` 启动，随包提供 `data/features_10000.json`，可从人脸库菜单导入 1 万条合成 HF1 特征。源码、CLI、自检和演示图片 URL 清单放在可选开发包中。
 
 ## 编译 Demo
 

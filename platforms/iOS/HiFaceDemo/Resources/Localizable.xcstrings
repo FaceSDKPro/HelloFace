@@ -9419,6 +9419,23 @@
         }
       }
     },
+    "建议默认阈值为 0.8": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recommended default threshold is 0.8."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建议默认阈值为 0.8"
+          }
+        }
+      }
+    },
     "选择照片": {
       "extractionState": "manual",
       "localizations": {

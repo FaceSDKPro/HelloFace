@@ -77,6 +77,9 @@ enum FaceSearchDemoImporter {
                     group: value.group
                 ))
             if batch.count == featureBatchSize {
+                // saveFeatures commits the whole batch atomically. Count it only after the write succeeds.
+                //
+                // saveFeatures 原子写入整批记录，写入成功后才计入已导入数量。
                 try await database.saveFeatures(batch)
                 await FacePhotoStore.remove(faceIDs: batch.map(\.faceID))
                 imported += batch.count
@@ -154,6 +157,9 @@ enum FaceSearchDemoImporter {
                 do {
                     let image = try StaticPhotoDecoder.decode(data: data).get()
                     if control.isStopped { downloads.cancelAll(); break }
+                    // Bulk import needs only the HF1 feature. extractFeature skips the aligned preview.
+                    //
+                    // 批量入库只需 HF1 特征，extractFeature 可省去生成对齐预览图的开销。
                     switch await sdk.extractFeature(from: image) {
                     case .success(let feature):
                         try Task.checkCancellation()

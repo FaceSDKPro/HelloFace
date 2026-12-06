@@ -1,12 +1,13 @@
 #include "face_photo_store.h"
 #include "win_util.h"
+#include "protected_text.h"
 #include <aclapi.h>
 #include <sddl.h>
 #include <algorithm>
 
 namespace hiface_demo {
 std::filesystem::path FacePhotoStore::databasePath(Library library) {
-    return demoDataDirectory() / (library == Library::Search ? L"hiface-search.db" : L"captured-faces.db");
+    return demoDataDirectory() / (library == Library::Search ? HIFACE_DEMO_TEXT(L"hiface-search.db") : HIFACE_DEMO_TEXT(L"captured-faces.db"));
 }
 std::optional<FacePhotoStore::Library> FacePhotoStore::libraryForDatabase(const std::filesystem::path& database) {
     for (auto library : {Library::Search, Library::Reference}) {
@@ -73,7 +74,7 @@ std::filesystem::path file(const std::string& id, FacePhotoStore::Library librar
         if (security) security->directory(root);
         else checkDirectory(root);
     };
-    descend(L"face-photos-v1");
+    descend(HIFACE_DEMO_TEXT(L"face-photos-v1"));
     descend(library == FacePhotoStore::Library::Reference ? L"reference" : L"search");
     std::string key = id;
     if (!std::all_of(id.begin(), id.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {

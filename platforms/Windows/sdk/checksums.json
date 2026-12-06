@@ -3,9 +3,9 @@
   "files": {
     "AI_USAGE_NOTICE.md": "f8521609a2938ce071be93b3b054d2e5e94591f6a8c104f84b16416c6695b4aa",
     "LICENSE": "d29e016e7677af48d5fa94efc45191ec6888f6cdbdc34e98b123b79666ad2133",
-    "README.md": "a75e6025be8228383ee0cc88beab33307d91a2ba2d1566c57ac4693318b6c577",
-    "README.zh-CN.md": "5d8faeb6dfccc37cc1789ae9c1c6a958d21c96d92fed49d5eb2f0c9a80e9ff31",
-    "bin/hiface.dll": "453513e7fabb4b8ed2888dd147301c9a0949df260ad5e66e84bb3e3fa49223c8",
+    "README.md": "15b9e0bbe58cddb1eaa2b3327642b6726950f5554ff1cf325df534a4ef583165",
+    "README.zh-CN.md": "f078e81f8f404eb48b3a0a2ed0a9b0c8cd0cf06a10ba79de84a7cf1f28aa68e1",
+    "bin/hiface.dll": "fa3f67d0463deacea708c849ae0b31bc715e2a2fe78cfb63a322c762c11a6479",
     "bin/libc++.dll": "b97586e466fbcbd3f801448802038a4f7550fc7e0381cd873b486cd59fdd2305",
     "bin/libomp.dll": "caa72f2795fd6bf82a137969ce417f8d43e8e88483b13c2e474069616e546bab",
     "bin/libunwind.dll": "0d86a6dfb5a20082b4d74c43a8ce36a30eb2748e4e779c336d174a876ef569c6",
@@ -14,7 +14,7 @@
     "include/hiface/hiface_result_envelope.h": "9b1970d3db7fb327d01c785937ce6b5b8e07e3f909f9ddf2bf6a334e4706377b",
     "include/hiface/hiface_windows.h": "f319cd578ab0ebc08cf766f776f6478aaff7896196fc9e1d11358557b08fc163",
     "lib/cmake/HiFace/HiFaceConfig.cmake": "6fc1fc1f1096f41eced2f2b5abbdadf92f18f71a4a13fbb08ddec627fdef9d85",
-    "lib/cmake/HiFace/HiFaceConfigVersion.cmake": "3adae24a07c9439b9e2d39d486eabff6244f449e297e926ce06223ebdcd66370",
+    "lib/cmake/HiFace/HiFaceConfigVersion.cmake": "17bba439760b4f07ea1fec5877e6f71fea9a6976aeee83d91e80fbecdbd51e5a",
     "lib/cmake/HiFace/HiFaceWindowsTargets-release.cmake": "bea0f38b1b7c5e3cf694b5e0c960788f442dd14b31ce7760ed3a45038b6f261e",
     "lib/cmake/HiFace/HiFaceWindowsTargets.cmake": "ff8d3dff034b9974d4220dda49e5030832a72f46c6c113d6e300c1cf300ce2ee",
     "lib/hiface.lib": "991abbe5bf9e1d21e2ce5722d12c4856ad5bfba226b59d89e2e3cc2fa6ba3b5c",
@@ -24,7 +24,7 @@
     "licenses/mingw-w64/COPYING.MinGW-w64.txt": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
     "licenses/mingw-w64/COPYING.winpthreads.txt": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177",
     "licenses/mingw-w64/COPYING.winstorecompat.txt": "fa7368d1f93d890c173177475d8ec7aff265a7d08f1f364d66f74d138978ce36",
-    "sdk-metadata.json": "05a960cd8d172253b9cf78e4846be51bcddd8b37042f3bb853b75d63e7c9f241",
+    "sdk-metadata.json": "c14ea7ee9fa764dbc4117b883c0a5f7008cf68c90d8caf3b30e71e46fe4c6212",
     "share/hiface/exports.txt": "28e512795c75c080a4a67e66a49e10325cd3a72e1f5eb78250c6f798128ea940",
     "share/hiface/licenses/MbedTLS-3.6.7-LICENSE": "9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b"
   }

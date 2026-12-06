@@ -1,7 +1,9 @@
 #include "win_util.h"
+#include "protected_text.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <shlobj.h>
+#include <algorithm>
 #include <iomanip>
 #include <chrono>
 #include <fstream>
@@ -30,7 +32,7 @@ std::filesystem::path demoDataDirectory() {
     PWSTR raw = nullptr;
     checkHr(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &raw), "Find application data directory");
     const std::filesystem::path directory(raw); CoTaskMemFree(raw);
-    return directory / L"HiFaceDemo";
+    return directory / HIFACE_DEMO_TEXT(L"HiFaceDemo");
 }
 std::filesystem::path logDirectory() { return demoDataDirectory() / L"logs"; }
 void HIFACE_CALL sdkLog(HiFaceLogLevel, const char* tag, const char* message, void*) {
@@ -106,6 +108,12 @@ void writeFeatureFile(const std::filesystem::path& path, const std::string& text
     if (!output || !MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         throw std::runtime_error("Cannot save HF1 file");
 }
+int wheelDistance(int unit, int page, bool horizontal) {
+    UINT units = 3;
+    SystemParametersInfoW(horizontal ? SPI_GETWHEELSCROLLCHARS : SPI_GETWHEELSCROLLLINES, 0, &units, 0);
+    if (units == WHEEL_PAGESCROLL) return page;
+    return static_cast<int>(std::min<int64_t>(page, int64_t(units) * unit));
+}
 void checkHr(HRESULT status, const char* operation) {
     if (SUCCEEDED(status)) return;
     std::ostringstream message;
@@ -143,18 +151,13 @@ std::filesystem::path executableDirectory() {
     if (!length || length >= buffer.size()) throw std::runtime_error("Cannot resolve executable path");
     return std::filesystem::path(std::wstring(buffer.data(), length)).parent_path();
 }
-Image readImage(const std::filesystem::path& path, bool fit_to_sdk_limit) {
-    ComPtr<IWICImagingFactory> factory;
-    checkHr(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-        IID_PPV_ARGS(&factory)), "Create Windows image decoder");
-    ComPtr<IWICBitmapDecoder> decoder;
-    checkHr(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
-        WICDecodeMetadataCacheOnLoad, &decoder), "Open image");
+namespace {
+Image decodeImage(IWICImagingFactory* factory, IWICBitmapDecoder* decoder, bool fit_to_sdk_limit, unsigned limit, bool even = false) {
     ComPtr<IWICBitmapFrameDecode> frame;
     checkHr(decoder->GetFrame(0, &frame), "Read image frame");
     UINT width = 0, height = 0;
     checkHr(frame->GetSize(&width, &height), "Read image dimensions");
-    if (width < 2 || height < 2 || (!fit_to_sdk_limit && (width > HIFACE_MAX_IMAGE_DIMENSION || height > HIFACE_MAX_IMAGE_DIMENSION)))
+    if (limit < 2 || limit > HIFACE_MAX_IMAGE_DIMENSION || width < 2 || height < 2 || (!fit_to_sdk_limit && (width > limit || height > limit)))
         throw std::runtime_error("Image dimensions must be between 2 and 4096");
 
     // Apply JPEG/TIFF EXIF orientation before producing the public RGBA input.
@@ -187,10 +190,10 @@ Image readImage(const std::filesystem::path& path, bool fit_to_sdk_limit) {
         }
     }
     checkHr(source->GetSize(&width, &height), "Read oriented dimensions");
-    if (width > HIFACE_MAX_IMAGE_DIMENSION || height > HIFACE_MAX_IMAGE_DIMENSION) {
-        const auto longest = std::max(width, height);
-        const UINT scaled_width = static_cast<UINT>(uint64_t{width} * HIFACE_MAX_IMAGE_DIMENSION / longest);
-        const UINT scaled_height = static_cast<UINT>(uint64_t{height} * HIFACE_MAX_IMAGE_DIMENSION / longest);
+    if (width > limit || height > limit || (even && ((width | height) & 1))) {
+        const auto longest = std::max({width, height, limit});
+        const UINT scaled_width = static_cast<UINT>(uint64_t{width} * limit / longest) & (even ? ~1u : ~0u);
+        const UINT scaled_height = static_cast<UINT>(uint64_t{height} * limit / longest) & (even ? ~1u : ~0u);
         if (scaled_width < 2 || scaled_height < 2) throw std::runtime_error("Scaled image is too narrow for face search");
         ComPtr<IWICBitmapScaler> scaler;
         checkHr(factory->CreateBitmapScaler(&scaler), "Create image search scaler");
@@ -204,6 +207,25 @@ Image readImage(const std::filesystem::path& path, bool fit_to_sdk_limit) {
         nullptr, 0, WICBitmapPaletteTypeCustom), "Convert image to RGBA");
     checkHr(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(image.rgba.size()), image.rgba.data()), "Read RGBA pixels");
     return image;
+}
+}
+Image readImage(const std::filesystem::path& path, bool fit_to_sdk_limit, unsigned limit) {
+    ComPtr<IWICImagingFactory> factory;
+    checkHr(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "Create Windows image decoder");
+    ComPtr<IWICBitmapDecoder> decoder;
+    checkHr(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder), "Open image");
+    return decodeImage(factory.Get(), decoder.Get(), fit_to_sdk_limit, limit, fit_to_sdk_limit);
+}
+Image readImageBytes(const std::vector<uint8_t>& encoded) {
+    if (encoded.empty() || encoded.size() > 20u * 1024 * 1024) throw std::runtime_error("Expected an image of at most 20 MiB");
+    ComPtr<IWICImagingFactory> factory;
+    checkHr(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "Create Windows image decoder");
+    ComPtr<IWICStream> stream;
+    checkHr(factory->CreateStream(&stream), "Create image stream");
+    checkHr(stream->InitializeFromMemory(const_cast<BYTE*>(encoded.data()), static_cast<DWORD>(encoded.size())), "Read downloaded image");
+    ComPtr<IWICBitmapDecoder> decoder;
+    checkHr(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder), "Decode downloaded image");
+    return decodeImage(factory.Get(), decoder.Get(), true, 1080, true);
 }
 void writeImage(const std::filesystem::path& path, const Image& image) {
     if (image.width <= 0 || image.height <= 0 || image.rgba.size() != size_t(image.width) * image.height * 4)
@@ -267,8 +289,18 @@ void testWindowsImageDecoder() {
     bool rejected = false; try { readImage(large_path); } catch (const std::runtime_error&) { rejected = true; }
     if (!rejected) throw std::runtime_error("Ordinary image input must retain its existing size limit");
     const auto scaled = readImage(large_path, true);
-    if (scaled.width != 4096 || scaled.height != 11) throw std::runtime_error("Image search scaling changed the expected dimensions");
-    const auto preserved = readImage(png, true);
-    if (preserved.rgba != image.rgba) throw std::runtime_error("Image search must preserve in-limit image resolution and pixels");
+    // Fitted Demo inputs keep even geometry; ordinary WIC reads above retain odd sizes.
+    // Test both policies so SDK support for odd images does not silently change Demo imports.
+    //
+    // Demo 的适配输入保持偶数尺寸；上方普通 WIC 读取保留奇数尺寸，两条策略分别验证。
+    if (scaled.width != 4096 || scaled.height != 10) throw std::runtime_error("Image fitting changed the expected even dimensions");
+    const auto fitted = readImage(png, true);
+    if (fitted.width != 2 || fitted.height != 2 || fitted.rgba.size() != 16)
+        throw std::runtime_error("Fitted odd images must produce complete even-sized pixels");
+    const Image even{4, 4, std::vector<uint8_t>(64, 255)};
+    const auto even_path = directory / L"even.png"; writeImage(even_path, even);
+    const auto preserved = readImage(even_path, true);
+    if (preserved.width != even.width || preserved.height != even.height || preserved.rgba != even.rgba)
+        throw std::runtime_error("Fitting must preserve in-limit even image resolution and pixels");
 }
 }

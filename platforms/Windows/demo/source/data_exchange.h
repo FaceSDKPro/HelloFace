@@ -35,19 +35,39 @@ private:
 // import.
 //
 // 数据集导入报告的处理数/总输入数、已提交数、失败数及平滑停止状态。
+enum class ImportPhase { Reading, Validating, Saving, Finished };
 struct ImportProgress {
-    size_t processed = 0, total = 0, saved = 0, failed = 0;
+    size_t processed = 0, total = 0, saved = 0, failed = 0, skipped = 0;
+    size_t bytes = 0, total_bytes = 0;
+    // First failed entry is 1-based within entries[], not a physical JSON line.
+    size_t first_failed_row = 0;
+    std::string first_error;
+    ImportPhase phase = ImportPhase::Reading;
     bool stopped = false;
 };
+// The CLI retains its overwrite default; the GUI passes the user's explicit choice.
+struct ImportOptions { bool overwrite = true; };
 using ImportCallback = std::function<bool(const ImportProgress&)>;
 using ImportSavedCallback = std::function<void(const std::string&)>;
-// Validate the HF1 exchange envelope, then save bounded batches on the worker. Returning false from
-// progress requests a stop after committing the current valid tail; saved counts include committed entries
-// and earlier batches are retained.
+struct ImageImportEntry {
+    std::string id, group, tag, url;
+    int64_t updated = 0;
+};
+// Validate the complete URL manifest before any download/write. Import only after explicit UI consent;
+// extraction stays outside the database transaction and cancellation never admits a later image.
+std::vector<ImageImportEntry> readImageDataset(const std::filesystem::path& file);
+ImportProgress importImageDataset(Gallery& database, const std::filesystem::path& file,
+    const std::function<std::string(const std::string&)>& extract,
+    const ImportCallback& progress = {}, const ImportSavedCallback& saved = {}, ImportOptions options = {});
+// Validate the complete HF1 envelope before writing. Core atomically validates/saves batches of 256;
+// rejected invalid/duplicate rows are isolated without dropping the other rows. The caller explicitly
+// chooses overwrite or keep-existing. Returning false cancels preparation without writes, or flushes
+// only the accepted tail during saving. Saved counts and callbacks refer to committed entries.
 //
-// 校验 HF1 交换外层格式后在工作线程分批保存；progress 返回 false 时提交当前有效尾批再停止，成功计数只包含已提交条目，先前批次保留。
+// 写库前校验完整 HF1 外层格式，Core 每批原子校验/保存 256 条，仅隔离坏行/重复项，不丢弃其他有效行。
+// 调用方明确选择覆盖或保留已有记录。progress 返回 false 时准备阶段不写库，保存阶段只提交已接受的尾批；成功数与回调均对应已提交记录。
 ImportProgress importDataset(Gallery& database, const std::filesystem::path& file,
-    const ImportCallback& progress = {}, const ImportSavedCallback& saved = {});
+    const ImportCallback& progress = {}, const ImportSavedCallback& saved = {}, ImportOptions options = {});
 // Export the filtered gallery to a sibling temporary file, verify the row count, and replace the
 // destination only after a complete write. Serialize writers during export; a changed row count fails
 // without committing the temporary file.

@@ -1,6 +1,7 @@
 #include "demo_service.h"
 #include "data_exchange.h"
 #include "enrollment_draft.h"
+#include "search_overlay.h"
 #ifdef _WIN32
 #include "win_util.h"
 #endif
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <iostream>
 #include <fstream>
+#include <limits>
 
 namespace hiface_demo {
 namespace {
@@ -46,6 +48,20 @@ void runSelfTest() {
         require(summary.reason.find(u8"最终采样未完成") != std::string::npos && summary.reference_id.empty() &&
                 summary.similarity.empty() && summary.liveness.empty(),
             "Standalone liveness must show the terminal reason without identity fields or invented scores");
+        for (const auto outcome : {HIFACE_FLOW_OUTCOME_SPOOF_DETECTED, HIFACE_FLOW_OUTCOME_NO_FACE_TIMEOUT,
+                HIFACE_FLOW_OUTCOME_FACE_LOST, HIFACE_FLOW_OUTCOME_MULTIPLE_FACES, HIFACE_FLOW_OUTCOME_ACTION_TIMEOUT,
+                HIFACE_FLOW_OUTCOME_FINAL_CAPTURE_TIMEOUT}) {
+            result.outcome = outcome;
+            const auto verification = recognitionResultText(result,true,"reference");
+            require(verification.title==u8"验证未通过" && !verification.reason.empty() && verification.reference_id=="reference",
+                "Every verification rejection must retain its mode, Face ID and specific reason");
+        }
+        HiFaceFaceV1 face{}; face.confidence=.91f;
+        require(detectionLabel(face)=="91%","Detection without a valid pose must not invent zero angles");
+        face.pose_valid=1;face.pitch=12.2f;face.yaw=-23.1f;face.roll=4.7f;
+        require(detectionLabel(face)=="91%, P: 12, Y: -23, R: 5","Detection must display the SDK's unmirrored pose angles");
+        face.pitch=std::numeric_limits<float>::quiet_NaN();
+        require(detectionLabel(face)=="91%","Invalid pose coordinates must not reach the UI");
     }
     {
         Update update; update.searching = true;
@@ -74,6 +90,11 @@ void runSelfTest() {
         update.faces.push_back(best); update.has_liveness = true; update.liveness_score = .98f;
         require(bestSearchMatchCaption(update, true) == "best-person=0.95, Liveness=0.98",
             "Caption must select the highest confirmed match and keep both scores together");
+        SearchOverlay overlay;overlay.observe(update,1,100,640,480);
+        require(overlay.caption(true,true)=="best-person=0.95, Liveness=0.98",
+            "Retained caption must use one confirmed person's own scores");
+        overlay.expire(1100);
+        require(overlay.caption(true,true).empty(),"Expired display scores must disappear from the copyable caption too");
         require(bestSearchMatchCaption(update, false) == "best-person=0.95",
             "Disabled liveness must not appear in the result caption");
         update.liveness_score = 0;
@@ -166,6 +187,14 @@ void runSelfTest() {
             "Closed request must release enrollment admission without writing a person");
         sdk.setLiveness(true); sdk.process(camera); sdk.setLiveness(false);
         auto capture_config = flowConfig(FlowOptions{});
+        FlowOptions one_second_capture;
+        one_second_capture.frontal_hold_ms = kCaptureHoldMs;
+        require(flowConfig(one_second_capture).frontal_hold_ms == 1000,
+            "Demo capture must be able to require a full one-second stable hold");
+        one_second_capture.frontal_hold_ms = -1;
+        bool negative_hold = false;
+        try { (void)flowConfig(one_second_capture); } catch (const std::exception&) { negative_hold = true; }
+        require(negative_hold, "Negative explicit capture holds must fail before starting a flow");
         require(capture_config.frontal_hold_ms == HIFACE_CAPTURE_FRONTAL_HOLD_MS && capture_config.final_capture_timeout_ms == 0
             && capture_config.face_acquisition_timeout_ms == 0 && capture_config.action_count == 0, "Capture defaults drifted from Android");
         FlowOptions flow; flow.kind = FlowKind::Liveness;

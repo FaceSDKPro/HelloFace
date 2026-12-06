@@ -10,6 +10,6 @@ struct FaceLivenessView: View {
     let onClose: () -> Void
 
     var body: some View {
-        FaceCaptureCameraView(model: model, onClose: onClose, showsCameraSwitch: true)
+        FaceCaptureCameraView(model: model, onClose: onClose, onSwitchCamera: model.switchCamera)
     }
 }

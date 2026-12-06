@@ -42,6 +42,7 @@
     <string name="cd_captured_face">临时抓拍的人脸照片</string>
     <string name="face_compare_title">人脸比对</string>
     <string name="face_compare_guide">选择清晰正脸照片，多人时自动选取最大人脸</string>
+    <string name="face_compare_threshold_hint">建议默认阈值为 0.8</string>
     <string name="face_compare_select_photo">选择照片</string>
     <string name="face_compare_photo_1">照片 1</string>
     <string name="face_compare_photo_2">照片 2</string>

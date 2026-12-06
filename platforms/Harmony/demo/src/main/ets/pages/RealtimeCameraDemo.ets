@@ -375,7 +375,8 @@ export struct RealtimeCameraDemo {
               }.width('100%').height('100%').padding(12).alignItems(HorizontalAlign.Start)
               .hitTestBehavior(HitTestMode.None).zIndex(1)
             }
-          }.width(this.previewSurfaceWidth()).height(this.previewSurfaceHeight())
+          }.size(this.previewSurfaceSize())
+            .translate({ y: this.previewVerticalOffset() })
             .borderRadius(this.isGuidedMode() ? 0 : 18).clip(true)
         }.width('100%').height('100%')
         if (this.isGuidedMode()) {
@@ -1722,20 +1723,24 @@ export struct RealtimeCameraDemo {
   private dialogText(): string { return this.isSearchEnrollment() ? DemoTheme.textOnDark : DemoTheme.contentText; }
   private dialogField(): string { return this.isSearchEnrollment() ? '#243247' : '#F1EEF3'; }
 
-  private previewSurfaceWidth(): number | string {
-    if (this.previewWidth <= 0 || this.previewHeight <= 0) return '100%';
-    return this.previewBounds().width;
-  }
-
-  private previewSurfaceHeight(): number | string {
-    if (this.previewWidth <= 0 || this.previewHeight <= 0) return '100%';
-    return this.previewBounds().height;
+  private previewSurfaceSize(): SizeOptions {
+    if (this.previewWidth <= 0 || this.previewHeight <= 0) return { width: '100%', height: '100%' };
+    const bounds = this.previewBounds();
+    return { width: bounds.width, height: bounds.height };
   }
 
   private previewBounds(): CameraPreviewBounds {
-    const inset: boolean = !this.isGuidedMode();
+    if (this.isGuidedMode()) {
+      return CameraPreviewLayout.guidedBounds(this.previewAspect,
+        Math.max(1, this.previewWidth), Math.max(1, this.previewHeight));
+    }
     return CameraPreviewLayout.centeredBounds(this.previewAspect,
-      Math.max(1, this.previewWidth - (inset ? 24 : 0)), Math.max(1, this.previewHeight - (inset ? 16 : 0)));
+      Math.max(1, this.previewWidth - 24), Math.max(1, this.previewHeight - 16));
+  }
+
+  private previewVerticalOffset(): number {
+    if (!this.isGuidedMode() || this.previewWidth <= 0 || this.previewHeight <= 0) return 0;
+    return CameraPreviewLayout.guideBounds(this.previewWidth, this.previewHeight).centerY - this.previewHeight / 2;
   }
 
   private searchOptions(): string {
@@ -1823,15 +1828,16 @@ export struct RealtimeCameraDemo {
       this.currentMode !== RealtimeMode.SEARCH_MULTI && this.searchConfiguration.needsLiveness) : '';
     if (this.searchMatchCaption !== caption) this.searchMatchCaption = caption;
     if (this.previewWidth <= 0 || this.previewHeight <= 0) return;
-    const bounds: CameraPreviewBounds = this.previewBounds();
-    const width: number = this.isGuidedMode() ? this.previewWidth : bounds.width;
-    const height: number = this.isGuidedMode() ? this.previewHeight : bounds.height;
     const context: CanvasRenderingContext2D = this.canvasContext;
-    context.clearRect(0, 0, width, height);
     if (this.isGuidedMode()) {
-      FaceCaptureOverlay.draw(context, width, height, this.guideState, this.countdownRemaining);
+      context.clearRect(0, 0, this.previewWidth, this.previewHeight);
+      FaceCaptureOverlay.draw(context, this.previewWidth, this.previewHeight, this.guideState, this.countdownRemaining);
       return;
     }
+    const bounds = this.previewBounds();
+    const width = bounds.width;
+    const height = bounds.height;
+    context.clearRect(0, 0, width, height);
     if (this.currentMode === RealtimeMode.DETECTION) {
       const detection: FaceDetectionResult | undefined = this.lastDetection;
       if (detection === undefined || detection.imageWidth <= 0 || detection.imageHeight <= 0) return;

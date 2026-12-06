@@ -42,6 +42,7 @@ public abstract class CameraFlowActivity extends CameraBrightnessActivity {
         DemoWindowInsets.applyToContent(this);
         findViewById(R.id.backButton).setOnClickListener(v -> finish());
         cameraPreview = CameraPreviewFragment.require(getSupportFragmentManager(), R.id.cameraPreview);
+        cameraPreview.enableGuidedPreview();
         captureOverlay = findViewById(R.id.captureOverlay);
         cameraPreview.setCameraReadyListener(this::startCameraFlow);
     }

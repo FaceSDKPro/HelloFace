@@ -109,8 +109,12 @@ int wmain(int argc, wchar_t** argv) {
             if (argc == 5) writeImage(argv[4], result.preview);
             std::cout << "captured=1 featureFormat=HF1 alignedSide=" << result.preview.width << '\n';
         } else if (command == L"compare") {
-            const auto a = encodeFeature(sdk.capture(readImage(argv[2]))), b = encodeFeature(sdk.capture(readImage(argv[3])));
-            std::cout << "similarity=" << compareFeatureText(a, b) << '\n';
+            // The SDK vectors can be compared directly. HF1 is used when features cross a file boundary.
+            const auto a = sdk.capture(readImage(argv[2]));
+            const auto b = sdk.capture(readImage(argv[3]));
+            float score = 0;
+            check(hiface_feature_compare_v1(a.data(), b.data(), a.size(), &score), "compare photos");
+            std::cout << "similarity=" << score << '\n';
         } else {
             const auto feature = sdk.capture(readImage(argv[command == L"search" ? 3 : 4]));
             if (command == L"search") {

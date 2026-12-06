@@ -14,10 +14,12 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.util.Range;
 import android.util.Size;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Surface;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -51,6 +53,7 @@ import androidx.lifecycle.Observer;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.hiface.sdk.demo.BuildConfig;
 import com.hiface.sdk.demo.R;
+import com.hiface.sdk.demo.ui.GuidedPreviewLayout;
 import com.hiface.sdk.frame.Yuv420Frame;
 import com.hiface.sdk.frame.YuvColorMatrix;
 import com.hiface.sdk.frame.YuvColorRange;
@@ -88,6 +91,7 @@ public final class CameraPreviewFragment extends Fragment {
     // input.
     private boolean started, cameraRequested, analysisPaused, permissionPending, providerLoading;
     private boolean overlayEnabled;
+    private boolean guidedPreview;
     // Zero leaves the capture rate at the CameraX default.
     private int targetSessionFrameRate;
     private FrameListener frameListener;
@@ -130,6 +134,37 @@ public final class CameraPreviewFragment extends Fragment {
             throw new IllegalStateException("CameraPreviewFragment is missing for " + containerId);
         }
         return (CameraPreviewFragment) fragment;
+    }
+
+    public void enableGuidedPreview() {
+        guidedPreview = true;
+        updateGuidedPreview();
+    }
+
+    private void updateGuidedPreview() {
+        if (binding != null && guidedPreview) layoutGuidedPreview(binding.preview.getResolutionInfo());
+    }
+
+    private void layoutGuidedPreview(@Nullable ResolutionInfo info) {
+        if (previewView == null || info == null) return;
+        Rect crop = info.getCropRect();
+        boolean swap = info.getRotationDegrees() % 180 != 0;
+        View parent = (View) previewView.getParent();
+        int width = parent.getWidth(), height = parent.getHeight();
+        int imageWidth = swap ? crop.height() : crop.width();
+        int imageHeight = swap ? crop.width() : crop.height();
+        if (width <= 0 || height <= 0 || imageWidth <= 0 || imageHeight <= 0) return;
+        float scale = GuidedPreviewLayout.imageScale(width, height, imageWidth, imageHeight,
+                getResources().getDisplayMetrics().density);
+        int previewWidth = Math.round(imageWidth * scale), previewHeight = Math.round(imageHeight * scale);
+        int top = Math.round(GuidedPreviewLayout.centerY(width, height) - previewHeight * 0.5f);
+        FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) previewView.getLayoutParams();
+        if (layout.width == previewWidth && layout.height == previewHeight && layout.topMargin == top) return;
+        layout.width = previewWidth;
+        layout.height = previewHeight;
+        layout.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        layout.topMargin = top;
+        previewView.setLayoutParams(layout);
     }
 
     /** Enable CameraX viewport mapping for overlays before registering the frame listener. */
@@ -292,6 +327,7 @@ public final class CameraPreviewFragment extends Fragment {
         //
         // 等待真实布局事件，不循环 post 等待 ViewPort。
         previewView.addOnLayoutChangeListener(previewLayoutListener);
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateGuidedPreview());
         analysisExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "HiFaceDemo-CameraAnalysis"));
         return view;
     }
@@ -441,6 +477,7 @@ public final class CameraPreviewFragment extends Fragment {
             }
             next.camera.getCameraInfo().getCameraState().observe(getViewLifecycleOwner(), next.observer);
             ResolutionInfo previewInfo = next.preview.getResolutionInfo();
+            if (guidedPreview) layoutGuidedPreview(previewInfo);
             ResolutionInfo analysisInfo = next.analysis.getResolutionInfo();
             Log.i(TAG, "Camera bound; actualPreview=" + (previewInfo == null ? "pending" : previewInfo.getResolution())
                     + "; actualAnalysis=" + (analysisInfo == null ? "pending" : analysisInfo.getResolution())
@@ -673,9 +710,12 @@ public final class CameraPreviewFragment extends Fragment {
                     hasFrame = true;
                     Log.i(TAG, "First analysis frame: " + width + "x" + height);
                     post(() -> {
-                        if (binding == this && started && cameraReadyListener != null) {
-                            cameraReadyListener.run();
-                        }
+                        if (binding != this || !started) return;
+                        // Preview dimensions can arrive after binding. Recheck once when frames start.
+                        //
+                        // 绑定时预览尺寸可能尚未就绪，首帧到达后在主线程复核一次。
+                        updateGuidedPreview();
+                        if (cameraReadyListener != null) cameraReadyListener.run();
                     });
                 }
                 if (listener == null) {

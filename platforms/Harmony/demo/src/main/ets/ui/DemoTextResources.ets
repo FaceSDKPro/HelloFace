@@ -557,6 +557,7 @@ export const DEMO_TEXT_RESOURCES: Record<string, DemoTextResource> = {
   "选择参考身份失败": { name: "demo_bf2ac8cbf96a", english: "Unable to select the reference identity" },
   "选择已录入的 Face ID，开始身份验证。": { name: "demo_d1f9e105a986", english: "Select an enrolled Face ID to start verification." },
   "选择清晰正脸照片，多人时自动选取最大人脸": { name: "demo_2126d44a4879", english: "Select clear front-facing photos. The largest face is selected automatically." },
+  "建议默认阈值为 0.8": { name: "demo_d9a2daf14828", english: "The recommended default threshold is 0.8." },
   "选择照片": { name: "demo_cae3ab4bfdb2", english: "Select Photo" },
   "选择要验证的 Face ID": { name: "demo_2d1911c6a83f", english: "Select a Face ID to verify" },
   "选择要验证的身份": { name: "demo_ea57d6f93b17", english: "Select an identity to verify" },

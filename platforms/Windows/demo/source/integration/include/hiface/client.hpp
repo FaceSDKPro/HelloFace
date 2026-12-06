@@ -23,6 +23,8 @@ struct FlowOptions {
     float threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
     std::string reference;
     bool recordVideo = false;
+    // 未指定时沿用当前模式的 Core 默认值；显式值须为非负毫秒数。
+    std::optional<int64_t> frontal_hold_ms;
 };
 struct DetailedFace {
     HiFaceFaceV1 face{}; // mesh pointer always null; owned points are below / mesh 指针始终为空，独占的关键点保存在下方。

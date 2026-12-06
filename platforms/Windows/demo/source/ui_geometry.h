@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -15,6 +16,16 @@ struct UiRect {
     int width() const { return std::max(0, right - left); }
     int height() const { return std::max(0, bottom - top); }
     bool contains(int x, int y) const { return x >= left && x < right && y >= top && y < bottom; }
+};
+
+// Precision wheels can send a fraction of a 120-unit detent. Keep the remainder for this view.
+struct WheelMotion {
+    int remainder = 0;
+    int travel(int delta, int distance) {
+        const int64_t total = int64_t(delta) * distance + remainder;
+        remainder = static_cast<int>(total % 120);
+        return static_cast<int>(total / 120);
+    }
 };
 
 // Expand both sides by the same rounded number of preview pixels.
@@ -55,12 +66,14 @@ struct RecognitionCardLayout {
         passive = place(verification ? 42 : 60, 4);
         action_toggle = place(42, 6);
         if (actions != RecognitionActions::Disabled) {
-            const auto choice_row = place(42, 8);
+            const int columns = right-left >= 456 ? 4 : 2;
+            const auto choice_row = place(columns==4 ? 38 : 84, 8);
             constexpr int gap = 8;
-            const int available = choice_row.width() - 3 * gap;
+            const int available = choice_row.width() - (columns-1)*gap;
             for (int i = 0; i < 4; ++i) {
-                choices[i] = {left + i * available / 4 + i * gap, choice_row.top,
-                    left + (i + 1) * available / 4 + i * gap, choice_row.bottom};
+                const int column=i%columns, top=choice_row.top+(i/columns)*46;
+                choices[i] = {left+column*available/columns+column*gap,top,
+                    left+(column+1)*available/columns+column*gap,top+38};
             }
         }
         if (actions != RecognitionActions::Selected) hint = place(42, 10);
@@ -94,23 +107,33 @@ struct RecognitionLayout {
         bool has_references, int scroll = 0, int image_width = 0, int image_height = 0, int summary_height = 72) {
         constexpr int gap = 12;
         const int result_height = std::max(summary_height, image_width > 0 && image_height > 0 ? 146 : 72);
-        viewport = {12, 72, width - 12, std::max(73, height - 54)};
-        const bool wide = width >= 900;
-        const int verify_height = RecognitionCardLayout(0, 0, 240, true, verify_actions, has_references).bounds.height();
-        const int live_height = RecognitionCardLayout(0, 0, 240, false, live_actions).bounds.height();
-        const int cards_height = wide ? std::max(verify_height, live_height) : verify_height + gap + live_height;
+        const int inset=std::max(24,(width-1120)/2);
+        viewport = {inset, 102, width-inset, std::max(103,height-52)};
+        const bool wide = viewport.width() >= 860;
+        // Measure again if a scrollbar narrows the action rows.
+        const int measured_width=wide?(viewport.width()-gap)/2:viewport.width();
+        int verify_height = RecognitionCardLayout(0,0,measured_width,true,verify_actions,has_references).bounds.height();
+        int live_height = RecognitionCardLayout(0,0,measured_width,false,live_actions).bounds.height();
+        int cards_height = wide ? std::max(verify_height, live_height) : verify_height + gap + live_height;
         content_height = cards_height + (has_result ? gap + result_height : 0);
         if (content_height > viewport.height()) {
             scrollbar = {viewport.right - 20, viewport.top, viewport.right, viewport.bottom};
             viewport.right = scrollbar.left - 8;
+            const int narrowed=wide?(viewport.width()-gap)/2:viewport.width();
+            verify_height=RecognitionCardLayout(0,0,narrowed,true,verify_actions,has_references).bounds.height();
+            live_height=RecognitionCardLayout(0,0,narrowed,false,live_actions).bounds.height();
+            cards_height=wide?std::max(verify_height,live_height):verify_height+gap+live_height;
+            content_height=cards_height+(has_result?gap+result_height:0);
         }
         const int card_width = wide ? (viewport.width() - gap) / 2 : viewport.width();
-        const int top = viewport.top - clampScroll(scroll);
+        const int result_top = viewport.top - clampScroll(scroll);
+        const int top = result_top + (has_result ? result_height+gap : 0);
         verification = {viewport.left, top, card_width, true, verify_actions, has_references};
         liveness = {wide ? verification.bounds.right + gap : viewport.left,
             wide ? top : verification.bounds.bottom + gap, card_width, false, live_actions};
+        if(wide){verification.bounds.bottom=top+cards_height;liveness.bounds.bottom=top+cards_height;}
         if (has_result) {
-            result = {viewport.left, top + cards_height + gap, viewport.right, top + content_height};
+            result = {viewport.left,result_top,viewport.right,result_top+result_height};
             constexpr int preview_width = 160, preview_height = 120, min_text_width = 152;
             const int left = result.left + 16;
             int text_right = result.right - 16;
@@ -168,29 +191,71 @@ struct ImageFit {
     int x = 0, y = 0, width = 0, height = 0;
     double scale = 0;
 };
-// DPI-aware two-photo slot/error geometry with hit testing for the selected slot.
+// Shared device-pixel geometry keeps photo hit targets and native actions aligned at every DPI.
+// The result footer has a fixed height so displaying a score never moves either photo.
 //
-// 适配 DPI 的双图片槽位/错误区域几何，提供槽位命中测试。
+// 共用设备像素几何，确保各 DPI 下图片命中区域与原生操作对齐；结果区固定高度，显示分数不挤动图片。
 struct ComparisonLayout {
-    UiRect slots[2], errors[2];
+    UiRect cards[2], titles[2], files[2], slots[2], errors[2], choose[2], clear[2];
+    UiRect footer, summary, note, threshold_hint, primary;
+    bool stacked = false;
     ComparisonLayout(const UiRect& area, int dpi = 96) {
-        const int gap = 16 * dpi / 96, caption = 52 * dpi / 96;
-        const int side = std::max(1,std::min((area.width()-gap)/2,area.height()-caption));
-        const int left = area.left + std::max(0,(area.width()-side*2-gap)/2);
-        const int top = area.top + std::max(0,(area.height()-side-caption)/2);
-        for(int i=0;i<2;++i){
-            slots[i]={left+i*(side+gap),top,left+i*(side+gap)+side,top+side};
-            errors[i]={slots[i].left,slots[i].bottom+4*dpi/96,slots[i].right,slots[i].bottom+caption};
+        const auto px = [dpi](int n) { return n * dpi / 96; };
+        const bool compact = area.height() < px(340) || area.width() < px(480);
+        const int gap = px(compact ? 10 : 16), inset = px(compact ? 10 : 16);
+        const int hint_height = px(20), card_bottom = area.bottom - px(compact ? 86 : 116) - hint_height;
+        footer = {area.left,card_bottom + gap,area.right,area.bottom};
+        threshold_hint = {area.left+inset,area.bottom-hint_height,area.right-inset,area.bottom-px(2)};
+        const int action_width = std::min(px(180),area.width()/3);
+        const int action_top = footer.top+(footer.height()-hint_height-px(44))/2;
+        primary = {area.right-inset-action_width,action_top,area.right-inset,action_top+px(44)};
+        summary = {area.left+inset,footer.top+px(6),primary.left-gap,footer.top+px(36)};
+        note = {summary.left,summary.bottom,summary.right,threshold_hint.top-px(3)};
+        stacked = area.width() < px(720) && card_bottom-area.top >= px(620);
+        for (int i = 0; i < 2; ++i) {
+            const int w = stacked ? area.width() : (area.width()-gap)/2;
+            const int h = stacked ? (card_bottom-area.top-gap)/2 : card_bottom-area.top;
+            const int x = area.left+(stacked?0:i*(w+gap)), y = area.top+(stacked?i*(h+gap):0);
+            cards[i] = {x,y,x+w,y+h};
+            titles[i] = {x+inset,y+px(compact?4:10),x+w-inset,y+px(compact?28:36)};
+            files[i] = {x+inset,titles[i].bottom,x+w-inset,titles[i].bottom+px(20)};
+            clear[i] = {x+w-inset-std::min(px(80),w/3),y+h-px(44),x+w-inset,y+h-px(10)};
+            errors[i] = {x+inset,clear[i].top-px(compact?34:42),x+w-inset,clear[i].top-px(4)};
+            slots[i] = {x+inset,files[i].bottom+px(4),x+w-inset,errors[i].top-px(4)};
+            choose[i] = {x+inset,clear[i].top,clear[i].left-px(8),clear[i].bottom};
         }
     }
     int slotAt(int x,int y) const { for(int i=0;i<2;++i)if(slots[i].contains(x,y))return i;return -1; }
 };
-inline ImageFit fitImage(int width, int height, const UiRect& area) {
+// Fit the circular guide in the space below the optional prompt. Use the same integer edges
+// for painting the ring and positioning the camera image at every DPI.
+//
+// 圆框使用提示栏下方的空间。预览定位与圆环绘制共用取整后的边界，适配不同 DPI。
+inline UiRect captureOpening(UiRect area, int promptHeight) {
+    area.top += promptHeight;
+    const int radius = std::min(area.width(), area.height()) * 3 / 8;
+    const int cx = area.left + area.width() / 2, cy = area.top + area.height() / 2;
+    return {cx - radius, cy - radius, cx + radius, cy + radius};
+}
+
+inline ImageFit fitImage(int width, int height, const UiRect& area, const UiRect* opening = nullptr, int guard = 0) {
     ImageFit fit;
     if (width < 1 || height < 1 || !area.width() || !area.height()) return fit;
     fit.scale = std::min(double(area.width()) / width, double(area.height()) / height);
-    fit.width = static_cast<int>(width * fit.scale); fit.height = static_cast<int>(height * fit.scale);
-    fit.x = area.left + (area.width() - fit.width) / 2; fit.y = area.top + (area.height() - fit.height) / 2;
+    const UiRect& center = opening ? *opening : area;
+    const int minimumSpan = opening ? opening->width() + 2 * guard : 0;
+    if (opening) {
+        // Target 84% of aspect fit (8% per edge). The DPI-scaled guard keeps the displayed
+        // image at least two logical pixels beyond the circular opening on each side.
+        //
+        // 预览宽高取等比适配尺寸的 84%（每边内收 8%）。边距随 DPI 换算，使画面在圆框两侧至少各留两个逻辑像素。
+        const double cover = double(minimumSpan) / std::min(width, height);
+        fit.scale = std::max(fit.scale * 0.84, cover);
+    }
+    fit.width = std::max(minimumSpan, static_cast<int>(width * fit.scale));
+    fit.height = std::max(minimumSpan, static_cast<int>(height * fit.scale));
+    fit.x = center.left + (center.width() - fit.width) / 2;
+    fit.y = center.top + (center.height() - fit.height) / 2;
     return fit;
 }
 inline UiRect cameraViewfinder(UiRect stage, int inset, int width, int height) {
@@ -247,34 +312,64 @@ struct PhotoLayout {
 // Home-card grid geometry and bounded scroll offsets derived from client size and feature count.
 //
 // 根据客户区大小及功能数量生成的首页卡片网格几何及受限滚动偏移。
+enum class HomeMove { Left, Right, Up, Down, First, Last, PreviousPage, NextPage };
 struct HomeLayout {
-    UiRect viewport;
+    UiRect header, viewport, footer;
     int count,columns,rows,card_height,step;
-    HomeLayout(int width,int height,int entries) : viewport{32,112,width-32,std::max(112,height-88)},count(entries),columns(width>=1080?4:2),rows((entries+columns-1)/columns) {
-        card_height=std::clamp((viewport.height()-16*(rows-1))/std::max(1,rows),84,148);step=card_height+16;
+    HomeLayout(int width,int height,int entries) : count(std::max(0,entries)),
+        columns(width>=900?3:width>=600?2:1),rows((count+columns-1)/columns),card_height(116),step(132) {
+        const int margin=columns==1?20:32, available=std::max(1,width-2*margin);
+        const int body_width=std::min(1040,available),left=(width-body_width)/2;
+        const int top=std::max(28,(height-80-content()-(columns==1?136:92))/2);
+        header={left,top,left+body_width,top+64};
+        viewport={left,top+80,left+body_width,
+            std::max(top+80,std::min(top+80+content(),height-(columns==1?148:104)))};
+        footer={left,viewport.bottom+20,left+body_width,viewport.bottom+(columns==1?116:88)};
     }
     int content()const{return rows?rows*step-16:0;}
     int clampScroll(int scroll)const{return std::clamp(scroll,0,std::max(0,content()-viewport.height()));}
     UiRect card(int index,int scroll)const{
-        const int width=(viewport.width()-16*(columns-1))/columns;
-        const int left=viewport.left+(index%columns)*(width+16);
-        const int top=viewport.top+std::max(0,(viewport.height()-content())/2)+(index/columns)*step-clampScroll(scroll);
-        return {left,top,left+width,top+card_height};
+        const int available=viewport.width()-16*(columns-1),column=index%columns;
+        const int left=viewport.left+column*available/columns+column*16;
+        const int right=viewport.left+(column+1)*available/columns+column*16;
+        const int top=viewport.top+(index/columns)*step-clampScroll(scroll);
+        return {left,top,right,top+card_height};
     }
     UiRect visible(int index,int scroll)const{auto r=card(index,scroll);r.top=std::max(r.top,viewport.top);r.bottom=std::max(r.top,std::min(r.bottom,viewport.bottom));return r;}
     int reveal(int index,int scroll)const{const auto r=card(index,0);if(r.top-scroll<viewport.top)scroll=r.top-viewport.top;else if(r.bottom-scroll>viewport.bottom)scroll=r.bottom-viewport.bottom;return clampScroll(scroll);}
+    int focus(int index,HomeMove move)const{
+        if(!count)return -1;
+        index=std::clamp(index,0,count-1);
+        if(move==HomeMove::First)return 0;
+        if(move==HomeMove::Last)return count-1;
+        const int row=index/columns,column=index%columns;
+        if(move==HomeMove::Left)return column?index-1:index;
+        if(move==HomeMove::Right)return column+1<columns&&index+1<count?index+1:index;
+        const int page=std::max(1,(viewport.height()+16)/step);
+        const int delta=move==HomeMove::Up?-1:move==HomeMove::Down?1:move==HomeMove::PreviousPage?-page:page;
+        const int next_row=std::clamp(row+delta,0,rows-1);
+        return std::min(next_row*columns+column,count-1);
+    }
 };
-// Width/height result used when normalizing available display size to landscape layout.
-//
-// 将可用显示大小归一到横向布局时使用的宽/高结果。
-struct LandscapeSize{int width,height;};
-inline LandscapeSize landscapeSize(int width,int height,int available_width,int available_height){
-    const int max_width=std::max(1,available_width),max_height=std::max(1,available_height);
-    const int minimum_width=std::min(960,max_width),minimum_height=std::min({600,max_height,std::max(1,max_width*2/3)});
-    width=std::clamp(width,minimum_width,max_width);
-    height=std::clamp(height,std::min(minimum_height,std::max(1,width*2/3)),std::min(max_height,std::max(1,width*2/3)));
-    return {width,height};
+// Restored window dimensions are independently clamped to the monitor work area.
+struct WindowSize{int width,height;};
+inline WindowSize standardWindowSize(int width,int height,int available_width,int available_height){
+    const int maximum_width=std::max(1,available_width),maximum_height=std::max(1,available_height);
+    return {std::clamp(width,std::min(960,maximum_width),maximum_width),
+        std::clamp(height,std::min(600,maximum_height),maximum_height)};
 }
+inline WindowSize responsiveWindowSize(int width,int height,int available_width,int available_height){
+    const int maximum_width=std::max(1,available_width),maximum_height=std::max(1,available_height);
+    return {std::clamp(width,std::min(640,maximum_width),maximum_width),
+        std::clamp(height,std::min(480,maximum_height),maximum_height)};
+}
+// Wide media pages retain a centered working column instead of stretching controls to screen edges.
+struct ContentFrame {
+    int width,offset;
+    ContentFrame(int window_width,bool bounded,int maximum=1680):
+        width(bounded?std::min(window_width,maximum+48):window_width),offset((window_width-width)/2){}
+};
+inline bool searchSettingsOnly(int width,int height,bool open){return open&&(width<1120||height<600);}
 // Toolbar controls wrap as a unit; native combobox popup height is independent.
 //
 // 工具栏控件整体换行；原生组合框弹出列表的高度独立处理。
@@ -284,6 +379,158 @@ struct ToolbarLayout {
     UiRect place(int width) {
         if (x > left && x + width > right) { x = left; y += 42; }
         UiRect area{x, y, std::min(right, x + width), y + 34}; x += width + 8; return area;
+    }
+};
+// Camera and library actions wrap as groups rather than splitting individual buttons.
+struct SearchToolbarLayout {
+    UiRect device,refresh,camera,enroll,gallery,parameters;
+    int body_top=136;
+    SearchToolbarLayout(int width,bool chinese,bool settings_only){
+        const int right=width-24,available=right-24,refresh_width=chinese?56:76,parameter_width=chinese?104:128;
+        if(settings_only){parameters={right-parameter_width,86,right,120};return;}
+        const int device_width=width>=1100?224:180,links_width=216+parameter_width;
+        const bool single=device_width+refresh_width+120+16+24+links_width<=available;
+        const int selected_width=single?device_width:std::max(80,available-refresh_width-136);
+        device={24,86,24+selected_width,120};
+        refresh={device.right+8,86,device.right+8+refresh_width,120};
+        camera={refresh.right+8,86,refresh.right+128,120};
+        const int y=single?86:128,left=right-links_width;
+        enroll={left,y,left+100,y+34};gallery={left+108,y,left+208,y+34};
+        parameters={right-parameter_width,y,right,y+34};body_top=y+50;
+    }
+};
+// Library controls share one bounded content column; short views retain a usable row.
+struct GalleryLayout {
+    UiRect query,find,clear,menu,card,title,count,hint,list,add,edit,remove,copy,status;
+    int row_height=52;
+    GalleryLayout(int width,int height){
+        const int left=std::max(24,(width-1560)/2),right=width-left;
+        const bool wrapped=right-left<560;
+        query={left,86,wrapped?right:right-270,124};
+        const int top=wrapped?132:86;
+        find={right-258,top,right-186,top+38};clear={right-178,top,right-108,top+38};menu={right-100,top,right,top+38};
+        const bool action_wrap=right-left<488;
+        const int actions=height-90-(action_wrap?44:0);
+        add={left,actions,left+132,actions+38};edit={left+144,actions,left+232,actions+38};
+        remove={left+244,actions,left+332,actions+38};copy={right-124,actions+(action_wrap?44:0),right,actions+(action_wrap?82:38)};
+        const bool compact=height<420;
+        card={left,top+(compact?46:54),right,actions-12};
+        const int heading=card.top+(compact?4:10);
+        title={left+16,heading,right-186,heading+26};count={right-174,heading,right-16,heading+26};
+        if(height>=620)hint={left+16,title.bottom+4,right-16,title.bottom+28};
+        list={left+8,hint.height()?hint.bottom+8:title.bottom+(compact?4:8),right-8,card.bottom-8};
+        status={left,height-40,right,height-14};
+        row_height=height<420?36:52;
+    }
+    static std::array<int,4> columns(int available){
+        // Reserve native scrollbar space before distributing the flexible ID column.
+        available=std::max(520,available);
+        const int time=available>=900?180:160,flexible=available-time;
+        const int group=std::max(96,flexible*22/100),tag=std::max(104,flexible*22/100);
+        return {flexible-group-tag,group,tag,time};
+    }
+};
+struct ImportPanelLayout {
+    UiRect heading, details, progress, action;
+    explicit ImportPanelLayout(UiRect area) {
+        const int width = std::min(760,area.width() - 24), height = std::min(220,area.height());
+        const int left = area.left + (area.width() - width) / 2, right = left + width;
+        const int top = area.top + (area.height() - height) / 2, bottom = top + height - 4;
+        action = {right - 140, bottom - 34, right, bottom};
+        progress = {left, action.top - 22, right, action.top - 12};
+        heading = {left, top + 4, right, top + 30};
+        details = {left, heading.bottom + 4, right, std::max(heading.bottom + 4, progress.top - 8)};
+    }
+};
+struct MetadataLayout {
+    UiRect id_label,id,group_label,group,tag_label,tag,save,cancel;
+    MetadataLayout(int width,int height){
+        const int right=width-24;
+        id_label={24,16,right,36};id={24,40,right,72};
+        const bool wide=width>=600;const int middle=width/2;
+        group_label={24,88,wide?middle-8:right,108};group={24,112,wide?middle-8:right,146};
+        tag_label={wide?middle+8:24,wide?88:158,right,wide?108:178};
+        tag={tag_label.left,tag_label.bottom+4,right,tag_label.bottom+38};
+        save={right-196,height-54,right-104,height-16};cancel={right-92,height-54,right,height-16};
+    }
+};
+// Camera controls and flow options wrap as complete groups.
+struct FaceFlowToolbarLayout {
+    UiRect device,refresh,camera,reference,parameters;
+    int body_top=136;
+    FaceFlowToolbarLayout(int width,bool chinese,bool verification,bool settings_only){
+        const int right=width-24,available=width-48,refresh_width=chinese?56:76;
+        const int parameter_width=chinese?104:128,reference_width=width>=1100?240:200;
+        if(settings_only){parameters={right-parameter_width,86,right,120};return;}
+        const int links_width=parameter_width+(verification?reference_width+12:0);
+        const int device_width=width>=1100?224:180;
+        const bool single=device_width+refresh_width+136+24+links_width<=available;
+        const int selected_width=single?device_width:std::max(80,available-refresh_width-136);
+        device={24,86,24+selected_width,120};
+        refresh={device.right+8,86,device.right+8+refresh_width,120};
+        camera={refresh.right+8,86,refresh.right+128,120};
+        const int y=single?86:128;
+        parameters={right-parameter_width,y,right,y+34};
+        if(verification)reference={parameters.left-12-reference_width,y,parameters.left-12,y+34};
+        body_top=y+50;
+    }
+};
+// Live flows keep guidance and actions beside the preview when space permits.
+struct FaceFlowLayout {
+    UiRect preview,details,title,badge,summary,message,primary,cancel;
+    bool sidebar=false;
+    explicit FaceFlowLayout(UiRect area){
+        sidebar=area.width()>=1056&&area.height()>=320;
+        const int gap=area.height()<360?8:12;
+        const int action_left=sidebar?area.right-340:area.left;
+        const int middle=(action_left+area.right)/2;
+        primary={action_left,area.bottom-44,middle-6,area.bottom};
+        cancel={middle+6,primary.top,area.right,area.bottom};
+        details={action_left,sidebar?area.top:primary.top-gap-(area.height()<360?116:144),area.right,primary.top-gap};
+        preview={area.left,area.top,sidebar?details.left-16:area.right,sidebar?area.bottom:details.top-gap};
+        if(area.height()<240){preview={};details.top=area.top;}
+        const int left=details.left+16,right=details.right-16;
+        title={left,details.top+10,sidebar?right:right-152,details.top+36};
+        badge={sidebar?left:right-140,sidebar?title.bottom+8:title.top,right,sidebar?title.bottom+34:title.bottom};
+        summary={left,sidebar?badge.bottom+12:title.bottom+8,right,sidebar?badge.bottom+60:title.bottom+36};
+        message={left,summary.bottom+4,right,details.bottom-10};
+        if(message.height()<24){summary.bottom=summary.top+20;message.top=summary.bottom+4;}
+        if(details.height()<110){summary={};message.top=title.bottom+8;}
+    }
+};
+// Wide search uses a result column; smaller views keep results below the video.
+struct CameraSearchLayout {
+    UiRect preview, results, title, badge, summary, details, copy, primary, notice;
+    bool sidebar=false;
+    explicit CameraSearchLayout(UiRect area) {
+        sidebar=area.width()>=1000&&area.height()>=320;
+        const bool compact=area.height()<360;
+        if(sidebar){
+            results={area.right-336,area.top,area.right,area.bottom-56};
+            preview={area.left,area.top,results.left-16,area.bottom};
+            primary={results.left,area.bottom-44,area.right,area.bottom};
+            notice={results.left+12,results.bottom-46,results.right-12,results.bottom-8};
+        }else{
+            const int button_width=std::min(200,std::max(144,(area.width()-12)/2));
+            const int gap=compact?8:12;
+            primary={area.right-button_width,area.bottom-(compact?40:44),area.right,area.bottom};
+            notice={area.left,primary.top,primary.left-16,primary.bottom};
+            const int result_height=area.width()<520?(compact?156:184):(compact?132:164);
+            results={area.left,primary.top-gap-result_height,area.right,primary.top-gap};
+            preview={area.left,area.top,area.right,results.top-gap};
+            if(area.height()<232){preview={};results.top=area.top;}
+        }
+        copy={results.right-116,results.top+8,results.right-12,results.top+38};
+        const bool inline_badge=results.width()>=520;
+        badge=inline_badge?UiRect{copy.left-138,copy.top,copy.left-12,copy.bottom}:
+            UiRect{results.left+12,results.top+44,results.left+158,results.top+68};
+        title={results.left+16,results.top+8,inline_badge?badge.left-12:copy.left-12,results.top+38};
+        const int summary_top=inline_badge?44:76,summary_height=sidebar?52:36;
+        summary={results.left+12,results.top+summary_top,results.right-12,results.top+summary_top+summary_height};
+        details={summary.left,summary.bottom+8,summary.right,sidebar?notice.top-8:results.bottom-10};
+        if(!preview.height()&&results.height()<140){
+            summary={};details={results.left+12,results.top+(inline_badge?44:76),results.right-12,results.bottom-10};
+        }
     }
 };
 }

@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-SDK: **0.8.19**
+SDK: **0.8.20**
 
 On-device detection, capture, liveness, 1:1 comparison, 1:N/M:N search and face-library management.
 
@@ -12,9 +12,9 @@ On-device detection, capture, liveness, 1:1 comparison, 1:N/M:N search and face-
 
 1. Open `HiFaceDemo.xcodeproj` in Xcode and select `HiFaceDemo`.
 2. Set your Team and bundle ID in Signing & Capabilities.
-3. Run on an iOS 15+ iPhone and allow camera access.
+3. Run on an iPhone with iOS 15+ or an iPad with iPadOS 15+ and allow camera access.
 
-Simulators and My Mac support UI/build checks. Validate camera behavior and performance on iPhone.
+The same app uses portrait on iPhone and supports portrait and both landscape orientations on iPad. Simulator and My Mac support build and layout checks. Use an iPad simulator to check rotation. Test camera capture, face recognition, and performance on a physical device.
 
 ## Project
 

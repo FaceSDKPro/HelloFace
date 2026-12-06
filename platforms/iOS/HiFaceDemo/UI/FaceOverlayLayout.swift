@@ -5,6 +5,17 @@ import SwiftUI
 ///
 /// 检测和搜索 Overlay 共用的显示框规则，不修改 SDK 返回的原始人脸坐标。
 enum FaceOverlayLayout {
+    /// Fit the SDK image into the view. A negative horizontal scale mirrors it around the view's center.
+    ///
+    /// 将 SDK 图像等比居中显示，水平缩放取负值时沿视图中线镜像。
+    static func imageToView(_ image: CGSize, in view: CGSize, mirrored: Bool = false) -> CGAffineTransform {
+        let scale = min(view.width / image.width, view.height / image.height)
+        let scaleX = mirrored ? -scale : scale
+        return CGAffineTransform(a: scaleX, b: 0, c: 0, d: scale,
+                                 tx: (view.width - image.width * scaleX) / 2,
+                                 ty: (view.height - image.height * scale) / 2)
+    }
+
     /// Match Android Demo: add 10% of original width on each side for total display width 1.2 times the
     /// original.
     ///

@@ -7,7 +7,9 @@
     android:layout_height="match_parent"
     tools:context=".verification.FaceEnrollmentActivity">
 
-    <!-- 相机保持高性能全屏 Surface，圆形效果由上层不透明遮罩提供。 -->
+    <!-- The full-screen container positions the fitted Surface behind the circular mask.
+
+         全屏容器将等比适配后的相机 Surface 对准圆形遮罩。 -->
     <androidx.fragment.app.FragmentContainerView
         android:id="@+id/cameraPreview"
         android:name="com.hiface.sdk.demo.camera.CameraPreviewFragment"

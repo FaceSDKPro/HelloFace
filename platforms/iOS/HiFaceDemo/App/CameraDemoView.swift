@@ -114,6 +114,7 @@ struct CameraDemoView: View {
     @StateObject private var model: CameraDemoModel
     @StateObject private var searchScreenPresentation = SearchScreenPresentation()
     @StateObject private var cameraScreenBrightness = CameraScreenBrightnessPresentation()
+    @EnvironmentObject private var cameraScene: DemoCameraScene
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var isVisible = false
@@ -173,12 +174,16 @@ struct CameraDemoView: View {
         .onAppear {
             presentsResultAlert = false
             isVisible = true
+            model.setInterfaceOrientation(cameraScene.orientation)
             if mode == .search {
                 searchScreenPresentation.onIdleStateChanged = { [weak model] idle in
                     model?.pipeline.setSearchIdle(idle)
                 }
             }
             activateCameraPage(for: scenePhase)
+        }
+        .onChange(of: cameraScene.orientation) { orientation in
+            if isVisible { model.setInterfaceOrientation(orientation) }
         }
         .onDisappear {
             isVisible = false

@@ -42,6 +42,7 @@
     <string name="cd_captured_face">Temporary face capture</string>
     <string name="face_compare_title">Face Comparison</string>
     <string name="face_compare_guide">Select clear front-facing photos. The largest face is selected automatically.</string>
+    <string name="face_compare_threshold_hint">The recommended default threshold is 0.8.</string>
     <string name="face_compare_select_photo">Select Photo</string>
     <string name="face_compare_photo_1">Photo 1</string>
     <string name="face_compare_photo_2">Photo 2</string>

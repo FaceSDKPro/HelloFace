@@ -6,7 +6,6 @@
 #include <cstdlib>
 #include <cmath>
 #include <iomanip>
-#include <sys/utsname.h>
 #include <sstream>
 namespace hiface_linux_demo {
 namespace {
@@ -16,29 +15,114 @@ constexpr uint32_t technology_green = 0x00f5a0;
 constexpr int enrollment_button = 6;
 constexpr int reference_tile_width = 80;
 constexpr int reference_tile_step = reference_tile_width + 8;
+constexpr std::string_view detection_limit_action = "detection-limit:";
+constexpr char detection_faces_field[] = "setting:detection_faces";
+constexpr char detection_contours_action[] = "toggle:setting:detailed";
+constexpr int detection_limit_columns = 5;
+constexpr int compact_settings_width = 620;
+Rect settingsFooterBounds(int page_height, int left, int width) {
+    const int height = width < compact_settings_width ? 108 : 76;
+    return {left, page_height - height, width, height};
+}
 namespace home_colors {
-    // X11 draws opaque RGB: composite Android's white overlays over the same teal.
     constexpr uint32_t background = 0x023f42, text = 0xffffff;
-    constexpr uint32_t whiteOverlay(uint32_t base, unsigned alpha) {
-        return (((255 * alpha + ((base >> 16) & 255) * (255 - alpha) + 127) / 255) << 16) |
-               (((255 * alpha + ((base >> 8) & 255) * (255 - alpha) + 127) / 255) << 8) |
-               ((255 * alpha + (base & 255) * (255 - alpha) + 127) / 255);
-    }
-    constexpr uint32_t secondary = whiteOverlay(background, 191), surface = whiteOverlay(background, 38);
-    constexpr uint32_t border = whiteOverlay(surface, 61), hover = whiteOverlay(surface, 38);
-    constexpr uint32_t surface_secondary = whiteOverlay(surface, 191), hover_border = whiteOverlay(hover, 61);
-    constexpr uint32_t arrow_surface = whiteOverlay(surface, 20), arrow = whiteOverlay(arrow_surface, 153);
+    constexpr uint32_t canvas = 0x09292d, panel = 0x103439, surface = 0x143d43;
+    constexpr uint32_t border = 0x2a5358, hover = 0x1e5156, hover_border = 0x59a69d;
+    constexpr uint32_t secondary = 0xb6d0d0, inactive = 0x92b0b2, mint = 0x83efc8;
+    constexpr uint32_t icon_surface = 0x20534f, arrow_surface = 0x234d52;
 }
 constexpr char websiteUrl[] = "https://helloface.pages.dev/";
-const std::string& deviceInfo() {
-    static const std::string value = [] {
-        struct utsname system{};
-        return uname(&system) == 0 ? std::string(system.sysname) + " " + system.release + " / " + system.machine : std::string("Linux");
-    }();
-    return value;
+
+void scanCorners(Scene& scene, int x, int y, uint32_t color) {
+    for (int horizontal : {-1, 1}) {
+        for (int vertical : {-1, 1}) {
+            const int corner_x = x + 9 * horizontal, corner_y = y + 9 * vertical;
+            scene.line(corner_x, corner_y, x + 4 * horizontal, corner_y, color, 2);
+            scene.line(corner_x, corner_y, corner_x, y + 4 * vertical, color, 2);
+        }
+    }
+}
+
+void homeFeatureIcon(Scene& scene, std::string_view route, int x, int y, uint32_t color) {
+    const auto stroke = [&](int x1, int y1, int x2, int y2) {
+        scene.line(x + x1, y + y1, x + x2, y + y2, color, 2);
+    };
+    const auto lens = [&](int cx, int cy, int size) {
+        scene.dot(x + cx, y + cy, size, color);
+        scene.dot(x + cx, y + cy, size - 4, home_colors::icon_surface);
+    };
+    if (route == "detection") {
+        scanCorners(scene, x, y, color);
+        scene.dot(x - 3, y - 2, 3, color);
+        scene.dot(x + 3, y - 2, 3, color);
+        stroke(-3, 4, 3, 4);
+    } else if (route == "recognition") {
+        scene.dot(x, y - 4, 8, color);
+        stroke(-8, 8, -6, 4);
+        stroke(-6, 4, 6, 4);
+        stroke(6, 4, 8, 8);
+    } else if (route == "camera") {
+        lens(-2, -2, 14);
+        stroke(3, 3, 9, 9);
+    } else if (route == RgbIrSearchPage::route) {
+        lens(-5, 0, 8);
+        lens(5, 0, 8);
+        stroke(-10, -7, 10, -7);
+        stroke(-10, 7, 10, 7);
+    } else if (route == "images" || route == "image-search") {
+        stroke(-9, -7, 9, -7);
+        stroke(-9, -7, -9, 7);
+        stroke(-9, 7, 9, 7);
+        if (route == "images") {
+            stroke(9, -7, 9, 7);
+            stroke(0, -7, 0, 7);
+            scene.dot(x - 4, y, 3, color);
+            scene.dot(x + 4, y, 3, color);
+        } else {
+            stroke(9, -7, 9, -2);
+            lens(4, 3, 9);
+            stroke(7, 6, 10, 9);
+        }
+    } else if (route == "camera-settings") {
+        constexpr int knobs[] = {3, -4, 1};
+        for (int row = 0; row < 3; ++row) {
+            const int offset = (row - 1) * 6;
+            stroke(-9, offset, 9, offset);
+            scene.dot(x + knobs[row], y + offset, 5, color);
+        }
+    }
 }
 bool sdkSetting(const std::string& key) { return key.rfind("camera_", 0) == 0 || key == "mirror" || key == "ui_rotation"; }
 bool settingsPage(const std::string& page) { return page == "settings" || page == "camera-settings"; }
+bool detectionSettingsPage(const std::string& page, const std::string& tab) { return page == "settings" && tab == "detection"; }
+bool faceFlowCamera(std::string_view page) { return page == "verification" || page == "liveness"; }
+bool comparisonProcessing(const ViewState& state) {
+    return state.comparison_first_processing || state.comparison_second_processing;
+}
+bool comparisonReady(const ViewState& state) {
+    return state.comparison_first_ready && state.comparison_second_ready && !comparisonProcessing(state) &&
+        state.comparison_first_error.empty() && state.comparison_second_error.empty();
+}
+bool comparisonResultAvailable(const ViewState& state) {
+    return comparisonReady(state) && !state.busy && !state.failed && state.comparison_similarity.has_value();
+}
+const char* faceFlowTitle(bool verification) { return verification ? "1:1 Face Verification" : "Liveness Detection"; }
+struct FaceFlowFields { const char* action_liveness; const char* actions; };
+constexpr FaceFlowFields verification_fields{"verification_action_liveness", "verification_actions"};
+constexpr FaceFlowFields liveness_fields{"action_liveness", "actions"};
+constexpr std::string_view face_options_action = "face-options:";
+constexpr std::pair<const char*, const char*> face_actions[] = {
+    {"blink", "Blink"}, {"mouth", "Open mouth"}, {"shake", "Shake head"}, {"nod", "Nod"}};
+std::string recognitionKey(const char* name) { return std::string("recognition:") + name; }
+bool faceFlowField(const std::string& key, bool verification) {
+    return verification ? key == verification_fields.actions || key == "verification_liveness" : key == liveness_fields.actions;
+}
+std::vector<std::string> faceActionList(const std::string& sequence) {
+    std::istringstream stream(sequence);
+    std::vector<std::string> actions;
+    for (std::string action; std::getline(stream, action, ',');) actions.push_back(std::move(action));
+    return actions;
+}
 std::string trimText(const std::string& value) {
     const auto first = value.find_first_not_of(" \t\r\n\f\v");
     return first == std::string::npos ? "" : value.substr(first, value.find_last_not_of(" \t\r\n\f\v") - first + 1);
@@ -54,9 +138,6 @@ bool chineseLabels() {
     return false;
 }
 const char* albumLabel() { return chineseLabels() ? u8"相册添加" : "Add from Album"; }
-const char* modeName(char mode) {
-    switch (mode) { case 'C': return "Capture"; case 'L': return "Liveness"; case 'V': return "Verify"; case 'E': return "Enroll"; case 'S': return "Search"; case 'P': return "Search paused"; default: return "Detection"; }
-}
 std::string friendly(const std::string& text) {
     if (text.find("LICENSE_") != std::string::npos) {
         if (auto message = accessMessage(statusInDiagnostic(text)); !message.empty()) return message;
@@ -68,11 +149,6 @@ std::string friendly(const std::string& text) {
 }
 }
 DemoUi::DemoUi(Measure measure) : measure_(std::move(measure)) {
-    for (const char* mode : {"verify", "live"}) {
-        const std::string prefix=std::string("recognition:")+mode+":";
-        values_[prefix+"enabled"]="1"; values_[prefix+"silent"]="1";
-        for(int i=0;i<4;++i)values_[prefix+std::to_string(i)]=(i==0||i==3)?"1":"0";
-    }
     if (!measure_) measure_ = [](const std::string& value, Font font) {
         const bool large = font == Font::Large || font == Font::LargeBold;
         int width = 0; for (unsigned char c : value) if ((c & 0xc0) != 0x80) width += c < 128 ? (font == Font::Result ? 15 : font == Font::Title ? 12 : large ? 10 : font == Font::Caption ? 9 : font == Font::Small || font == Font::Tiny ? 6 : 7) : (font == Font::Result ? 30 : font == Font::Title ? 22 : large ? 18 : font == Font::Caption ? 15 : font == Font::Tiny ? 12 : 14); return width;
@@ -136,19 +212,21 @@ void DemoUi::button(Rect r, const std::string& label, const std::string& action,
     if (home) {
         fill = hover ? home_colors::hover : home_colors::surface;
         line = hover ? home_colors::hover_border : home_colors::border;
-        color = enabled ? home_colors::text : home_colors::whiteOverlay(fill, 191);
+        color = enabled ? home_colors::text : home_colors::inactive;
     }
-    if (page_ == RgbIrSearchPage::route) {
-        fill = primary && enabled ? (hover ? 0x9aedd3 : 0x7fe4c3) : hover ? 0x25364a : 0x172233;
-        line = primary && enabled ? fill : selected && enabled ? 0x7fe4c3 : 0x304156;
-        color = enabled ? primary ? 0x0e1522 : text_on_dark : 0x8192a7;
+    const bool search = page_ == "camera" || page_ == RgbIrSearchPage::route;
+    if (search) {
+        fill = primary && enabled ? (hover ? 0xb0f5da : home_colors::mint) :
+               hover || selected ? home_colors::hover : home_colors::surface;
+        line = primary && enabled ? fill : selected && enabled ? home_colors::mint : home_colors::border;
+        color = enabled ? primary ? home_colors::canvas : text_on_dark : home_colors::inactive;
     }
     if (style == enrollment_button) {
         if (enabled) color = home_colors::background;
         if (enabled && (hover || keyboard_focus_ == action))
             scene_.box({r.x + 9, r.y + r.h - 3, r.w - 18, 2}, color);
     } else {
-        scene_.box(r, keyboard_focus_ == action ? (home ? home_colors::text : accent) : line, home ? 14 : 8);
+        scene_.box(r, keyboard_focus_ == action ? (home || search ? home_colors::text : accent) : line, home ? 14 : 8);
         scene_.box({r.x + 1, r.y + 1, r.w - 2, r.h - 2}, fill, home ? 13 : 7);
     }
     const int label_width = measure_(label, font);
@@ -210,22 +288,36 @@ void DemoUi::empty(Rect r, const std::string& title, const std::string& hint) {
     text(r.x + std::max(12, (r.w - measure_(title, Font::Body)) / 2), r.y + r.h / 2 + 12, title, text_on_dark, r.w - 24);
     text(r.x + std::max(12, (r.w - measure_(hint, Font::Small)) / 2), r.y + r.h / 2 + 38, hint, secondary_on_dark, r.w - 24, Font::Small);
 }
-Rect DemoUi::fitImage(Rect frame, int width, int height, bool fill) {
-    if (width <= 0 || height <= 0) return {};
-    const double scale = fill ? std::max(double(frame.w) / width, double(frame.h) / height)
-                             : std::min(double(frame.w) / width, double(frame.h) / height);
-    const int w = std::max(fill ? frame.w : 1, int(width * scale));
-    const int h = std::max(fill ? frame.h : 1, int(height * scale));
-    return {frame.x + (frame.w - w) / 2, frame.y + (frame.h - h) / 2, w, h};
+DemoUi::ImageFit DemoUi::fitImage(Rect frame, int width, int height, bool fill, Rect guide) {
+    if (frame.w <= 0 || frame.h <= 0 || width <= 0 || height <= 0) return {};
+    double scale = fill ? std::max(double(frame.w) / width, double(frame.h) / height)
+                        : std::min(double(frame.w) / width, double(frame.h) / height);
+    Rect center = frame;
+    int w, h;
+    if (guide.w > 0) {
+        // Target 84% of aspect fit (8% per edge), keeping at least two display pixels beyond
+        // the circle on each side. Image and overlays share the same unrounded scale.
+        //
+        // 预览宽高取等比适配尺寸的 84%（每边内收 8%），短边在圆框两侧至少各留两个显示像素。
+        // 画面和叠加层共用取整前的比例。
+        scale = std::max(scale * 0.84, double(guide.w + 4) / std::min(width, height));
+        center = guide;
+        w = std::lround(width * scale);
+        h = std::lround(height * scale);
+    } else {
+        w = std::max(fill ? frame.w : 1, int(width * scale));
+        h = std::max(fill ? frame.h : 1, int(height * scale));
+    }
+    return {{center.x + (center.w - w) / 2, center.y + (center.h - h) / 2, w, h}, scale};
 }
-void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool mirror, const std::vector<Box>& boxes, bool fill) {
+void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool mirror, const std::vector<Box>& boxes, bool fill, Rect guide) {
     const int iw = image ? image->width : camera ? camera->width : 0, ih = image ? image->height : camera ? camera->height : 0;
     const auto* data = image ? &image->rgba : camera ? &camera->rgba : nullptr;
     if (!data || data->empty() || iw <= 0 || ih <= 0) { empty(r, "No image yet", "Choose a photo or capture a face"); return; }
     scene_.box(r, 0x101a29, 8);
-    const double scale = fill ? std::max(double(r.w) / iw, double(r.h) / ih)
-                             : std::min(double(r.w) / iw, double(r.h) / ih);
-    const Rect image_rect = fitImage(r, iw, ih, fill);
+    const ImageFit fit = fitImage(r, iw, ih, fill, guide);
+    const Rect image_rect = fit.bounds;
+    const double scale = fit.scale;
     // Crop preview and face overlays together; keep the original camera aspect ratio.
     //
     // 预览与人脸叠加层共用裁切和坐标，保持原始比例，不拉伸画面或复制相机缓冲。
@@ -235,7 +327,8 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
     const bool rgb_search = camera && page_ == "camera";
     for (const auto& box : boxes) {
         const bool detection = page_ == "detection";
-        const uint32_t box_color = box.search_mark == SearchMark::Pending ? 0xa4b4c9 :
+        const uint32_t box_color = page_ == "image-search" && box.selected ? 0xffcf66 :
+            box.search_mark == SearchMark::Pending ? 0xa4b4c9 :
             box.search_mark == SearchMark::Rejected ? 0xff3c3c : box.search_mark == SearchMark::Matched ? 0x28dc64 : technology_green;
         if (!detection) {
             const double left = mirror ? iw - double(box.x) - box.width : box.x;
@@ -283,172 +376,162 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
     }
     scene_.clip = old_clip;
 }
-DemoSettings DemoUi::faceFlowSettings(const ViewState& state, bool verification) const {
-    auto result=state.settings;
-    const std::string prefix=verification?"recognition:verify:":"recognition:live:";
-    static constexpr HiFaceFlowActionV1 order[]={HIFACE_ACTION_BLINK,HIFACE_ACTION_MOUTH_OPEN,HIFACE_ACTION_SHAKE_HEAD,HIFACE_ACTION_NOD_HEAD};
-    std::vector<HiFaceFlowActionV1> actions;
-    if(values_.at(prefix+"enabled")=="1")for(int i=0;i<4;++i)
-        if(values_.at(prefix+std::to_string(i))=="1")actions.push_back(order[i]);
-    if(verification){result.verification_random_actions=false;result.verification_actions=std::move(actions);result.verification_liveness=values_.at(prefix+"silent")=="1";}
-    else {result.random_actions=false;result.actions=std::move(actions);}
-    return result;
-}
 void DemoUi::recognition(const ViewState& s, Rect b) {
-    scene_.box(b,background);pageHeader(s,"Face Recognition",false);
-    const bool wide=b.w>=900;
-    const bool touch=embeddedDisplay();
-    const bool verify_actions=values_["recognition:verify:enabled"]=="1",live_actions=values_["recognition:live:enabled"]=="1";
-    const bool verify_empty = verify_actions && faceFlowSettings(s, true).verification_actions.empty();
-    const bool live_empty = live_actions && faceFlowSettings(s, false).actions.empty();
-    const int card_width=wide?(b.w-36)/2:b.w-24;
-    // Keep larger touch targets on embedded displays.
-    const int inset = touch ? 18 : 14;
+    scene_.box(b, background);
+    const bool enabled = content_enabled_;
+    const bool touch = embeddedDisplay();
+    const int header = navigationHeader("Face Recognition", canNavigate(s), false);
+    constexpr int gap = 14, inset = 16;
+    const int width = std::min(b.w - 24, 1120), margin = (b.w - width) / 2;
+    const bool wide = width >= 826;
+    const int verify_width = wide ? (width - gap) * 58 / 100 : width;
+    const int live_width = wide ? width - verify_width - gap : width;
     const bool chinese = chineseLabels();
-    const std::string verify_title = chinese ? u8"1:1人脸验证+活体检测" : "1:1 Face Verification + Liveness";
-    const int title_top = touch ? 28 : 24;
-    const int options_top = touch ? 48 : 41;
-    const int title_wrap = measure_(verify_title, Font::Large) > card_width - 2 * inset ? 26 : 0;
-    const int verification_title_gap = 8;
-    const int passive_step = touch ? 53 : 41;
-    const int standalone_passive_step = touch ? 70 : 62;
-    const int toggle_step = touch ? 51 : 39;
-    const int choice_step = touch ? 51 : 35;
-    const int hint_step = touch ? 59 : 45;
-    const auto reference_font = touch ? Font::Body : Font::Small;
-    const std::string reference_guide = chinese ? u8"点击头像开始验证，长按删除（左右滑动列表）"
-        : "Tap a portrait to verify; hold to delete (swipe the list sideways)";
-    const bool has_references = !s.captured_faces.empty();
-    const bool guide_wraps = has_references && !s.failed && measure_(reference_guide, reference_font) > card_width - 2 * inset;
-    const int reference_help_step = (touch ? 28 : 24) + (guide_wraps ? 19 : 0);
-    const int enrollment_gap = 6, enrollment_height = touch ? 40 : 30;
-    const int verification_bottom_padding = 6;
-    const int start_gap = touch ? 6 : 4, start_height = touch ? 48 : 40;
-    const int strip_height = has_references ? 96 : 0;
-    const int strip_width = card_width - 28;
-    reference_max_scroll_ = std::max(0, int(s.captured_faces.size()) * reference_tile_step - strip_width);
-    const int pager_height = reference_max_scroll_ > 0 ? (touch ? 32 : 24) : 0;
-    auto options_height = [&](bool verification, bool actions, bool empty) {
-        return options_top + (verification ? title_wrap + verification_title_gap + passive_step : standalone_passive_step) + toggle_step
-            + (actions ? choice_step : 0) + (!actions || empty ? hint_step : 0);
+    const auto hint_font = touch ? Font::Body : Font::Small;
+    const std::string reference_hint = chinese ? u8"点头像开始验证，长按可删除。"
+                                               : "Select a portrait to verify. Press and hold to remove it.";
+    const auto action_rows = [&](int card_width, const FaceFlowFields& keys) {
+        return values_[recognitionKey(keys.action_liveness)] == "1" ? (card_width >= 440 ? 1 : 2) : 0;
     };
-    const int verify_height = options_height(true, verify_actions, verify_empty) + reference_help_step
-        + strip_height + (pager_height ? pager_height + 2 : 0) + enrollment_gap + enrollment_height + verification_bottom_padding;
-    const int live_height = options_height(false, live_actions, live_empty) + start_gap + start_height + inset;
-    const int cards_height=wide?std::max(verify_height,live_height):verify_height+live_height+12;
-    constexpr int result_gap = 12, text_left = 30, min_text_width = 206;
-    constexpr int field_step = 26, reason_height = 62;
+    const int verify_rows = action_rows(verify_width, verification_fields);
+    const int live_rows = action_rows(live_width, liveness_fields);
+    constexpr int choices_y = 140, choice_step = 42;
+    const int verify_options = choices_y + verify_rows * choice_step;
+    const int live_options = choices_y + live_rows * choice_step + 6;
+    const bool has_references = !s.captured_faces.empty();
+    const int strip_width = verify_width - 2 * inset;
+    const int hint_lines = has_references && !s.failed && measure_(reference_hint, hint_font) > strip_width ? 2 : 1;
+    const int strip_height = has_references ? 96 : 20;
+    reference_max_scroll_ = std::max(0, int(s.captured_faces.size()) * reference_tile_step - strip_width);
+    const int pager_height = reference_max_scroll_ > 0 ? 32 : 0;
+    const int strip_offset = verify_options + (has_references ? hint_lines * 19 + 16 : 32);
+    const int verify_height = strip_offset + strip_height + (pager_height ? pager_height + 6 : 0) + 58;
+    const int live_height = live_options + 60;
+    const int cards_height = wide ? std::max(verify_height, live_height) : verify_height + gap + live_height;
+    constexpr int result_gap = 12, min_text_width = 206;
+    constexpr int field_step = 26, reason_height = 62, result_actions_height = 56;
     constexpr int preview_width = 160, preview_height = 120;
-    const int card_right = b.w - 12;
+    const int card_right = margin + width, text_left = margin + 18;
     const int width_limit = std::clamp(card_right - text_left - result_gap - min_text_width - 36,
         0, preview_width);
     const Image* frame = recognition_result_ ? recognition_result_->frame.get() : nullptr;
     const Rect fitted = frame && width_limit > 0
-        ? fitImage({0, 0, width_limit, preview_height}, frame->width, frame->height) : Rect{};
-    int result_height = 0;
+        ? fitImage({0, 0, width_limit, preview_height}, frame->width, frame->height).bounds : Rect{};
+    int result_content_height = 0;
     if (recognition_result_) {
         const auto& result = *recognition_result_;
         const int field_count = !result.reference_id.empty() + !result.similarity.empty() + !result.liveness.empty();
         const int summary_height = 64 + field_count * field_step + (result.reason.empty() ? 0 : reason_height);
-        result_height = std::max(summary_height, fitted.h + 2 * result_gap);
+        result_content_height = std::max(summary_height, fitted.h + 2 * result_gap);
     }
     // Align the fitted pixels on the right. Letterboxing inside the preview must not change the gap.
-    const int preview_inset = (result_height - fitted.h) / 2;
+    const int preview_inset = (result_content_height - fitted.h) / 2;
     const int preview_right = card_right - preview_inset;
-    const Rect viewport{12,64,b.w-24,std::max(1,b.h-136)};
-    const int total = cards_height + (result_height ? result_height + result_gap : 0);
+    const int result_height = recognition_result_ ? result_content_height + result_actions_height : 0;
+    const int cards_offset = result_height ? result_height + result_gap : 0;
+    const int bottom = notice_.empty() ? 12 : 40;
+    const Rect viewport{margin, header + 12, width, std::max(1, b.h - header - 12 - bottom)};
+    recognition_viewport_ = viewport;
+    const int total = cards_height + cards_offset;
     recognition_max_scroll_=std::max(0,total-viewport.h);
-    // Reveal the latest result after returning from the camera page.
-    if (reveal_recognition_result_) recognition_scroll_ = cards_height + result_gap;
-    reveal_recognition_result_ = false;
     recognition_scroll_=std::clamp(recognition_scroll_,0,recognition_max_scroll_);
     const auto old_clip=scene_.clip;scene_.clip=viewport;
     int top=viewport.y-recognition_scroll_;
-    const Rect verify{12,top,card_width,verify_height},live{wide?24+card_width:12,wide?top:top+verify_height+12,card_width,live_height};
-    const bool enabled=s.ready&&!s.busy&&!s.importing;
-    auto options=[&](Rect area,bool verification,bool actions,bool empty){
-        const std::string prefix=verification?"recognition:verify:":"recognition:live:";
-        card(area);
-        wrap(area.x+inset,area.y+title_top,verification?verify_title:chinese?u8"独立活体检测":"Liveness Detection",
-            verification ? ink : accent,area.w-inset*2,2,Font::Large);
-        int y=area.y+options_top;
-        if(verification){
-            y+=title_wrap+verification_title_gap;
-            toggle(area.x+inset,y,area.w-inset*2,prefix+"silent","Passive liveness check",enabled,touch?Font::Large:Font::Body);
-            y+=passive_step;
-        } else {
-            text(area.x+inset,y+(touch?23:18),chinese?u8"静默活体":"Passive liveness",
-                ink,area.w-2*inset,touch?Font::Large:Font::Body);
-            wrap(area.x+inset,y+(touch?43:37),chinese?u8"始终开启，无需指定动作即可检测是否为真人。"
-                :"Always on. Checks for a live person without requiring an action.",muted,area.w-2*inset,2,
-                touch?Font::Body:Font::Small);
-            y+=standalone_passive_step;
-        }
-        toggle(area.x+inset,y,area.w-inset*2,prefix+"enabled","Action-guided challenge",enabled,touch?Font::Large:Font::Body);
-        y+=toggle_step;
-        if(actions){
-            const char* labels[]={"Blink","Mouth","Shake","Nod"};
-            const int gap=touch?6:2,w=(area.w-inset*2-gap*3)/4;
-            for(int i=0;i<4;++i){
-                const auto key=prefix+std::to_string(i);const bool checked=values_[key]=="1";
-                button({area.x+inset+i*(w+gap),y,w,touch?42:30},
-                    std::string(checked?"[x] ":"[ ] ")+labels[i],"toggle:"+key,checked?2:0,enabled,Font::Caption);
+    const Rect verify{margin, top + cards_offset, verify_width, verify_height};
+    const Rect live{wide ? margin + verify_width + gap : margin, wide ? verify.y : verify.y + verify_height + gap,
+                    live_width, live_height};
+    card(verify);
+    card(live);
+    const auto options = [&](Rect section, bool verification, int rows) {
+        const auto& keys = verification ? verification_fields : liveness_fields;
+        const std::string prefix = std::string(face_options_action) + (verification ? "V:" : "L:");
+        const int x = section.x + inset, y = section.y, w = section.w - 2 * inset;
+        if (verification)
+            toggle(x, y + 47, w, recognitionKey("verification_liveness"), "Passive liveness", enabled, Font::Large);
+        else
+            text(x, y + 73, "Passive liveness is always on", ink, w, Font::Body);
+        toggle(x, y + 93, w, recognitionKey(keys.action_liveness), "Action liveness", enabled, Font::Large);
+        if (rows) {
+            const auto selected = faceActionList(values_[recognitionKey(keys.actions)]);
+            const int columns = 4 / rows, available = w - 8 * (columns - 1);
+            for (int i = 0; i < int(std::size(face_actions)); ++i) {
+                const auto& [key, label] = face_actions[i];
+                const int column = i % columns, left = column * available / columns;
+                const bool checked = std::find(selected.begin(), selected.end(), key) != selected.end();
+                button({x + left + 8 * column, y + choices_y + i / columns * choice_step,
+                        (column + 1) * available / columns - left, 38}, label, prefix + key, checked ? 2 : 0, enabled);
             }
-            y+=choice_step;
         }
-        if (!actions || empty) {
-            scene_.box({area.x+inset,y,area.w-inset*2,touch?48:36},tint,10);
-            const char* hint = empty ? "Choose at least one action."
-                : verification && values_[prefix+"silent"]!="1" ? "Identity comparison only; liveness is off."
-                : "Face the camera; no action is required.";
-            wrap(area.x+inset+10,y+(touch?18:14),hint,empty?danger:muted,area.w-inset*2-20,2,touch?Font::Body:Font::Small);
-            y+=hint_step;
-        }
-        return y;
     };
-    int y=options(verify,true,verify_actions,verify_empty);
-    const auto source_font = touch ? Font::Caption : Font::Small;
-    const int help_y = y + (touch ? 18 : 16);
-    if (!s.failed && has_references)
-        wrap(verify.x+inset,help_y,reference_guide,muted,verify.w-2*inset,2,reference_font);
-    else
-        text(verify.x+inset,help_y,s.failed ? errorPresentation(s).summary : "No faces enrolled yet.",
-            s.failed ? danger : muted,verify.w-2*inset,reference_font);
-    y += reference_help_step;
-    recognition_reference_area_={verify.x+14,y,strip_width,strip_height};
-    reference_scroll_=std::clamp(reference_scroll_,0,reference_max_scroll_);
-    const auto card_clip=scene_.clip;scene_.clip=scene_.clip.intersect(recognition_reference_area_);
+    text(verify.x + inset, verify.y + 34, chinese ? u8"1:1 人脸验证" : faceFlowTitle(true),
+         ink, strip_width, Font::LargeBold);
+    options(verify, true, verify_rows);
+    if (!s.failed && !has_references) {
+        scene_.box({verify.x + inset, verify.y + verify_options + 8, strip_width, 44}, 0xf0f3f4, 10);
+        text(verify.x + inset + 12, verify.y + verify_options + 34, "No faces enrolled yet.", muted, strip_width - 24, Font::Body);
+    }
+    const int portraits_y = verify.y + strip_offset;
+    recognition_reference_area_ = {verify.x + inset, portraits_y, strip_width, has_references ? strip_height : 0};
+    reference_scroll_ = std::clamp(reference_scroll_, 0, reference_max_scroll_);
+    const auto card_clip = scene_.clip;
+    scene_.clip = scene_.clip.intersect(recognition_reference_area_);
     const int first_tile = reference_scroll_ / reference_tile_step;
+    const GalleryEntry* focused_reference = nullptr;
+    const GalleryEntry* hovered_reference = nullptr;
     for (int i = first_tile; i < int(s.captured_faces.size()); ++i) {
         const int left = i * reference_tile_step - reference_scroll_;
         if (left >= strip_width) break;
-        const Rect tile{recognition_reference_area_.x + left, y, reference_tile_width, 94};
-        if(tile.intersect(scene_.clip).w==0)continue;
-        button(tile,"","recognition-verify:"+std::to_string(i),0,enabled,Font::Small);
-        const auto& row=s.captured_faces[i];const Rect portrait{tile.x+12,tile.y+5,56,56};
-        if(row.photo)picture(portrait,row.photo.get(),nullptr,false,{});
-        else {scene_.box(portrait,tint,16);scene_.dot(portrait.x+32,portrait.y+22,20,accent);scene_.box({portrait.x+16,portrait.y+36,32,23},accent,10);}
-        text(tile.x+4,tile.y+80,row.id,ink,72,Font::Tiny,true);
+        const Rect tile{recognition_reference_area_.x + left, portraits_y, reference_tile_width, 94};
+        const auto target = tile.intersect(scene_.clip);
+        if (!target.w || !target.h) continue;
+        const auto& row = s.captured_faces[i];
+        const std::string action = "recognition-verify:" + std::to_string(i);
+        if (keyboard_focus_ == action) focused_reference = &row;
+        if (target.contains(pointer_x_, pointer_y_)) hovered_reference = &row;
+        button(tile, "", action, 0, enabled, Font::Small);
+        controls_.back().label = row.id;
+        const Rect portrait{tile.x + 12, tile.y + 6, 56, 56};
+        if (row.photo) picture(portrait, row.photo.get(), nullptr, false, {});
+        else {
+            scene_.box(portrait, tint, 16);
+            scene_.dot(portrait.x + 28, portrait.y + 20, 18, accent);
+            scene_.box({portrait.x + 14, portrait.y + 32, 28, 19}, accent, 9);
+        }
+        text(tile.x + 5, tile.y + 81, row.id, ink, 70, Font::Small, true);
     }
-    scene_.clip=card_clip;
-    y += strip_height;
+    scene_.clip = card_clip;
+    if (s.failed) {
+        wrap(verify.x + inset, verify.y + verify_options + 18, errorPresentation(s).summary, danger, strip_width, 2, hint_font);
+    } else if (has_references) {
+        const auto* reference = hovered_reference ? hovered_reference : focused_reference;
+        if (reference) text(verify.x + inset, verify.y + verify_options + 18, "Face ID: " + reference->id, accent, strip_width, hint_font);
+        else wrap(verify.x + inset, verify.y + verify_options + 18, reference_hint, muted, strip_width, 2, hint_font);
+    }
     if (pager_height) {
-        y += 2;
-        button({verify.x+14,y,touch?48:44,pager_height},"<","recognition-prev",0,enabled&&reference_scroll_>0,source_font);
-        button({verify.x+(touch?70:66),y,touch?48:44,pager_height},">","recognition-next",0,enabled&&reference_scroll_<reference_max_scroll_,source_font);
-        y += pager_height;
+        const int pager_y = portraits_y + strip_height + 4;
+        button({verify.x + inset, pager_y, 48, pager_height}, "<", "recognition-prev", 0, enabled && reference_scroll_ > 0);
+        button({verify.x + inset + 56, pager_y, 48, pager_height}, ">", "recognition-next", 0,
+               enabled && reference_scroll_ < reference_max_scroll_);
+        text(verify.x + inset + 116, pager_y + 21, std::to_string(s.captured_faces.size()) + " enrolled",
+             muted, strip_width - 116, Font::Small);
     }
-    y += enrollment_gap;
-    const int gap = 16, w = (verify.w - 2 * inset - gap) / 2;
-    button({verify.x+inset,y,w,enrollment_height},albumLabel(),"browse:reference-photo",enrollment_button,enabled,Font::LargeBold);
-    button({verify.x+inset+w+gap,y,w,enrollment_height},chinese ? u8"相机录入" : "Use Camera","recognition-capture",enrollment_button,enabled,Font::LargeBold);
-    y=options(live,false,live_actions,live_empty);
-    button({live.x+inset,y+start_gap,live.w-2*inset,start_height},"Start liveness detection","recognition-liveness",1,enabled,touch?Font::Large:Font::Body);
+    const int enroll_y = verify.y + verify.h - 48;
+    const int enroll_w = (strip_width - 16) / 2;
+    button({verify.x + inset, enroll_y, enroll_w, 42}, albumLabel(), "browse:reference-photo",
+           enrollment_button, enabled, Font::LargeBold);
+    button({verify.x + inset + enroll_w + 16, enroll_y, enroll_w, 42}, chinese ? u8"相机录入" : "Use Camera",
+           "recognition-capture", enrollment_button, enabled, Font::LargeBold);
+
+    text(live.x + inset, live.y + 34, chinese ? u8"独立活体检测" : faceFlowTitle(false),
+         ink, live.w - 2 * inset, Font::LargeBold);
+    options(live, false, live_rows);
+    button({live.x + inset, live.y + live_options, live.w - 2 * inset, 48},
+           "Start liveness detection", "recognition-liveness", 1, enabled, Font::Body);
     if (recognition_result_) {
         const auto& result = *recognition_result_;
-        const int result_top = top + cards_height + result_gap;
-        card({12, result_top, b.w - 24, result_height});
-        const int text_right = fitted.w ? preview_right - fitted.w - result_gap : b.w - text_left;
+        const int result_top = top;
+        card({margin, result_top, width, result_height});
+        const int text_right = fitted.w ? preview_right - fitted.w - result_gap : card_right - 18;
         const auto color = result.outcome == DemoFlowOutcome::Passed ? accent :
             result.outcome == DemoFlowOutcome::Canceled ? muted : danger;
         const auto wash = result.outcome == DemoFlowOutcome::Passed ? tint :
@@ -480,49 +563,110 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
         if (frame && fitted.w > 0)
             scene_.image({preview_right - fitted.w, result_top + preview_inset, fitted.w, fitted.h},
                 frame->rgba.data(), frame->width, frame->height, false);
+        const int actions_y = result_top + result_content_height;
+        scene_.box({margin + 16, actions_y, width - 32, 1}, border);
+        button({margin + 16, actions_y + 9, 92, 38}, "Done", "recognition-result-dismiss", 0, enabled);
+        if (canRetryRecognition(s)) {
+            button({card_right - 156, actions_y + 9, 140, 38},
+                   result.outcome == DemoFlowOutcome::Passed ? "Check again" : "Try again", "recognition-result-retry", 1, enabled);
+        }
     }
     scene_.clip=old_clip;
-    if(!notice_.empty())text(24,b.h-53,notice_,danger,b.w-48,touch?Font::Body:Font::Small);
-    supportFooter(s,false);
+    if (recognition_max_scroll_) {
+        const int thumb = std::clamp(viewport.h * viewport.h / total, std::min(18, viewport.h), viewport.h);
+        const int offset = (viewport.h - thumb) * recognition_scroll_ / recognition_max_scroll_;
+        scene_.box({card_right + 5, viewport.y, 3, viewport.h}, border, 2);
+        scene_.box({card_right + 5, viewport.y + offset, 3, thumb}, 0x789b99, 2);
+    }
+    if (!notice_.empty()) text(margin + 12, b.h - 18, notice_, danger, width - 24, hint_font);
 }
 
 void DemoUi::home(const ViewState& s, Rect b) {
-    scene_.box(b, home_colors::background);
-    text(28, 42, "HelloFace SDK", home_colors::text, b.w - 188, Font::Title);
-    button({b.w - 142, 16, 114, 34}, "About", "website-about", 5);
-    wrap(28, 70, "Offline | Private | Fast", home_colors::secondary, b.w - 56, 2);
-    text(28, 94, deviceInfo(), home_colors::secondary, b.w - 300, Font::Small);
-    if(!s.ready || s.busy)text(b.w-250,94,s.failed?"SDK unavailable":s.ready?"Preparing page...":"Starting SDK...",home_colors::secondary,222,Font::Small);
-    const bool embedded=embeddedDisplay();const int entries=homePageCount(embedded);
-    const HomeLayout layout(b.w, b.h, entries,embedded);
+    const bool embedded = embeddedDisplay();
+    const int entries = homePageCount(embedded);
+    const HomeLayout layout(b.w, b.h, entries, embedded);
+    const int left = layout.viewport.x, right = left + layout.viewport.w;
+    const bool startup_failed = !s.ready && s.failed;
+    scene_.box(b, home_colors::canvas);
+    scene_.box({0, 0, b.w, 96}, home_colors::panel);
+    scene_.box({0, 96, b.w, 1}, home_colors::border);
+    scene_.box({left, 23, 40, 40}, home_colors::icon_surface, 12);
+    scanCorners(scene_, left + 20, 43, home_colors::mint);
+    scene_.dot(left + 20, 43, 5, home_colors::mint);
+    const int title_width = right - left - 148;
+    const Font brand_font = measure_("HelloFace SDK", Font::Title) <= title_width ? Font::Title : Font::LargeBold;
+    text(left + 53, 41, "HelloFace SDK", home_colors::text, title_width, brand_font);
+    button({right - 82, 23, 82, 34}, "About", "website-about", 5);
+    if (!s.ready || s.busy) {
+        const char* status = startup_failed ? "SDK unavailable" : s.ready ? "Preparing page..." : "Starting SDK...";
+        const int status_x = left + (startup_failed ? 12 : 68);
+        const int status_y = startup_failed ? 82 : 67;
+        const int status_right = right - (startup_failed ? 164 : 0);
+        scene_.dot(status_x - 9, status_y - 4, 6, startup_failed ? 0xffb291 : home_colors::mint);
+        text(status_x, status_y, status, home_colors::secondary, status_right - status_x, Font::Small);
+    } else {
+        text(left + 53, 65, "Offline | Private | Fast", home_colors::secondary, right - left - 53, Font::Small);
+    }
+    if (startup_failed) {
+        button({right - 74, 61, 74, 30}, "Retry", "error-retry", 5);
+        button({right - 156, 61, 74, 30}, "Details", "error-details", 5);
+    }
+
     home_max_scroll_ = layout.maxScroll();
     home_scroll_ = std::clamp(home_scroll_, 0, home_max_scroll_);
+    for (int i = 0; i < entries && home_max_scroll_ > 0; ++i) {
+        if (keyboard_focus_ == std::string("page:") + homePageAt(i, embedded).route) {
+            home_scroll_ = layout.reveal(i, home_scroll_);
+            break;
+        }
+    }
     const auto old_clip = scene_.clip;
     scene_.clip = layout.viewport;
+    const bool enabled = s.ready && !s.busy && !s.importing;
     for (int i = 0; i < entries; ++i) {
-        const auto& feature = homePageAt(i,embedded);
+        const auto& feature = homePageAt(i, embedded);
         const Rect r = layout.card(i, home_scroll_);
-        if (!r.intersect(scene_.clip).h) continue;
-        button(r, "", std::string("page:") + feature.route, 5, s.ready && !s.busy && !s.importing);
-        const int arrow_x = r.x + r.w - 28, arrow_y = r.y + r.h / 2;
-        const bool hover = s.ready && !s.busy && !s.importing && r.contains(pointer_x_, pointer_y_);
-        const auto arrow_surface = hover ? home_colors::whiteOverlay(home_colors::hover, 20) : home_colors::arrow_surface;
-        const auto arrow = hover ? home_colors::whiteOverlay(arrow_surface, 153) : home_colors::arrow;
-        scene_.dot(arrow_x, arrow_y, 28, arrow_surface);
-        scene_.line(arrow_x - 2, arrow_y - 4, arrow_x + 2, arrow_y, arrow, 2);
-        scene_.line(arrow_x + 2, arrow_y, arrow_x - 2, arrow_y + 4, arrow, 2);
-        if(layout.columns==1)text(r.x+14,r.y+27,feature.title,home_colors::text,r.w-60,Font::Large);
-        else wrap(r.x+14,r.y+27,feature.title,home_colors::text,r.w-60,2,Font::Body);
-        wrap(r.x + 14, r.y + (layout.columns == 1 ? 48 : 66), feature.description,
-             hover ? home_colors::whiteOverlay(home_colors::hover, 191) : home_colors::surface_secondary,
-             r.w - 60, layout.columns != 1 && layout.card_height < 110 ? 1 : 2, Font::Small);
+        const Rect visible = r.intersect(scene_.clip);
+        if (!visible.w || !visible.h) continue;
+        const std::string action = std::string("page:") + feature.route;
+        const bool focused = enabled && keyboard_focus_ == action;
+        const bool hovered = enabled && visible.contains(pointer_x_, pointer_y_);
+        const int outline = focused ? 2 : 1;
+        const auto fill = hovered || focused ? home_colors::hover : enabled ? home_colors::surface : home_colors::panel;
+        const auto edge = focused ? home_colors::mint : hovered ? home_colors::hover_border : home_colors::border;
+        scene_.box(r, edge, 16);
+        scene_.box({r.x + outline, r.y + outline, r.w - 2 * outline, r.h - 2 * outline}, fill, 16 - outline);
+        controls_.push_back({visible, action, "", enabled, 0, feature.title});
+
+        const bool stacked = layout.columns == 3 && r.h >= 132;
+        const int inset = embedded ? 14 : 20;
+        const int icon_x = r.x + inset + 20, icon_y = stacked ? r.y + 41 : r.y + r.h / 2;
+        const int arrow_x = r.x + r.w - 30, arrow_y = icon_y;
+        const auto icon_color = enabled ? home_colors::mint : home_colors::inactive;
+        scene_.box({icon_x - 20, icon_y - 20, 40, 40}, home_colors::icon_surface, 10);
+        homeFeatureIcon(scene_, feature.route, icon_x, icon_y, icon_color);
+        scene_.dot(arrow_x, arrow_y, 26, home_colors::arrow_surface);
+        const auto arrow = hovered || focused ? home_colors::mint : home_colors::secondary;
+        scene_.line(arrow_x - 5, arrow_y, arrow_x + 4, arrow_y, arrow, 2);
+        scene_.line(arrow_x, arrow_y - 4, arrow_x + 4, arrow_y, arrow, 2);
+        scene_.line(arrow_x + 4, arrow_y, arrow_x, arrow_y + 4, arrow, 2);
+
+        const int text_x = stacked ? r.x + inset : icon_x + 32;
+        const int title_y = stacked ? r.y + 85 : icon_y - 8;
+        const int text_width = (stacked ? r.x + r.w - inset : arrow_x - 21) - text_x;
+        const auto title_font = measure_(feature.title, Font::LargeBold) <= text_width ? Font::LargeBold : Font::Body;
+        text(text_x, title_y, feature.title, enabled ? home_colors::text : home_colors::inactive, text_width, title_font);
+        wrap(text_x, title_y + (stacked ? 25 : 20), feature.description, home_colors::secondary, text_width, 2, Font::Small);
     }
     scene_.clip = old_clip;
-    supportFooter(s, true);
-    if (!s.ready && s.failed) {
-        button({b.w - 142, 56, 114, 34}, "Retry", "error-retry", 5);
-        button({b.w - 266, 56, 114, 34}, "Details", "error-details", 5);
+    if (home_max_scroll_ > 0) {
+        const int height = layout.viewport.h;
+        const int thumb = std::min(height, std::max(18, height * height / (height + home_max_scroll_)));
+        const int offset = (height - thumb) * home_scroll_ / home_max_scroll_;
+        scene_.box({right + 7, layout.viewport.y, 3, height}, home_colors::panel, 2);
+        scene_.box({right + 7, layout.viewport.y + offset, 3, thumb}, home_colors::hover_border, 2);
     }
+    supportFooter(s, true);
     if (website_toast_visible_) {
         const char* locale = std::setlocale(LC_CTYPE, nullptr);
         const bool chinese = locale && std::string_view(locale).rfind("zh", 0) == 0;
@@ -537,13 +681,20 @@ void DemoUi::supportFooter(const ViewState& state, bool version_link) {
     const int width = scene_.width, bottom = scene_.height;
     const auto link_color = version_link ? home_colors::secondary : accent;
     if (version_link) {
+        scene_.box({0, bottom - 66, width, 66}, home_colors::panel);
+        scene_.box({0, bottom - 66, width, 1}, home_colors::border);
         const std::string version = sdkLabel(state.runtime);
-        const int exit_x = width - 142;
+        const bool compact = width < 440;
+        const int exit_width = compact ? 76 : 114;
+        const int exit_x = width - exit_width - (compact ? 16 : 28);
+        const int gap = compact ? 8 : 12;
         const int version_width = std::min(std::max(40, exit_x - 144), measure_(version, Font::Small) + 24);
         button({16, bottom - 54, version_width, 34}, version, "website-version", 5, true, Font::Small);
-        const int email_x = 16 + version_width + 12;
-        text(email_x, bottom - 32, supportEmail, link_color, std::max(0, exit_x - email_x - 16), Font::Small, true);
-        button({exit_x, bottom - 54, 114, 34}, "Exit Demo", "quit", 5);
+        const int email_x = 16 + version_width + gap;
+        const int email_width = exit_x - email_x - (compact ? 8 : 16);
+        const Font email_font = measure_(supportEmail, Font::Small) <= email_width ? Font::Small : Font::Tiny;
+        text(email_x, bottom - 32, supportEmail, link_color, email_width, email_font, true);
+        button({exit_x, bottom - 54, exit_width, 34}, "Exit Demo", "quit", 5);
         return;
     }
     const std::string version = "Demo " + state.runtime.demo + " | " + sdkLabel(state.runtime);
@@ -563,10 +714,10 @@ void DemoUi::startupFailure(const ViewState& state) {
     //
     // 启动及运行错误共用紧凑页面；支持信息独立排布，短屏竖屏也不截断邮箱/链接。
     scene_.box({0, 0, scene_.width, scene_.height}, background);
-    text(28, 42, state.runtime.app, ink, scene_.width - 56, Font::Title);
+    const int header = navigationHeader(state.ready ? "Error details" : state.runtime.app, true, false, {}, "error-back");
     const auto error = errorPresentation(state);
     const int w = std::min(scene_.width - 56, 660), x = (scene_.width - w) / 2;
-    const int h = std::min(370, scene_.height - 210), y = std::max(78, (scene_.height - 110 - h) / 2);
+    const int h = std::min(370, scene_.height - 210), y = std::max(header + 18, (scene_.height - 110 - h) / 2);
     card({x, y, w, h});
     wrap(x + 24, y + 40, error.summary, danger, w - 48, 2, Font::Large);
     text(x + 24, y + 102, isAccessError(error.sdk_status) ? statusName(error.sdk_status) : error.code, danger, w - 48);
@@ -575,515 +726,745 @@ void DemoUi::startupFailure(const ViewState& state) {
         text(x + 24, y + 208, deviceTime(), muted, w - 48, Font::Small);
         text(x + 24, y + 232, state.device_time_utc.empty() ? deviceTime(true) : state.device_time_utc, muted, w - 48, Font::Small);
     }
-    const int gap = 10, bw = (w - 48 - gap * 2) / 3, by = y + h - 58;
+    const int gap = 10, bw = (w - 48 - gap) / 2, by = y + h - 58;
     button({x + 24, by, bw, 38}, "Retry", "error-retry", 1);
-    button({x + 24 + bw + gap, by, bw, 38}, "Back", "error-back", 0);
-    button({x + 24 + (bw + gap) * 2, by, bw, 38}, "Copy diagnostics", "error-copy", 0);
+    button({x + 24 + bw + gap, by, bw, 38}, "Copy diagnostics", "error-copy", 0);
     supportFooter(state, false);
 }
-void DemoUi::pageHeader(const ViewState& state, const std::string& title, bool camera_view) {
+bool DemoUi::canNavigate(const ViewState& state) const {
+    return state.ready && !settings_pending_ && !metadata_pending_ && !enrollment_saving_ &&
+        (!state.busy || state.can_cancel || state.importing || state.photo_search_busy ||
+         state.comparison_first_processing || state.comparison_second_processing);
+}
+
+void DemoUi::navigationButton(Rect bounds, const char* label, const char* action, bool enabled, bool back_arrow) {
+    const Rect target = bounds.intersect(scene_.clip);
+    if (!target.w || !target.h) return;
+    const bool hovered = enabled && target.contains(pointer_x_, pointer_y_);
+    const bool focused = enabled && keyboard_focus_ == action;
+    const bool pressed = hovered && navigation_press_ == action;
+    const int outline = focused ? 2 : 1;
+    const auto edge = focused ? home_colors::mint : hovered ? home_colors::hover_border : home_colors::border;
+    const auto fill = pressed ? home_colors::canvas : hovered || focused ? home_colors::hover :
+                      enabled ? home_colors::surface : home_colors::panel;
+    const auto color = enabled ? home_colors::text : home_colors::inactive;
+    scene_.box(bounds, edge, 12);
+    scene_.box({bounds.x + outline, bounds.y + outline, bounds.w - 2 * outline, bounds.h - 2 * outline},
+               fill, 12 - outline);
+    const int center_y = bounds.y + bounds.h / 2;
+    if (back_arrow) {
+        const int x = bounds.x + 15;
+        const auto arrow = enabled ? home_colors::mint : home_colors::inactive;
+        scene_.line(x, center_y, x + 12, center_y, arrow, 2);
+        scene_.line(x, center_y, x + 5, center_y - 5, arrow, 2);
+        scene_.line(x, center_y, x + 5, center_y + 5, arrow, 2);
+        text(bounds.x + 36, center_y + 5, label, color, bounds.w - 44, Font::Caption);
+    } else {
+        text(bounds.x + 8, center_y + 5, label, color, bounds.w - 16, Font::Body, true);
+    }
+    controls_.push_back({target, action, "", enabled, 0, label});
+}
+
+int DemoUi::navigationHeader(const std::string& title, bool enabled, bool show_home,
+                             std::initializer_list<HeaderAction> actions, const char* back_action) {
     const int width = scene_.width;
-    const bool desktop=!embeddedDisplay();
-    const int title_x=desktop?200:page_=="recognition"?104:118;
-    if (camera_view && page_ == "camera") {
-        // Float navigation over the preview; no header strip consumes camera space.
-        //
-        // 导航直接叠加在预览上，不再用整条标题底色遮挡相机画面。
-        button({16, 12, 86, 36}, "< Back", "back", 4, state.ready && (!state.busy || state.importing));
-        const int settings_width = measure_("Settings", Font::Body) + 24;
-        button({width - 130 - settings_width, 12, settings_width, 36}, "Settings", "feature-settings", 4, content_enabled_);
-        button({width - 122, 12, 106, 36}, camera_menu_ ? "Close menu" : "Menu", "camera-menu", 4,
-               state.ready && !state.importing);
+    constexpr int inset = 16, gap = 8, top = 12, button_height = 44, back_width = 84, home_width = 66;
+    const int right = width - inset;
+    const int leading_right = inset + back_width + (show_home ? gap + home_width : 0);
+    const int gaps = actions.size() > 0 ? (static_cast<int>(actions.size()) - 1) * gap : 0;
+    int action_width = gaps;
+    for (const auto& action : actions) action_width += action.width;
+    const bool split_actions = actions.size() > 0 && right - action_width < leading_right + gap;
+    const int title_right = actions.size() == 0 || split_actions ? right : right - action_width - 14;
+    const int inline_x = leading_right + 16;
+    const bool simple_header = homePage(page_, embeddedDisplay()) || (page_ == "gallery" && library_tab_ == "people");
+    const bool show_title = !title.empty() && (std::string_view(back_action) == "error-back" || !simple_header);
+    const bool split_title = show_title && measure_(title, Font::LargeBold) > title_right - inline_x;
+    const int header_height = split_title ? 92 : 60;
+    const int actions_y = split_actions ? header_height : top;
+    const int height = split_actions ? actions_y + button_height + gap : header_height;
+
+    if (!title.empty()) {
+        scene_.box({0, 0, width, height}, home_colors::panel);
+        scene_.box({0, height - 1, width, 1}, home_colors::border);
+    }
+    if (show_title) {
+        const int title_x = split_title ? inset : inline_x;
+        const int title_width = (split_title ? right : title_right) - title_x;
+        const Font font = measure_(title, Font::LargeBold) <= title_width ? Font::LargeBold : Font::Body;
+        text(title_x, split_title ? 78 : 39, title, home_colors::text, title_width, font);
+    }
+    navigationButton({inset, top, back_width, button_height}, "Back", back_action, enabled, true);
+    if (show_home) navigationButton({inset + back_width + gap, top, home_width, button_height}, "Home", "go-home", enabled);
+    if (actions.size() > 0) {
+        const int group_width = split_actions ? std::min(right - inset, action_width) : action_width;
+        int x = right - group_width, used = 0;
+        const int total = action_width - gaps, available = group_width - gaps;
+        for (const auto& action : actions) {
+            const int w = (used + action.width) * available / total - used * available / total;
+            navigationButton({x, actions_y, w, button_height}, action.label, action.id, action.enabled);
+            x += w + gap;
+            used += action.width;
+        }
+    }
+    return height;
+}
+
+int DemoUi::pageHeader(const ViewState& state, const std::string& title) {
+    const int width = scene_.width;
+    const bool desktop = !embeddedDisplay();
+    const bool navigate = canNavigate(state);
+    if (page_ == "gallery") {
+        const HeaderAction details{"Details", "error-details", 82, true};
+        if (library_tab_ == "transfer") return state.failed
+            ? navigationHeader("Import and export", navigate, false, {details})
+            : navigationHeader("Import and export", navigate, false);
+        const HeaderAction add{"Add face", "page:enrollment", 90, content_enabled_ && !library_menu_};
+        const HeaderAction tools{library_menu_ ? "Close tools" : "Tools", "library-menu", 96, content_enabled_};
+        if (state.failed) return navigationHeader(title, navigate, false, {details, add, tools});
+        return navigationHeader(title, navigate, false, {add, tools});
+    }
+    const int header = navigationHeader(title, navigate, desktop);
+    if (const auto* feature = demoPage(page_)) text(24, header + 20, feature->description, muted, width - 48, Font::Small);
+    return header;
+}
+int DemoUi::cameraFeatureHeader(const ViewState& state) {
+    const bool navigate = canNavigate(state) && !state.pending_enrollment;
+    const HeaderAction menu{camera_menu_ ? "Close menu" : "Menu", "camera-menu", 96, state.ready && !state.importing};
+    const auto* title = demoPage(page_)->title;
+    return page_ == "detection" ? navigationHeader(title, navigate, false, {{"Settings", "feature-settings", 90, content_enabled_ && !camera_menu_}, menu})
+                                : navigationHeader(title, navigate, false, {menu});
+}
+void DemoUi::cameraOptions(const ViewState& state, int top, bool show_photo) {
+    const int width = std::min(scene_.width - 32, 496);
+    const Rect menu{scene_.width - width - 16, top + 8, width, show_photo || state.failed ? 186 : 146};
+    card(menu);
+    constexpr int inset = 14, gap = 8;
+    const int x = menu.x + inset, w = width - 2 * inset, half = (w - gap) / 2;
+    const bool change_device = content_enabled_ && state.fixed_camera_device.empty();
+    field({x, menu.y + 12, w, 56}, "device", "Camera device", state.device, change_device);
+    button({x, menu.y + 72, half, 36}, "Connect", "connect", 1, content_enabled_);
+    button({x + half + gap, menu.y + 72, w - half - gap, 36}, "Switch camera", "next", 0, change_device);
+    text(x, menu.y + 129, state.camera, muted, w, Font::Small);
+    const int actions_y = menu.y + 136;
+    if (show_photo || state.failed)
+        button({x, actions_y, show_photo ? half : w, 36}, state.failed ? "Error details" : "Stop",
+               state.failed ? "error-details" : "mode:X", 0, state.failed || (content_enabled_ && state.mode != 'D'));
+    if (show_photo)
+        button({x + half + gap, actions_y, w - half - gap, 36}, page_ == "capture" ? albumLabel() : "Choose photo",
+               "browse:feature-photo", 0, content_enabled_);
+}
+void DemoUi::cameraSearch(const ViewState& s, Rect b) {
+    const bool embedded = embeddedDisplay();
+    const bool reconnect = !s.connected || s.camera_stalled;
+    const auto draw_header = [&] {
+        return navigationHeader(embedded ? "" : demoPage(page_)->title, canNavigate(s), false, {
+            {"Settings", "feature-settings", 90, content_enabled_ && !camera_menu_},
+            {camera_menu_ ? "Close menu" : "Menu", "camera-menu", 96, s.ready && !s.importing}});
+    };
+    int header = embedded ? 0 : draw_header();
+    const bool side_by_side = !embedded && b.w >= 780 && b.h - header >= 350;
+    constexpr int columns = 3, gap = 6;
+    const int footer = b.h - search_bottom_padding - search_button_height;
+    const int content_bottom = footer - search_control_gap;
+    const int top = embedded ? 0 : header + 12, inset = embedded ? 0 : 16;
+    const int panel_width = std::clamp(b.w / 3, 300, 380);
+    const Rect panel = side_by_side ? Rect{b.w - inset - panel_width, top, panel_width, content_bottom - top}
+        : Rect{inset, content_bottom - search_result_height, b.w - 2 * inset, search_result_height};
+    const Rect preview{inset, top, side_by_side ? panel.x - 12 - inset : b.w - 2 * inset,
+        std::max(0, (side_by_side ? content_bottom : panel.y) - top)};
+
+    scene_.box({0, header, b.w, b.h - header}, home_colors::canvas);
+    scene_.box(preview, 0x0e1522);
+    if (s.frame && s.connected && !s.camera_stalled) {
+        static const std::vector<Box> no_boxes;
+        picture(preview, nullptr, s.frame.get(), s.settings.mirror, s.busy || s.failed ? no_boxes : s.liveBoxes(), embedded);
+    } else {
+        searchPlaceholder(preview, s.busy ? "Opening camera..." : reconnect ? "Camera unavailable" : "Waiting for preview");
+    }
+    if (embedded) header = draw_header();
+    searchResults(s, panel);
+    if (side_by_side) {
+        const int x = panel.x + 18, w = panel.w - 36;
+        scene_.box({x, panel.y + 87, w, 1}, home_colors::border);
+        text(x, panel.y + 116, std::to_string(s.count) + " enrolled", home_colors::secondary, w);
+        if (s.frame && !reconnect && !s.busy) {
+            text(x, panel.y + 146, "Preview  " + number(s.fps) + " FPS", home_colors::secondary, w, Font::Small);
+            text(x, panel.y + 168, "Analysis  " + number(s.analysis_fps) + " FPS / " + number(s.milliseconds) + " ms",
+                 home_colors::secondary, w, Font::Small);
+        }
+        if (s.failed && !camera_menu_) button({x, panel.y + panel.h - 54, w, 38}, "Error details", "error-details");
+    }
+
+    if (!camera_menu_) {
+        const int usable_width = b.w - 24 - (columns - 1) * gap;
+        const auto action = [&](int col, const char* label, const char* id, int style = 0) {
+            const int left = col * usable_width / columns;
+            const Rect bounds{12 + left + col * gap, footer,
+                (col + 1) * usable_width / columns - left, search_button_height};
+            const int text_width = bounds.w - 18;
+            const Font font = measure_(label, Font::Caption) <= text_width ? Font::Caption :
+                              measure_(label, Font::Body) <= text_width ? Font::Body : Font::Small;
+            button(bounds, label, id, style, content_enabled_, font);
+        };
+        action(0, "Enroll", "page:enrollment");
+        action(1, "Face library", "page:gallery");
+        action(2, s.settings.mirror ? "Mirror on" : "Mirror off", "mirror", s.settings.mirror ? 2 : 0);
         return;
     }
-    const int back_x=page_=="recognition"?8:16;
-    button({back_x, 12, 86, 36}, "< Back", "back", camera_view ? 4 : 0,
-           state.ready && (!state.busy || state.photo_search_busy || state.comparison_first_processing || state.comparison_second_processing || state.importing));
-    const bool library_link = page_ == "image-search", library_menu = page_ == "gallery";
-    const bool switch_camera = camera_view && page_ == "detection";
-    if(desktop)button({110,12,74,36},"Home","go-home",0,state.ready && (!state.busy || state.can_cancel));
-    text(title_x, 38, title, camera_view ? text_on_dark : ink, width-title_x-24-(library_link || library_menu || switch_camera ? 154 : 0), Font::Title);
-    if (library_link) button({width - 154, 12, 138, 36}, "Face library", "page:gallery", 0, content_enabled_);
-    if (library_menu) button({width-122,12,106,36},"Menu","library-menu",0,state.ready && !state.importing && !state.busy && !metadata_pending_);
-    if (switch_camera) button({width - 154, 12, 138, 36}, "Switch camera", "next", 4, content_enabled_);
-    if (!camera_view) {
-        if (page_ == "recognition") return;
-        if (page_ == "settings" && settings_tab_ == "search")
-            text(24, 80, search_was_paused_ ? "Apply settings to return to paused search." : "Adjust the draft, then Apply to resume search.", muted, width - 48, Font::Body);
-        else if (page_ != "gallery" && !(!embeddedDisplay() && (page_=="images" || page_=="image-search")))
-            text(24, 80, demoPage(page_)->description, muted, width - 48, Font::Small);
-        return;
+
+    cameraOptions(s, header, false);
+}
+
+void DemoUi::cameraGuide(Rect preview, Rect guide, uint32_t color) {
+    const auto previous = scene_.clip;
+    scene_.clip = previous.intersect(preview);
+    const int radius = guide.w / 2, cx = guide.x + radius, cy = guide.y + radius;
+    const int top = std::max(preview.y, guide.y), bottom = std::min(preview.y + preview.h, guide.y + guide.h);
+    const int right = preview.x + preview.w;
+    scene_.box({preview.x, preview.y, preview.w, top - preview.y}, background);
+    scene_.box({preview.x, bottom, preview.w, preview.y + preview.h - bottom}, background);
+    for (int y = top; y < bottom; y += 2) {
+        const double dy = y + 1 - cy;
+        const int extent = int(std::sqrt(std::max(0.0, double(radius) * radius - dy * dy)));
+        scene_.box({preview.x, y, std::max(0, cx - extent - preview.x), 2}, background);
+        scene_.box({cx + extent, y, std::max(0, right - cx - extent), 2}, background);
+        scene_.box({cx - extent, y, 2, 2}, color);
+        scene_.box({cx + extent - 2, y, 2, 2}, color);
     }
-    if (page_ == "verification") {
-        button({16, 60, 204, 34}, "Choose Face ID", "page:references", 4, content_enabled_);
-        button({230, 60, 146, 34}, "Settings", "feature-settings", 4, content_enabled_);
-        text(392, 82, state.reference.empty() ? "No Face ID selected" : state.reference, secondary_on_dark, width - 408, Font::Small);
-    } else if (page_ == "detection" || page_ == "liveness") {
-        button({16, 60, 146, 34}, "Settings", "feature-settings", 4, content_enabled_);
-        text(180, 82, demoPage(page_)->description, secondary_on_dark, width - 196, Font::Small);
-    } else text(16, 82, demoPage(page_)->description, secondary_on_dark, width - 32, Font::Small);
+    scene_.clip = previous;
 }
 void DemoUi::camera(const ViewState& s, Rect b) {
-    if (!embeddedDisplay()) { desktopCamera(s,b); return; }
-    scene_.box(b, 0x101a29);
-    const bool search_page = page_ == "camera";
-    // Preserve the two caption rows; halve only the bottom padding (28 -> 14 px).
-    //
-    // 保留固定两行状态，仅将底部留白减半（28 -> 14 像素）。
-    const int bottom_padding = search_page ? search_bottom_padding : 28;
-    const int result_height = search_result_height + search_control_gap + search_button_height + bottom_padding;
-    Rect preview = b;
-    if (search_page) preview.h = std::max(80, b.h - result_height);
+    if (page_ == "camera") { cameraSearch(s, b); return; }
+    if (faceFlowCamera(page_)) { faceFlowCameraPage(s, b); return; }
+    if (!embeddedDisplay()) { desktopCamera(s, b); return; }
+    scene_.box(b, dark);
+    const bool detection = page_ == "detection";
+    const int cx = b.w / 2;
+    const int radius = std::max(40, std::min(b.w * 40 / 100, (b.h - 240) / 2));
+    const int cy = b.h * 45 / 100;
+    const Rect guide = detection ? Rect{} : Rect{cx - radius, cy - radius, 2 * radius, 2 * radius};
     static const std::vector<Box> no_boxes;
     if (!s.busy && s.image_first) picture(b, s.image_first.get(), nullptr, false, s.boxes);
-    else if (s.frame && s.connected) picture(preview, nullptr, s.frame.get(), s.settings.mirror, !s.busy && (page_ == "camera" || page_ == "detection") ? s.liveBoxes() : no_boxes, search_page);
-    else empty(b, "Connect a camera to begin", "Open Menu to choose a video device");
+    else if (s.frame && s.connected && !s.camera_stalled) picture(b, nullptr, s.frame.get(), s.settings.mirror,
+        !s.busy && detection ? s.liveBoxes() : no_boxes, false, guide);
+    else empty(b, "Camera unavailable", "Use the camera menu to connect or choose a photo");
+    if (!detection) cameraGuide(b, guide, border);
+    const int header = cameraFeatureHeader(s);
+    if (camera_menu_) { cameraOptions(s, header, true); return; }
 
-    const bool guided = page_ == "capture" || page_ == "enrollment" || page_ == "verification" || page_ == "liveness";
-    if (guided) {
-        const bool prompt_above = page_ == "verification" || page_ == "liveness";
-        const int cx = b.w / 2;
-        const int radius = std::max(40, std::min(b.w * 40 / 100, (b.h - 240) / 2));
-        // Match Android's centered prompt above the ring. Reserve both header
-        // rows in landscape so the instruction never overlaps navigation.
-        //
-        // 参考 Android，将提示居中放在圆框上方；横屏为两行导航预留空间，避免遮挡提示。
-        const int cy = prompt_above ? std::max(b.h * 45 / 100, 144 + radius) : b.h * 45 / 100;
-        const int top = cy - radius, bottom = cy + radius;
-        scene_.box({0,0,b.w,std::max(0,top)},background);
-        scene_.box({0,bottom,b.w,std::max(0,b.h-bottom)},background);
-        for (int y = top; y < bottom; y += 2) {
-            const double dy = y + 1 - cy;
-            const int extent = int(std::sqrt(std::max(0.0, double(radius)*radius-dy*dy)));
-            scene_.box({0,y,cx-extent,2},background); scene_.box({cx+extent,y,b.w-cx-extent,2},background);
-            const auto guide_color = prompt_above ? accent : border;
-            scene_.box({cx-extent,y,2,2},guide_color); scene_.box({cx+extent-2,y,2,2},guide_color);
-        }
-        button({16,12,86,40},"< Back","back",0,s.ready && !s.busy,Font::Caption);
-        text(118,38,demoPage(page_)->title,ink,b.w-260,Font::Title);
-        if (page_ == "liveness") button({b.w-150,12,134,40},"Switch camera","next",0,content_enabled_,Font::Caption);
-        if (page_ == "verification") {
-            button({16,60,204,40},"Choose Face ID","page:references",0,content_enabled_,Font::Caption);
-            text(236,86,s.reference,muted,b.w-412,Font::Body);
-            button({b.w-162,60,146,40},"Settings","feature-settings",0,content_enabled_,Font::Caption);
-        } else if (page_ == "liveness") button({16,60,146,40},"Settings","feature-settings",0,content_enabled_,Font::Caption);
-        const auto prompt = s.failed ? errorPresentation(s).summary : friendly(s.status);
-        if (prompt_above) {
-            scene_.box({24,top-48,b.w-48,38},s.failed?0xffefed:tint,12);
-            text(36,top-22,prompt,s.failed?danger:accent,b.w-72,Font::Large,true);
-        }
-        else wrap(28,bottom+36,prompt,s.failed?danger:accent,b.w-56,b.h < 700 ? 2 : 3,Font::Large);
-        if (s.mode == 'D' && !s.pending_enrollment && !s.flow_result_pending)
-            button({16,b.h-64,150,46},"Try again","start-task",1,content_enabled_ && s.connected,Font::Caption);
-        button({b.w-176,b.h-64,160,46},"Camera options","camera-menu",0,s.ready && !s.importing,Font::Caption);
-    } else {
-    // Camera feature pages share the kiosk renderer: the camera consumes the complete
-    // portrait viewport and diagnostics stay in compact overlays.
-    //
-    // 各相机功能页共用全屏竖向渲染器，诊断信息放在紧凑叠加层中。
-    if (!search_page) scene_.box({b.x, b.y, b.w, 160}, dark);
-    pageHeader(s, demoPage(page_)->title, true);
-    const int metric_width = std::max(70, (b.w - 32) / 4);
-    const std::string metrics[] = {number(s.fps) + " FPS", number(s.analysis_fps) + " FPS",
-        number(s.milliseconds) + " ms", std::to_string(page_ == "detection" ? s.liveBoxes().size() : s.count)};
-    const char* metric_names[] = {"Preview", "Recognition", "Last analysis", page_ == "detection" ? "Faces" : "Library"};
-    for (int i = 0; !search_page && i < 4; ++i) {
-        const int x = b.x + 16 + i * metric_width;
-        text(x, b.y + 124, metrics[i], i == 3 ? technology_green : text_on_dark, metric_width - 8, Font::Large);
-        text(x, b.y + 147, metric_names[i], secondary_on_dark, metric_width - 8, Font::Body);
-    }
-    if (page_ == "capture" && s.aligned_preview && !s.busy) {
-        const Rect preview{b.x + b.w - 190, b.y + b.h - 354, 168, 168};
-        scene_.box(preview, dark, 8); picture(preview, s.aligned_preview.get(), nullptr, false, {});
-        text(preview.x, preview.y - 8, "Aligned capture", text_on_dark, preview.w, Font::Small);
+    const auto status = s.failed ? errorPresentation(s).summary : friendly(s.status);
+    const int retry_width = std::min(236, b.w - 32);
+    const Rect retry{(b.w - retry_width) / 2, b.h - 64, retry_width, 46};
+    if (!detection) {
+        wrap(28, guide.y + guide.h + 36, status, s.failed ? danger : accent, b.w - 56, b.h < 700 ? 2 : 3, Font::Large);
+        if (!s.pending_enrollment) faceFlowRetry(s, retry);
+        return;
     }
 
-    const int controls_y = b.y + b.h - bottom_padding - search_button_height;
-    if (search_page) searchResults(s, {b.x, b.y + b.h - result_height, b.w, search_result_height});
-    else {
-        scene_.box({b.x, b.y + b.h - 164, b.w, 164}, dark);
-        text(b.x + 18, b.y + b.h - 137, modeName(s.mode), technology_green, b.w - 36, Font::Large);
-        wrap(b.x + 18, b.y + b.h - 108, friendly(s.status), text_on_dark, b.w - 36, 2, Font::Body);
+    if (!s.busy && !s.failed && (s.image_first || (s.frame && s.connected && !s.camera_stalled))) {
+        const auto faces = s.image_first ? s.boxes.size() : s.liveBoxes().size();
+        scene_.box({0, header, b.w, 34}, dark);
+        text(16, header + 23, "Faces: " + std::to_string(faces), text_on_dark, b.w / 2 - 24, Font::Small);
+        text(b.w / 2, header + 23, "Analysis: " + number(s.milliseconds) + " ms", secondary_on_dark, b.w / 2 - 16, Font::Small);
     }
-    if (search_page) {
-        scene_.box({b.x, controls_y - 10, b.w, search_button_height + bottom_padding + 10}, dark);
-        const bool reconnect = !s.connected || s.camera_stalled;
-        const bool start_search = reconnect || s.mode != 'S';
-        const int count = start_search ? 4 : 3, gap = 6;
-        const int action_width = (b.w - 24 - gap * (count - 1)) / count;
-        const Font font = start_search ? Font::Body : Font::Large;
-        int x = b.x + 12;
-        auto action = [&](const std::string& label, const std::string& id, bool enabled, int style = 4) {
-            button({x, controls_y, action_width, search_button_height}, label, id, style, enabled, font);
-            x += action_width + gap;
-        };
-        action("Enroll", "page:enrollment", content_enabled_);
-        action("Face library", "page:gallery", content_enabled_);
-        action(s.settings.mirror ? "Mirror on" : "Mirror off", "mirror", content_enabled_, s.settings.mirror ? 2 : 4);
-        if (start_search) action(reconnect ? "Reconnect" : s.mode == 'P' ? "Resume" : "Start search", "start-task", content_enabled_);
-    } else {
-        const int action_width = (b.w - 48) / 3;
-        button({b.x + 12, controls_y, action_width, 46}, "Try again", "start-task", 4,
-            content_enabled_ && s.connected && s.mode == 'D' && !s.pending_enrollment && !s.flow_result_pending &&
-            (selected_task_ != "V" || !s.reference.empty()), Font::Large);
-        button({b.x + 24 + action_width, controls_y, action_width, 46}, s.settings.mirror ? "Mirror on" : "Mirror off", "mirror",
-            s.settings.mirror ? 2 : 4, content_enabled_, Font::Large);
-        button({b.x + 36 + action_width * 2, controls_y, action_width, 46}, camera_menu_ ? "Close menu" : "Menu", "camera-menu", 4,
-            s.ready && !s.importing, Font::Large);
-    }
+    const int action_width = (b.w - 44) / 2, y = b.h - 64;
+    scene_.box({0, b.h - 130, b.w, 130}, dark);
+    wrap(16, b.h - 108, status, text_on_dark, b.w - 32, 2, Font::Body);
+    button({16, y, action_width, 46}, s.image_first ? "Use camera" : s.connected && !s.camera_stalled ? "Restart camera" : "Reconnect",
+           "restart-camera", 1, content_enabled_, Font::Caption);
+    button({28 + action_width, y, action_width, 46}, s.settings.mirror ? "Mirror on" : "Mirror off", "mirror",
+           s.settings.mirror ? 2 : 4, content_enabled_ && !s.image_first, Font::Caption);
+}
+void DemoUi::faceFlowCameraPage(const ViewState& s, Rect b) {
+    scene_.box(b, background);
+    const int radius = std::max(40, std::min({b.w * 40 / 100, (b.h - 240) / 2, 260}));
+    const int center_y = std::max(b.h * 45 / 100, 144 + radius);
+    const Rect guide{(b.w - 2 * radius) / 2, center_y - radius, 2 * radius, 2 * radius};
+    const Rect preview = embeddedDisplay() ? b : Rect{0, 0, b.w, b.h - 88};
+    if (s.frame && s.connected && !s.camera_stalled)
+        picture(preview, nullptr, s.frame.get(), s.settings.mirror, {}, false, guide);
+    else scene_.box(guide, dark);
+    cameraGuide(preview, guide, accent);
 
-    }
-    if (!camera_menu_) return;
-    const int menu_h = (page_ == "detection" || page_ == "capture" || page_ == "enrollment") ? 292 : 248;
-    const int menu_y = search_page ? b.y + 60 : b.y + b.h - 86 - menu_h;
-    scene_.box({b.x + 12, menu_y, b.w - 24, menu_h}, 0x253342, 14);
-    text(b.x + 32, menu_y + 32, "Camera options", text_on_dark, b.w - 64, Font::Title);
-    const int x = b.x + 32, w = b.w - 64;
-    field({x, menu_y + 48, w - 224, 56}, "device", "Camera device", s.device, !s.busy && s.fixed_camera_device.empty());
-    button({x + w - 212, menu_y + 69, 96, 34}, "Connect", "connect", 1, content_enabled_);
-    button({x + w - 106, menu_y + 69, 106, 34}, "Next", "next", 0, content_enabled_ && s.fixed_camera_device.empty());
-    text(x, menu_y + 126, s.camera, secondary_on_dark, w, Font::Small);
-    button({x, menu_y + 148, w, 34}, s.failed ? "Error details" : "Stop this workflow",
-           s.failed ? "error-details" : "mode:X", 0, s.failed || content_enabled_ && s.mode != 'D');
-    if (page_ == "verification") {
-        text(x, menu_y + 212, s.reference.empty() ? "Select a Face ID using Choose reference above." : "Reference: " + s.reference,
-             secondary_on_dark, w - 96, Font::Small);
-        button({x + w - 86, menu_y + 192, 86, 32}, "Clear", "clear-reference", 0, content_enabled_ && !s.reference.empty());
-    }
-    if (page_ == "detection" || page_ == "capture" || page_ == "enrollment")
-        button({x, menu_y + 206, w, 34}, page_ == "detection" ? "Detect a photo" : page_ == "capture" ? albumLabel() : "Capture a photo for enrollment", "browse:feature-photo", 0, content_enabled_);
-
+    if (s.failed) navigationHeader("", canNavigate(s), false, {{"Details", "error-details", 82, true}});
+    else navigationHeader("", canNavigate(s), false);
+    const std::string id = page_ != "verification" ? "" : verification_face_id_.empty() ? s.reference : verification_face_id_;
+    const int width = std::min(520, b.w - 32), height = id.empty() ? 48 : 66;
+    faceFlowPrompt(s, {(b.w - width) / 2, guide.y - height - 12, width, height}, id);
+    const int retry = std::min(236, b.w - 32);
+    faceFlowRetry(s, {(b.w - retry) / 2, b.h - 64, retry, 46});
+}
+void DemoUi::faceFlowRetry(const ViewState& s, Rect bounds) {
+    const bool reconnect = !s.connected || s.camera_stalled;
+    if (s.busy || s.flow_result_pending || (!reconnect && s.mode != 'D')) return;
+    const bool reference_ready = page_ != "verification" || (!s.reference.empty() &&
+        (verification_face_id_.empty() || verification_face_id_ == s.reference));
+    button(bounds, reconnect ? "Reconnect camera" : "Try again", reconnect ? "restart-camera" : "start-task",
+           1, content_enabled_ && reference_ready);
+}
+void DemoUi::faceFlowPrompt(const ViewState& s, Rect b, const std::string& face_id) {
+    const bool waiting = s.busy || !s.frame || !s.connected || s.camera_stalled;
+    const std::string prompt = s.failed ? errorPresentation(s).summary : s.busy ? "Preparing camera..." :
+        !s.connected || s.camera_stalled ? "Reconnect the camera to resume" :
+        !s.frame ? "Waiting for camera preview" : friendly(s.status);
+    const auto color = s.failed ? danger : waiting ? muted : accent;
+    scene_.box(b, s.failed ? 0xe8beb8 : waiting ? border : 0xa9d9c8, 12);
+    scene_.box({b.x + 1, b.y + 1, b.w - 2, b.h - 2}, s.failed ? 0xffefed : waiting ? surface : tint, 11);
+    const int width = b.w - 24;
+    const auto font = measure_(prompt, Font::LargeBold) <= width ? Font::LargeBold : Font::Body;
+    if (!face_id.empty()) text(b.x + 12, b.y + 20, "Face ID: " + face_id, muted, width, Font::Small, true);
+    const int baseline = b.y + (face_id.empty() ? 30 : 48);
+    if (measure_(prompt, font) <= width) text(b.x + 12, baseline, prompt, color, width, font, true);
+    else wrap(b.x + 12, baseline - 8, prompt, color, width, 2, font);
 }
 // Reuse the existing workflow/confirmation state; only rearrange the desktop controls.
 //
 // 继续复用原工作流和确认状态，仅为横屏桌面重新排布控件。
 void DemoUi::desktopCamera(const ViewState& s, Rect b) {
     scene_.box(b,background);
-    const bool recognition_flow = page_ == "verification" || page_ == "liveness";
-    const bool guided=page_=="capture" || page_=="enrollment" || recognition_flow;
-    const bool navigate=s.ready && !s.importing && !s.pending_enrollment && (!s.busy || s.can_cancel);
-    button({16,12,86,36},"< Back","back",0,navigate);
-    button({110,12,74,36},"Home","go-home",0,navigate);
-    text(200,38,demoPage(page_)->title,ink,b.w-656,Font::Title);
-    button({b.w-440,12,146,36},"Switch camera","next",0,content_enabled_ && s.fixed_camera_device.empty());
-    button({b.w-282,12,124,36},"Settings","feature-settings",0,content_enabled_ && page_!="capture" && page_!="enrollment");
-    button({b.w-146,12,130,36},camera_menu_?"Close menu":"Camera options","camera-menu",0,s.ready && !s.importing);
-    const Rect stage{16,64,b.w-344,b.h-138}, side{b.w-312,64,296,b.h-138};
-    const bool live = s.frame && s.connected;
+    const bool guided = page_ == "capture" || page_ == "enrollment";
+    const int header = cameraFeatureHeader(s);
+    const int top = header + 4;
+    const int panel_width = std::clamp(b.w / 3, 144, 296);
+    const Rect side{b.w - panel_width - 16, top, panel_width, b.h - top - 74};
+    const Rect stage{16, top, side.x - 32, side.h};
+    const bool live = s.frame && s.connected && !s.camera_stalled;
     const bool photo = !s.busy && s.image_first;
     const bool portrait = s.settings.camera_rotation % 180 != 0;
     const int frame_width = photo ? s.image_first->width : live ? s.frame->width : portrait ? 3 : 4;
     const int frame_height = photo ? s.image_first->height : live ? s.frame->height : portrait ? 4 : 3;
-    const Rect preview = fitImage({stage.x+10,stage.y+10,stage.w-20,stage.h-20},frame_width,frame_height);
+    const Rect preview = fitImage({stage.x+10,stage.y+10,stage.w-20,stage.h-20},frame_width,frame_height).bounds;
+    const int radius = std::max(32, std::min(preview.w, preview.h) / 2 - 24);
+    const int cx = preview.x + preview.w / 2, cy = preview.y + preview.h / 2;
+    const Rect guide = guided && !s.image_first ? Rect{cx - radius, cy - radius, 2 * radius, 2 * radius} : Rect{};
     card(stage);card(side);
     scene_.box(preview,dark,8);
     static const std::vector<Box> no_boxes;
     if(!s.busy && s.image_first)picture(preview,s.image_first.get(),nullptr,false,s.boxes);
-    else if(s.frame && s.connected)picture(preview,nullptr,s.frame.get(),s.settings.mirror,
-        !s.busy && (page_=="detection" || page_=="camera")?s.liveBoxes():no_boxes);
-    else empty(preview,"Camera unavailable",page_=="detection" || page_=="capture" || page_=="enrollment"?
-        "Use Reconnect or Choose a photo to continue.":"Use Reconnect or Camera options to select a device.");
-    if(guided && s.connected && !s.image_first) {
-        const int radius=std::max(32,std::min(preview.w,preview.h)/2-24),cx=preview.x+preview.w/2,cy=preview.y+preview.h/2;
-        for(int y=preview.y;y<preview.y+preview.h;y+=2){const double dy=y+1-cy;const int extent=std::abs(dy)<radius?int(std::sqrt(double(radius)*radius-dy*dy)):0;
-            scene_.box({preview.x,y,cx-extent-preview.x,2},background);scene_.box({cx+extent,y,preview.x+preview.w-cx-extent,2},background);
-            if(extent){
-                const auto guide_color = recognition_flow ? accent : border;
-                scene_.box({cx-extent,y,2,2},guide_color);scene_.box({cx+extent-2,y,2,2},guide_color);
-            }}
-    }
+    else if(live)picture(preview,nullptr,s.frame.get(),s.settings.mirror,
+        !s.busy && page_=="detection"?s.liveBoxes():no_boxes, false, guide);
+    else empty(preview, "Camera unavailable", "Open Menu");
+    if (guide.w && live) cameraGuide(preview, guide, border);
     const int x=side.x+16,w=side.w-32;
     const auto panel_y=[&](int offset){return side.y+int(offset*std::min(1.0,side.h/462.0));};
-    text(x,panel_y(30),s.image_first?"Photo result":s.mode=='P'?"Search paused":demoPage(page_)->title,ink,w,Font::Large);
-    const std::string dimensions = live ? std::to_string(s.frame->width)+" × "+std::to_string(s.frame->height)+" · " : "";
-    if (recognition_flow) {
-        const int prompt_top = panel_y(54);
-        const int prompt_height = std::min(92, std::max(54, panel_y(242) - prompt_top));
-        scene_.box({x,prompt_top,w,prompt_height},s.failed ? 0xffefed : tint,10);
-        wrap(x+12,prompt_top+24,s.failed ? errorPresentation(s).summary : friendly(s.status),
-            s.failed ? danger : accent,w-24,prompt_height >= 84 ? 4 : 2,Font::Body);
-    } else {
-        text(x,panel_y(64),"Preview: "+dimensions+number(s.fps)+" FPS",muted,w);
-        text(x,panel_y(94),"Analysis: "+number(s.analysis_fps)+" FPS / "+number(s.milliseconds)+" ms",muted,w,Font::Small);
-        text(x,panel_y(126),page_=="detection"?"Faces: "+std::to_string(s.liveBoxes().size()):"Library: "+std::to_string(s.count),accent,w);
-        wrap(x,panel_y(168),s.failed?errorPresentation(s).summary:page_=="camera" && s.count==0?"Your library is empty. Enroll a face or import features from Face library.":friendly(s.status),s.failed?danger:accent,w,side.h<440?3:5,Font::Body);
+    text(x, panel_y(30), photo ? "Photo result" : "Status", ink, w, Font::Large);
+    wrap(x, panel_y(63), s.failed ? errorPresentation(s).summary : friendly(s.status), s.failed ? danger : accent, w, 3, Font::Body);
+    if (!s.busy && !s.failed && (live || photo)) {
+        text(x, panel_y(152), "Analysis: " + number(s.milliseconds) + " ms", muted, w, Font::Small);
+        if (page_ == "detection")
+            text(x, panel_y(180), "Faces: " + std::to_string(photo ? s.boxes.size() : s.liveBoxes().size()), ink, w, Font::Body);
     }
-    if(page_=="camera") {
-        const bool liveness=!s.settings.search_multi && s.settings.search_liveness;
-        text(x,panel_y(280),s.settings.search_multi?"M:N | Liveness off":liveness?"1:N | Liveness on":"1:N | Liveness off",muted,w,Font::Small);
-        if(!s.failed && s.connected && !s.camera_stalled && s.mode=='S') {
-            const Box* best=nullptr;
-            for(const auto& box:s.liveBoxes())if(box.similarity && std::isfinite(*box.similarity) && (!best || *box.similarity>*best->similarity))best=&box;
-            if(best) {
-                wrap(x,panel_y(316),best->matched?best->face_id:"No match",best->matched?accent:danger,w,2,Font::Large);
-                text(x,panel_y(374),"Similarity: "+number(*best->similarity*100,2)+"%",ink,w);
-                if(liveness && best->liveness)text(x,panel_y(408),"Liveness: "+number(*best->liveness*100,2)+"%",muted,w,Font::Small);
-            }
-        }
-    }
-    if(page_=="verification") {
-        button({x,panel_y(278),w,36},"Choose Face ID","page:references",0,content_enabled_);
-        wrap(x,panel_y(342),s.reference.empty()?"Select a captured Face ID.":"Face ID: "+s.reference,muted,w,2,Font::Small);
-    }
-    if(s.failed)button({x,side.y+side.h-46,w,32},"Error details","error-details",0);
+    if (camera_menu_) { cameraOptions(s, header, true); return; }
+    if (s.failed) button({x, side.y + side.h - 46, w, 32}, "Error details", "error-details", 0);
     const int y=b.h-58;
-    if(page_=="camera") {
-        const bool reconnect=!s.connected || s.camera_stalled;
-        button({16,y,160,42},reconnect?"Reconnect":s.mode=='S'?"Pause search":s.mode=='P'?"Resume search":"Start search",reconnect?"restart-camera":s.mode=='S'||s.mode=='P'?"pause":"start-task",1,content_enabled_);
-        button({188,y,160,42},"Enroll","page:enrollment",0,content_enabled_);
-        button({360,y,160,42},"Face library","page:gallery",0,content_enabled_);
-    } else {
-        const bool restart=bool(s.image_first) || !s.connected || s.camera_stalled || s.mode!='D' || page_=="detection";
-        const std::string label=s.image_first?"Use camera":!s.connected || s.camera_stalled?"Reconnect":page_=="detection"?"Restart camera":s.mode=='D'?"Start again":"Restart workflow";
-        button({16,y,160,42},label,restart?"restart-camera":"start-task",1,content_enabled_ && !s.pending_enrollment && !s.flow_result_pending);
-        if(page_=="detection" || page_=="capture" || page_=="enrollment")button({188,y,200,42},page_=="capture"?albumLabel():"Choose a photo","browse:feature-photo",0,s.ready && !s.importing);
-        if(guided)button({page_=="capture" || page_=="enrollment"?400:188,y,120,42},"Stop","mode:X",0,content_enabled_ && s.mode!='D');
-    }
-    button({b.w-200,y,184,42},s.settings.mirror?"Mirror on":"Mirror off","mirror",s.settings.mirror?2:0,content_enabled_ && !s.image_first);
-    if(!camera_menu_)return;
-    const Rect menu{std::max(16,b.w-620),60,std::min(604,b.w-32),250};card(menu);
-    text(menu.x+20,menu.y+30,"Camera options",ink,menu.w-40,Font::Large);
-    field({menu.x+20,menu.y+46,menu.w-256,56},"device","Camera device",s.device,!s.busy && s.fixed_camera_device.empty());
-    button({menu.x+menu.w-224,menu.y+67,96,34},"Connect","connect",1,content_enabled_);
-    button({menu.x+menu.w-116,menu.y+67,96,34},"Next","next",0,content_enabled_ && s.fixed_camera_device.empty());
-    wrap(menu.x+20,menu.y+128,s.camera,muted,menu.w-40,2,Font::Small);
-    button({menu.x+20,menu.y+180,menu.w-40,38},"Stop this workflow","mode:X",0,content_enabled_ && s.mode!='D');
+    const bool restart=bool(s.image_first) || !s.connected || s.camera_stalled || s.mode!='D' || page_=="detection";
+    const auto* label = photo ? "Use camera" : !s.connected || s.camera_stalled ? "Reconnect" : restart ? "Restart" : "Try again";
+    const int columns = guided ? 4 : 3, action_width = (b.w - 32 - (columns - 1) * 8) / columns;
+    const auto action = [&](int column, const char* text, const char* id, int style, bool enabled) {
+        button({16 + column * (action_width + 8), y, action_width, 42}, text, id, style, enabled,
+               action_width < 108 ? Font::Small : Font::Body);
+    };
+    action(0, label, restart ? "restart-camera" : "start-task", 1, content_enabled_ && !s.pending_enrollment && !s.flow_result_pending);
+    action(1, action_width < 108 ? "Photo" : page_ == "capture" ? albumLabel() : "Choose photo", "browse:feature-photo", 0, s.ready && !s.importing);
+    if (guided) action(2, "Stop", "mode:X", 0, content_enabled_ && s.mode != 'D');
+    action(columns - 1, s.settings.mirror ? "Mirror on" : "Mirror off", "mirror", s.settings.mirror ? 2 : 0, content_enabled_ && !s.image_first);
 }
 void DemoUi::photos(const ViewState& s, Rect b) {
-    const bool picker_enabled = s.ready && !s.importing;
-    const int width = (b.w - 16) / 2;
-    const int score_height = s.comparison_similarity ? 60 : 0;
-    const int card_height = std::min(width + 82, b.h - 64 - score_height);
-    const int side = std::max(40, std::min(width - 24, card_height - 102));
+    scene_.box(b, background);
+    const int header = s.failed
+        ? navigationHeader(demoPage("images")->title, canNavigate(s), false, {{"Details", "error-details", 82, true}})
+        : navigationHeader(demoPage("images")->title, canNavigate(s), false);
+    const bool processing = comparisonProcessing(s);
+    const bool picker_enabled = s.ready && !s.importing && (!s.busy || processing);
+    const bool show_result = notice_.empty() && comparisonResultAvailable(s);
+    const int width = std::min(b.w - 32, 980), left = (b.w - width) / 2, right = left + width;
+    const bool compact = width < 510;
+    constexpr int gap = 14, inset = 12;
+    const int slot_width = (width - gap) / 2;
+    const int footer_y = b.h - (compact ? 108 : 82);
+    const int content_top = header + 22;
+    text(left, header + 18, chineseLabels() ? u8"建议默认阈值为 0.8" : "The recommended default threshold is 0.8.",
+         muted, width, Font::Small);
+    const int side = std::max(1, std::min(slot_width - 2 * inset, footer_y - content_top - 112));
+    const int card_height = 94 + side;
+    const int top = content_top + 12 + std::clamp((footer_y - content_top - 24 - card_height) / 4, 0, 24);
     for (int slot = 0; slot < 2; ++slot) {
-        const int x = b.x + slot * (width + 16);
-        card({x, b.y, width, card_height});
-        text(x + 16, b.y + 28, slot ? "Photo 2" : "Photo 1", ink, width - 32);
-        const Rect preview{x + (width - side) / 2, b.y + 48, side, side};
-        const auto* image = slot ? s.image_second.get() : s.image_first.get();
-        picture(preview, image, nullptr, false, {});
-        const bool processing = slot ? s.comparison_second_processing : s.comparison_first_processing;
+        const bool waiting = slot ? s.comparison_second_processing : s.comparison_first_processing;
+        const bool ready = slot ? s.comparison_second_ready : s.comparison_first_ready;
         const auto& error = slot ? s.comparison_second_error : s.comparison_first_error;
-        wrap(x + 16, b.y + card_height - 34, processing ? "Processing photo..." : !error.empty() ? friendly(error) : image ? "Click to change photo" : "Click to choose photo",
-             error.empty() ? muted : danger, width - 32, 2, Font::Small);
-        controls_.push_back({preview, slot ? "browse:photo-b" : "browse:photo-a", "", picker_enabled});
+        const auto* image = slot ? s.image_second.get() : s.image_first.get();
+        const char* label = slot ? "Photo 2" : "Photo 1";
+        const char* action = slot ? "browse:photo-b" : "browse:photo-a";
+        const int x = left + slot * (slot_width + gap);
+        const Rect preview{x + (slot_width - side) / 2, top + 40, side, side};
+        const bool highlighted = picker_enabled && (preview.contains(pointer_x_, pointer_y_) || keyboard_focus_ == action);
+        const bool invalid = !waiting && !error.empty();
+        card({x, top, slot_width, card_height});
+        text(x + inset, top + 27, label, ink, slot_width - 2 * inset, Font::Caption);
+        scene_.box(preview, invalid ? danger : highlighted ? accent : border, 8);
+        const Rect inner{preview.x + 2, preview.y + 2, preview.w - 4, preview.h - 4};
+        if (image) picture(inner, image, nullptr, false, {});
+        else {
+            scene_.box(inner, highlighted ? tint : 0xf0f5f4, 6);
+            const int cx = preview.x + side / 2, cy = preview.y + side / 2;
+            if (side >= 86) {
+                scene_.box({cx - 18, cy - 30, 36, 36}, tint, 10);
+                homeFeatureIcon(scene_, "images", cx, cy - 12, accent);
+            }
+            text(preview.x + 6, cy + (side >= 86 ? 25 : 5), "Choose photo", accent, side - 12, Font::Small, true);
+        }
+        if (waiting || invalid || ready) {
+            const std::string hint = waiting ? "Preparing photo..." : invalid ? friendly(error) : "Ready. Select photo to change.";
+            wrap(x + inset, preview.y + side + 20, hint, invalid ? danger : muted, slot_width - 2 * inset, 2, Font::Small);
+        }
+        controls_.push_back({preview, action, "", picker_enabled, 0, label});
     }
-    if (s.comparison_similarity) {
-        const std::string result = "Similarity " + number(*s.comparison_similarity * 100, 2) + "%";
-        text(b.x + std::max(0, (b.w - measure_(result, Font::Large)) / 2), b.y + card_height + 36, result, accent, b.w, Font::Large);
+
+    scene_.box({0, footer_y, b.w, b.h - footer_y}, surface);
+    scene_.box({0, footer_y, b.w, 1}, border);
+    const int action_y = footer_y + (compact ? 54 : 19);
+    const int action_width = compact ? (width - 10) / 2 : 148;
+    const int compare_x = right - action_width;
+    if (show_result) {
+        text(left, footer_y + (compact ? 32 : 23), "Similarity", muted, 116, Font::Small);
+        text(compact ? left + 88 : left, footer_y + (compact ? 32 : 55),
+             number(*s.comparison_similarity * 100, 2) + "%", accent, compact ? width - 88 : compare_x - left - 130, Font::LargeBold);
+        button({compare_x - action_width - 10, action_y, action_width, 42}, copied_ ? "Copied" : "Copy result",
+               "copy-result", 0, !s.busy);
+    } else {
+        const bool invalid = !processing && (!s.comparison_first_error.empty() || !s.comparison_second_error.empty());
+        const std::string status = !notice_.empty() ? friendly(notice_) : processing ? "Preparing photos..." : s.failed ? errorPresentation(s).summary :
+            invalid ? "Choose another photo for the highlighted slot." : s.busy ? "Comparing photos..." :
+            comparisonReady(s) ? "Both photos are ready." : "Choose two photos with one clear face each.";
+        wrap(left, footer_y + (compact ? 24 : 43), status, s.failed || invalid || !notice_.empty() ? danger : muted,
+             compact ? width : compare_x - left - 16, 2, Font::Body);
     }
-    button({b.x, b.y + b.h - 46, b.w, 46}, "Compare", "image:compare", 1,
-           content_enabled_ && s.comparison_first_ready && s.comparison_second_ready);
+    button({compact && !show_result ? left : compare_x, action_y, compact && !show_result ? width : action_width, 42},
+           "Compare", "image:compare", 1, content_enabled_ && comparisonReady(s));
 }
 void DemoUi::imageSearch(const ViewState& s, Rect b) {
-    if (image_search_generation_ != s.photo_search_generation) { image_search_generation_ = s.photo_search_generation; selected_image_face_ = image_face_offset_ = 0;copied_=false; }
-    const bool picker_enabled = s.ready && !s.importing && (!s.busy || s.photo_search_busy);
-    card({b.x, b.y, b.w, 116});
-    field({b.x + 16, b.y + 14, b.w - 326, 56}, "search-path", "Photo to search (Enter to search)", "", picker_enabled);
-    button({b.x + b.w - 298, b.y + 35, 78, 34}, "Browse", "browse:search-path", values_["search-path"].empty() ? 1 : 0, picker_enabled);
-    button({b.x + b.w - 210, b.y + 35, 98, 34}, "Search", "image-search", 1, picker_enabled && !values_["search-path"].empty());
-    button({b.x + b.w - 102, b.y + 35, 86, 34}, "Cancel", "cancel-image-search", 0, s.photo_search_busy);
-    text(b.x + 16, b.y + 96, "All groups | Top-1 " + number(HIFACE_DEFAULT_VERIFICATION_THRESHOLD, 2) + " | up to 10 faces | no liveness", muted, b.w - 188, Font::Small);
-    if (embeddedDisplay() && b.w < 720 && scene_.height > scene_.width) {
-        const int count = s.photo_search ? int(s.photo_search->faces.size()) : 0;
-        const int top = b.y + 132, height = b.h - 132, strip = count ? 182 : 0;
-        const Rect photo_card{b.x,top,b.w,height-strip}; card(photo_card);
-        text(b.x+16,top+28,"Selected photo",ink,b.w-32);
-        const Rect preview{b.x+12,top+44,b.w-24,photo_card.h-56};
-        selected_image_face_ = std::clamp(selected_image_face_,0,std::max(0,count-1));
-        std::vector<Box> boxes;
-        if (s.search_photo) {
-            for (int i=0;i<count;++i) {
-                const auto& face = s.photo_search->faces[i];
-                boxes.push_back({face.x,face.y,face.width,face.height,face.label,face.matched(),{},i==selected_image_face_});
-            }
-            picture(preview,s.search_photo.get(),nullptr,false,boxes);
-        } else empty(preview,s.photo_search_busy?"Searching photo...":"Select a photo","Click here or Browse to choose a photo.");
-        imagePhotoControls(preview,s,picker_enabled);
-        if (count) {
-            image_face_rows_ = std::max(1,(b.w-54)/122);
-            image_face_offset_ = selected_image_face_/image_face_rows_*image_face_rows_;
-            const int row_y=top+height-strip+14;
-            image_result_area_={b.x,row_y,b.w,strip};
-            for(int i=image_face_offset_;i<std::min(count,image_face_offset_+image_face_rows_);++i) {
-                const auto& face=s.photo_search->faces[i];const Rect row{b.x+38+(i-image_face_offset_)*122,row_y,112,142};
-                card(row);if(i==selected_image_face_)scene_.box({row.x+2,row.y+2,row.w-4,3},accent);
-                if(!face.preview.rgba.empty())picture({row.x+20,row.y+8,72,72},&face.preview,nullptr,false,{});
-                else {scene_.box({row.x+20,row.y+8,72,72},0xe9edf2,8);text(row.x+50,row.y+52,"?",muted,24,Font::Large);}
-                wrap(row.x+6,row.y+100,face.label,face.matched()?accent:muted,row.w-12,2,Font::Small);
-                controls_.push_back({row,"image-face:"+std::to_string(i),"",content_enabled_});
-            }
-            button({b.x,row_y+48,30,34},"<","image-faces-prev:"+std::to_string(image_face_rows_),0,content_enabled_&&image_face_offset_>0);
-            button({b.x+b.w-30,row_y+48,30,34},">","image-faces-next:"+std::to_string(image_face_rows_),0,content_enabled_&&image_face_offset_+image_face_rows_<count);
-        }
-        return;
+    // Returning from the face library reuses the report and its current selection.
+    if (image_search_generation_ != s.photo_search_generation) {
+        image_search_generation_ = s.photo_search_generation;
+        selected_image_face_ = 0;
+        copied_ = false;
     }
-    const int y = b.y + 132, h = b.h - 132, side = 260, w = b.w - side - 16, sx = b.x + w + 16;
+    scene_.box(b, background);
+    const HeaderAction library{"Face library", "page:gallery", 106, content_enabled_};
+    const auto* title = demoPage("image-search")->title;
+    const int header = s.failed
+        ? navigationHeader(title, canNavigate(s), false, {{"Details", "error-details", 82, true}, library})
+        : navigationHeader(title, canNavigate(s), false, {library});
+    const int width = std::min(b.w - 32, 1160), x = (b.w - width) / 2;
+    const bool busy = s.photo_search_busy;
+    const bool picker_enabled = s.ready && !s.importing && (!s.busy || busy);
     const int count = s.photo_search ? int(s.photo_search->faces.size()) : 0;
-    const bool desktop = !embeddedDisplay();
-    const int details_height = desktop && count ? 112 : 0;
-    image_face_rows_ = std::max(desktop ? 1 : 2, std::min(10, (h - 94 - details_height) / 76));
-    image_result_area_ = {sx, y + 48 + details_height, side, h - 48 - details_height};
-    selected_image_face_ = std::clamp(selected_image_face_, 0, std::max(0, count - 1));
-    image_face_offset_ = (selected_image_face_ / image_face_rows_) * image_face_rows_;
-    card({b.x, y, w, h}); text(b.x + 16, y + 28, "Selected photo", ink, w - 138);
-    button({b.x+w-134,y+8,118,28}, copied_?"Copied":"Copy result", "copy-result", copied_?2:0, count > 0 && !s.photo_search_busy, Font::Small);
-    const Rect preview{b.x + 12, y + 48, w - 24, h - (count && !desktop ? 156 : 60)};
-    std::vector<Box> boxes;
-    if (count) for (int i = 0; i < count; ++i) {
-        const auto& f = s.photo_search->faces[i];
-        boxes.push_back({f.x, f.y, f.width, f.height, "#" + std::to_string(i+1), f.matched(), {}, i == selected_image_face_});
+    if (count) selected_image_face_ = std::clamp(selected_image_face_, 0, count - 1);
+    const bool compact = width < 490;
+    const Rect toolbar{x, header + 12, width, compact ? 132 : 88};
+    constexpr int inset = 12, gap = 8, action_height = 36;
+    const int inner_width = width - 2 * inset, action_count = busy ? 3 : 2;
+    const int action_width = compact ? (inner_width - gap * (action_count - 1)) / action_count : 84;
+    const int actions_span = action_count * action_width + (action_count - 1) * gap;
+    const int actions_x = x + width - inset - actions_span;
+    card(toolbar);
+    field({x + inset, toolbar.y + 8, compact ? inner_width : inner_width - actions_span - gap, 56},
+          "search-path", "Photo path", "", picker_enabled);
+    const int actions_y = toolbar.y + (compact ? 72 : 28);
+    button({actions_x, actions_y, action_width, action_height}, "Browse", "browse:search-path", 0, picker_enabled);
+    button({actions_x + action_width + gap, actions_y, action_width, action_height}, "Search", "image-search", 1,
+           picker_enabled && !trimText(values_["search-path"]).empty());
+    if (busy)
+        button({actions_x + 2 * (action_width + gap), actions_y, action_width, action_height}, "Cancel", "cancel-image-search", 0);
+    const bool no_gallery = s.photo_search && s.photo_search->library_count == 0;
+    const bool problem = s.failed || !notice_.empty();
+    const std::string status = !notice_.empty() ? friendly(notice_) : s.failed ? errorPresentation(s).summary :
+        busy ? "Searching photo..." : no_gallery ? "Face library is empty" :
+        s.photo_search ? count ? std::to_string(count) + (count == 1 ? " face, " : " faces, ") + std::to_string(s.photo_search->matched) + " matched"
+                               : "No faces found. Try a clear, upright photo."
+                       : s.status == "Photo search cancelled." ? s.status : "Use a clear, upright photo.";
+    text(x + inset, toolbar.y + toolbar.h - 9, status, problem ? danger : no_gallery ? 0x9b6b16 : muted, inner_width, Font::Small);
+
+    const int top = toolbar.y + toolbar.h + 12;
+    const int height = std::max(1, b.h - top - 14);
+    const bool wide = width >= 750 || (width >= 540 && height < 280);
+    const int result_width = std::min(306, width / 3);
+    const int result_height = std::clamp(height - 102, 1, 188);
+    const Rect photo_card{x, top, count && wide ? width - result_width - 12 : width,
+                         count && !wide ? height - result_height - 12 : height};
+    card(photo_card);
+    const Rect preview{photo_card.x + inset, photo_card.y + 39, photo_card.w - 2 * inset, std::max(1, photo_card.h - 51)};
+    text(photo_card.x + inset, photo_card.y + 25, "Photo preview", ink, photo_card.w - 132, Font::Body);
+    if (count)
+        button({photo_card.x + photo_card.w - 116, photo_card.y + 6, 104, 28}, copied_ ? "Copied" : "Copy result",
+               "copy-result", copied_ ? 2 : 0, content_enabled_ && !busy, Font::Small);
+    const bool preview_focused = picker_enabled && keyboard_focus_ == "image-photo";
+    if (preview_focused)
+        scene_.box({preview.x - 2, preview.y - 2, preview.w + 4, preview.h + 4}, accent, 9);
+    if (s.search_photo) {
+        std::vector<Box> boxes;
+        for (int i = 0; i < count; ++i) {
+            const auto& face = s.photo_search->faces[i];
+            boxes.push_back({face.x, face.y, face.width, face.height, "#" + std::to_string(i + 1),
+                             face.matched(), {}, i == selected_image_face_});
+        }
+        picture(preview, s.search_photo.get(), nullptr, false, boxes);
+    } else {
+        scene_.box(preview, picker_enabled && preview.contains(pointer_x_, pointer_y_) ? tint : 0xf0f5f4, 8);
+        const int cx = preview.x + preview.w / 2, cy = preview.y + preview.h / 2;
+        if (!busy) homeFeatureIcon(scene_, "image-search", cx, cy - 16, accent);
+        text(preview.x + 8, cy + 16, busy ? "Searching..." : "Click here to choose a photo",
+             accent, preview.w - 16, Font::Body, true);
     }
-    if (s.search_photo) picture(preview, s.search_photo.get(), nullptr, false, boxes);
-    else empty(preview, s.photo_search_busy ? "Searching photo..." : "Choose a photo to search", "Browse to select a local photo. No camera needed.");
-    imagePhotoControls(preview,s,picker_enabled);
-    card({sx, y, side, h});
-    if (count) {
-        const auto& selected = s.photo_search->faces[selected_image_face_];
-        const bool technical_error = (selected.capture_status != HIFACE_STATUS_OK && selected.capture_status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) || selected.search_status != HIFACE_STATUS_OK;
-        const uint32_t tone = selected.matched() ? accent : technical_error ? danger : 0x9b6b16;
-        const int top = desktop ? y+44 : y+h-92, dx=desktop?sx+16:b.x+16, dw=desktop?side-32:w-32;
-        if(!desktop)scene_.box({dx, top-5, dw, 1}, border);
-        const std::string selected_status = selected.matched() ? "Matched" : technical_error ? "Error" : selected.capture_status == HIFACE_STATUS_IMAGE_FACE_TOO_SMALL ? "Small face" : "No match";
-        text(dx, top+14, "Face " + std::to_string(selected_image_face_+1) + " of " + std::to_string(count) + "  /  " + selected_status, tone, dw, Font::Small);
-        wrap(dx, top+38, selected.label, ink, dw, 2);
-        const auto metadata = selected.matched() ? "Group: " + (selected.matches.front().group.empty() ? "-" : selected.matches.front().group) + "   Tag: " + (selected.matches.front().tag.empty() ? "-" : selected.matches.front().tag) : "Click a thumbnail or use arrow keys to select a face.";
-        text(dx, top+77, metadata, muted, dw, Font::Small);
+    controls_.push_back({preview, "image-photo", "", picker_enabled, 0, "Choose a photo"});
+    if (!count) return;
+
+    const Rect results{wide ? x + photo_card.w + 12 : x, wide ? top : top + photo_card.h + 12,
+                       wide ? result_width : width, wide ? height : result_height};
+    image_result_area_ = results;
+    card(results);
+    const auto tone = [](const ImageFaceMatch& face) -> uint32_t {
+        if (face.matched()) return accent;
+        if (face.search_status != HIFACE_STATUS_OK ||
+            (face.capture_status != HIFACE_STATUS_OK && face.capture_status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL)) return danger;
+        return 0x9b6b16;
+    };
+    const auto& selected = s.photo_search->faces[selected_image_face_];
+    const auto state_label = selected.matched() ? "Matched" : tone(selected) == danger ? "Error" :
+        selected.capture_status == HIFACE_STATUS_IMAGE_FACE_TOO_SMALL ? "Small face" : "No match";
+    const int left = results.x + inset, available = results.w - 2 * inset;
+    text(left, results.y + 22, "Face " + std::to_string(selected_image_face_ + 1) + " of " + std::to_string(count),
+         ink, available - 88, Font::Body);
+    text(left + available - 84, results.y + 22, state_label, tone(selected), 84, Font::Small, true);
+    if (selected.matched()) {
+        const auto& match = selected.matches.front();
+        const auto score = number(match.similarity * 100, 2) + "%";
+        const int score_width = measure_(score, Font::Body);
+        text(left, results.y + 45, match.id, ink, available - score_width - gap, Font::Body);
+        text(left + available - score_width, results.y + 45, score, accent, score_width, Font::Body);
+        text(left, results.y + 64, "Group: " + (match.group.empty() ? "-" : match.group) +
+             "   Tag: " + (match.tag.empty() ? "-" : match.tag), muted, available, Font::Small);
+    } else text(left, results.y + 45, selected.label, ink, available, Font::Body);
+
+    constexpr int tile_top = 76, pager_space = 40;
+    const int tile_room = std::max(1, results.h - tile_top - pager_space);
+    const int tile_height = std::min(wide ? 54 : 58, tile_room);
+    const int page_size = image_face_page_size_ = wide ? std::max(1, (tile_room + gap) / (tile_height + gap))
+                                                      : std::max(1, (available + gap) / 106);
+    const int first = selected_image_face_ - selected_image_face_ % page_size;
+    const int end = std::min(count, first + page_size);
+    const int tile_width = wide ? available : (available - gap * (page_size - 1)) / page_size;
+    for (int i = first; i < end; ++i) {
+        const auto& face = s.photo_search->faces[i];
+        const int position = i - first;
+        const Rect tile{left + (wide ? 0 : position * (tile_width + gap)),
+                        results.y + tile_top + (wide ? position * (tile_height + gap) : 0), tile_width, tile_height};
+        const auto action = "image-face:" + std::to_string(i);
+        const bool active = i == selected_image_face_;
+        scene_.box(tile, active || keyboard_focus_ == action ? accent : border, 8);
+        scene_.box({tile.x + 1, tile.y + 1, tile.w - 2, tile.h - 2},
+                   active || tile.contains(pointer_x_, pointer_y_) ? tint : surface, 7);
+        const int photo_size = std::min(40, tile.h - 8);
+        const bool thumbnail = tile.w >= 98 && !face.preview.rgba.empty();
+        if (thumbnail) picture({tile.x + 5, tile.y + (tile.h - photo_size) / 2, photo_size, photo_size}, &face.preview, nullptr, false, {});
+        const int label_x = tile.x + (thumbnail ? photo_size + 10 : 9);
+        const auto label = "Face " + std::to_string(i + 1);
+        text(label_x, tile.y + (wide ? 21 : tile.h / 2 + 4), label, ink, tile.x + tile.w - label_x - 5, Font::Small);
+        if (wide)
+            text(label_x, tile.y + 41, face.matched() ? face.matches.front().id : face.label,
+                 tone(face), tile.x + tile.w - label_x - 5, Font::Small);
+        controls_.push_back({tile, action, "", content_enabled_, 0, label});
     }
-    text(sx + 16, y + 28, "Faces: " + std::to_string(count), ink, 106);
-    text(sx + 128, y + 28, "Matched: " + std::to_string(s.photo_search ? s.photo_search->matched : 0), accent, side - 144, Font::Small);
-    if (!count) {
-        wrap(sx + 16, y + 75, s.photo_search_busy ? "Detecting faces and searching the library. You can choose another photo or cancel." : s.photo_search ? "No faces found. Try a clear, upright photo." : "Choose one photo to search every detected face.", muted, side - 32, 5);
-        if (s.photo_search && s.photo_search->library_count == 0) wrap(sx + 16, y + 186, "Your library is empty. Open Face library to enroll or import features.", 0x9b6b16, side - 32, 4, Font::Small);
-        return;
+    if (count > page_size) {
+        const int y = results.y + results.h - 33;
+        button({left, y, 74, 27}, "Previous", "image-faces-prev", 0, content_enabled_ && first > 0, Font::Small);
+        button({left + available - 66, y, 66, 27}, "Next", "image-faces-next", 0, content_enabled_ && end < count, Font::Small);
     }
-    for (int i = image_face_offset_; i < std::min(count, image_face_offset_ + image_face_rows_); ++i) {
-        const auto& f = s.photo_search->faces[i]; const Rect row{sx + 12, y + 48 + details_height + (i-image_face_offset_) * 76, side - 24, 70};
-        const bool selected = i == selected_image_face_;
-        const bool failed = (f.capture_status != HIFACE_STATUS_OK && f.capture_status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) || f.search_status != HIFACE_STATUS_OK;
-        const uint32_t tone = f.matched() ? accent : failed ? danger : 0x9b6b16;
-        scene_.box(row, selected || keyboard_focus_ == "image-face:" + std::to_string(i) ? accent : border, 8);
-        scene_.box({row.x+1, row.y+1, row.w-2, row.h-2}, selected ? tint : row.contains(pointer_x_,pointer_y_) ? 0xf2f7f5 : surface, 7);
-        if (!f.preview.rgba.empty()) picture({row.x+7, row.y+7, 56, 56}, &f.preview, nullptr, false, {});
-        else { scene_.box({row.x+7, row.y+7, 56, 56}, 0xe9edf2, 6); text(row.x+29, row.y+42, "?", muted, 22); }
-        text(row.x+73, row.y+20, "Face " + std::to_string(i+1), muted, 64, Font::Small);
-        scene_.box({row.x+row.w-82,row.y+7,74,18}, f.matched() ? tint : failed ? 0xffeeeb : 0xfff4dc, 4);
-        text(row.x+row.w-77,row.y+20,f.matched() ? "Matched" : failed ? "Error" : f.capture_status==HIFACE_STATUS_IMAGE_FACE_TOO_SMALL ? "Small face" : "No match",tone,64,Font::Small);
-        wrap(row.x+73, row.y+40, f.label, tone, row.w-83, 2, Font::Small);
-        controls_.push_back({row, "image-face:" + std::to_string(i), "", content_enabled_});
-    }
-    button({sx+12, y+h-36, 76, 26}, "Previous", "image-faces-prev:" + std::to_string(image_face_rows_), 0, content_enabled_ && image_face_offset_ > 0);
-    text(sx+98, y+h-18, std::to_string(image_face_offset_+1) + "-" + std::to_string(std::min(count,image_face_offset_+image_face_rows_)) + " / " + std::to_string(count), muted, 68, Font::Small);
-    button({sx+side-80, y+h-36, 68, 26}, "Next", "image-faces-next:" + std::to_string(image_face_rows_), 0, content_enabled_ && image_face_offset_+image_face_rows_ < count);
 }
 void DemoUi::library(const ViewState& s, Rect b) {
-    if (s.gallery_revision != library_revision_) { library_revision_=s.gallery_revision;library_scroll_=0;library_more_pending_=library_clear_pending_=false; }
-    if (library_more_pending_ && s.gallery_attempt > library_attempt_ && !s.busy) library_more_pending_=false;
-    if (s.gallery_query_id.empty()) library_clear_pending_=false;
-    if (library_menu_) {
-        card({b.x+b.w-340,b.y,340,256});
-        const int x=b.x+b.w-324;
-        button({x,b.y+16,308,36},"Enroll a face","page:enrollment",1,content_enabled_);
-        button({x,b.y+62,308,36},"Refresh","library-refresh",0,content_enabled_);
-        button({x,b.y+108,308,36},"Import synthetic features (10k)","import-demo",0,content_enabled_ && !s.demo_features.empty());
-        button({x,b.y+154,308,36},"Import local image folder","library-import-images",0,content_enabled_);
-        button({x,b.y+200,308,36},"Import / export HF1 files","library:transfer",0,content_enabled_);
-        return;
+    if (s.gallery_revision != library_revision_) {
+        library_revision_ = s.gallery_revision;
+        library_scroll_ = 0;
+        library_more_pending_ = library_clear_pending_ = false;
     }
-    if (library_tab_ == "transfer") {
-        card({b.x, b.y, b.w, b.h}); text(b.x + 20, b.y + 32, "Move your face library", ink, b.w - 40);
-        wrap(b.x + 20, b.y + 57, "Import Android-compatible HF1 JSON or a local image folder. Export keeps the original HF1 features.", muted, b.w - 40, 2, Font::Small);
-        field({b.x + 20, b.y + 94, b.w - 132, 56}, "exchange-path", "JSON file or image directory", s.data_directory + "/features.json", !s.importing && !s.busy);
-        button({b.x + b.w - 96, b.y + 115, 76, 34}, "Browse", "browse:exchange-path", 0, content_enabled_);
-        const bool path = !values_["exchange-path"].empty(); const int bw = (b.w - 56) / 3;
-        button({b.x + 20, b.y + 172, bw, 36}, "Import HF1 JSON", "import-features", 1, content_enabled_ && path);
-        button({b.x + 28 + bw, b.y + 172, bw, 36}, "Import image folder", "import-images", 0, content_enabled_ && path);
-        button({b.x + 36 + bw * 2, b.y + 172, bw, 36}, "Export all JSON", "export", 0, content_enabled_ && path);
-        const int py = b.y + 240; text(b.x + 20, py, s.importing ? "Import in progress" : "Import progress", ink, b.w - 40);
+    if (library_more_pending_ && s.gallery_attempt > library_attempt_ && !s.busy) library_more_pending_ = false;
+    if (s.gallery_query_id.empty()) library_clear_pending_ = false;
+    const int width = std::min(b.w, 1120);
+    b.x += (b.w - width) / 2;
+    b.w = width;
+    const int right = b.x + b.w, bottom = b.y + b.h;
+    const bool enabled = content_enabled_ && !library_menu_;
+    const bool exchange_feedback = s.status.rfind("Import ", 0) == 0 ||
+        s.status.rfind("Completed: Import ", 0) == 0 || s.status.rfind("Exported HF1 JSON:", 0) == 0;
+    const auto import_progress = [&](Rect panel) {
+        card(panel);
+        const int x = panel.x + 14, w = panel.w - 28;
+        text(x, panel.y + 25, "Import in progress", ink, w - 132);
+        const std::string progress = std::to_string(s.import_processed) + " / " + std::to_string(s.import_total) +
+            " processed   ·   " + std::to_string(s.import_saved) + " saved   ·   " + std::to_string(s.import_failed) + " skipped";
+        text(x, panel.y + 58, progress, muted, w, Font::Small);
         const double fraction = s.import_total ? std::min(1.0, double(s.import_processed) / s.import_total) : 0;
-        scene_.box({b.x + 20, py + 18, b.w - 40, 8}, 0xe9eef1, 4); if (fraction > 0) scene_.box({b.x + 20, py + 18, int((b.w - 40) * fraction), 8}, accent, 4);
-        text(b.x + 20, py + 56, std::to_string(s.import_processed) + " / " + std::to_string(s.import_total) + " processed   |   Saved " + std::to_string(s.import_saved) + "   Skipped " + std::to_string(s.import_failed), muted, b.w - 40, Font::Small);
-        button({b.x + 20, py + 76, 154, 34}, "Stop import", "cancel-import", 3, s.importing && !s.busy);
-        if (!s.demo_features.empty()) button({b.x + 190, py + 76, 210, 34}, "Synthetic sample (10k)", "import-demo", 0, content_enabled_);
-        if (b.h > 408) wrap(b.x + 20, b.y + b.h - 42, "Imports add or replace matching IDs; stopping preserves completed batches. Export writes the complete library, even during an ID lookup.", muted, b.w - 40, 2, Font::Small);
+        scene_.box({x, panel.y + 70, w, 8}, border, 4);
+        if (fraction > 0) scene_.box({x, panel.y + 70, int(w * fraction), 8}, accent, 4);
+        button({panel.x + panel.w - 126, panel.y + 10, 112, 34}, "Stop import", "cancel-import", 3, !s.busy);
+    };
+    if (library_tab_ == "transfer") {
+        const bool compact = b.w < 450;
+        const int x = b.x + 16, w = b.w - 32;
+        card({b.x, b.y, b.w, compact ? 200 : 154});
+        wrap(x, b.y + 25, "Use an HF1 JSON file or an image folder. Export includes the entire library.", muted, w, 2, Font::Small);
+        field({x, b.y + 48, w - 94, 55}, "exchange-path", "File or folder path", s.data_directory + "/features.json", enabled);
+        button({right - 100, b.y + 69, 84, 34}, "Browse", "browse:exchange-path", 0, enabled);
+        const bool has_path = !trimText(values_["exchange-path"]).empty();
+        const int action_width = (w - (compact ? 8 : 16)) / (compact ? 2 : 3);
+        const int action_y = b.y + 108;
+        button({x, action_y, action_width, 40}, "Import JSON", "import-features", 1, enabled && has_path);
+        button({x + action_width + 8, action_y, action_width, 40}, "Export JSON", "export", 0, enabled && has_path);
+        button({compact ? x : x + 2 * (action_width + 8), compact ? action_y + 46 : action_y,
+                compact ? w : action_width, 40}, "Import images", "import-images", 0, enabled && has_path);
+        const int feedback_y = b.y + (compact ? 212 : 166);
+        if (s.importing) import_progress({b.x, feedback_y, b.w, 92});
+        else if (s.failed || !notice_.empty() || exchange_feedback)
+            wrap(x, feedback_y + 18, !notice_.empty() ? friendly(notice_) : s.failed ? errorPresentation(s).summary : s.status,
+                 s.failed || !notice_.empty() ? danger : accent, w, 3, Font::Body);
         return;
     }
 
-    card({b.x,b.y,b.w,78});
-    field({b.x+16,b.y+8,b.w-208,56},"query-id","Exact Face ID","",content_enabled_);
-    button({b.x+b.w-184,b.y+29,72,34},"Clear","gallery-clear",0,content_enabled_ && !values_["query-id"].empty());
-    button({b.x+b.w-104,b.y+29,88,34},"Find","gallery-load",1,content_enabled_);
-    std::string summary=s.gallery_query_id.empty()?"Total: "+std::to_string(s.count)+" faces":"Exact ID lookup";
-    if(!s.importing && s.status.rfind("Import ",0)==0)summary+=" | "+s.status;
-    else if(s.status.rfind("Metadata updated:",0)==0)summary+=" | Metadata saved";
-    else if(s.status.rfind("Deleted ",0)==0)summary+=" | "+s.status;
-    text(b.x+12,b.y+101,s.busy ? "Loading faces..." : s.failed ? friendly(s.status) : summary,s.failed?danger:muted,b.w-24,Font::Small);
-    library_area_={b.x,b.y+118,b.w,b.h-118};
+    const auto header_controls = controls_.size();
+    card({b.x, b.y, b.w, 104});
+    const bool lookup = !s.gallery_query_id.empty();
+    field({b.x + 14, b.y + 8, b.w - 188, 56}, "query-id", "Exact Face ID", "", enabled);
+    button({right - 166, b.y + 29, 68, 36}, "Clear", "gallery-clear", 0, enabled && (!values_["query-id"].empty() || lookup));
+    button({right - 90, b.y + 29, 76, 36}, "Find", "gallery-load", 1, enabled);
+    const int loaded = int(s.gallery.size());
+    std::string summary = lookup ? (loaded ? "Face ID match" : "No matching Face ID") : std::to_string(s.count) + " faces";
+    if (!s.importing && exchange_feedback) summary = s.status;
+    else if (s.status.rfind("Metadata updated:", 0) == 0) summary += "  ·  Changes saved";
+    else if (s.status.rfind("Deleted ", 0) == 0) summary += "  ·  " + s.status;
+    const std::string status = !notice_.empty() ? friendly(notice_) : s.failed ? errorPresentation(s).summary :
+        s.busy ? library_more_pending_ ? "Loading more faces..." : "Loading faces..." : summary;
+    const auto status_color = s.failed || !notice_.empty() ? danger : lookup && loaded && !s.busy ? accent : muted;
+    scene_.box({b.x + 14, b.y + 75, b.w - 28, 1}, border);
+    text(b.x + 14, b.y + 93, status, status_color, b.w - 28, Font::Small);
+
+    int list_top = b.y + 116;
     if (s.importing) {
-        card({b.x,library_area_.y,b.w,112});
-        text(b.x+16,library_area_.y+26,"Import in progress",ink,b.w-180);
-        text(b.x+16,library_area_.y+52,std::to_string(s.import_processed)+" / "+std::to_string(s.import_total)+" processed; saved "+std::to_string(s.import_saved)+", skipped "+std::to_string(s.import_failed),muted,b.w-32,Font::Small);
-        const int progress=s.import_total?int(double(b.w-32)*std::min(1.0,double(s.import_processed)/s.import_total)):0;
-        scene_.box({b.x+16,library_area_.y+70,b.w-32,8},border,4);if(progress)scene_.box({b.x+16,library_area_.y+70,progress,8},accent,4);
-        button({b.x+b.w-160,library_area_.y+14,144,34},"Stop import","cancel-import",3,!s.busy);
-        library_area_.y+=124;library_area_.h-=124;
+        import_progress({b.x, list_top, b.w, 92});
+        list_top += 102;
     }
-    const bool table = !embeddedDisplay();
-    const int row_step = table ? 52 : 98;
-    const int id_width = (b.w-368)*40/100, group_width = (b.w-368)*28/100, tag_width = b.w-368-id_width-group_width;
-    if (table) {
-        text(b.x+12,library_area_.y+18,"Face ID",muted,id_width,Font::Small);
-        text(b.x+12+id_width,library_area_.y+18,"Group",muted,group_width,Font::Small);
-        text(b.x+12+id_width+group_width,library_area_.y+18,"Tag",muted,tag_width,Font::Small);
-        text(b.x+b.w-344,library_area_.y+18,"Updated",muted,164,Font::Small);
-        library_area_.y+=30;library_area_.h-=30;
+    const bool table = !embeddedDisplay() && b.w >= 764;
+    const bool stacked = b.w < 418;
+    const int row_step = table ? 48 : stacked ? 105 : 94;
+    constexpr int header_height = 34, footer_height = 44, actions_width = 170;
+    const int id_x = b.x + 56, actions_x = right - actions_width;
+    const int date_x = actions_x - 156, data_width = date_x - id_x - 10;
+    const int group_x = id_x + data_width * 45 / 100, tag_x = id_x + data_width * 73 / 100;
+    const Rect list{b.x, list_top, b.w, std::max(1, bottom - list_top)};
+    card(list);
+    if (table && loaded) {
+        scene_.box({b.x + 1, list.y + 1, b.w - 2, header_height}, tint, 8);
+        text(id_x, list.y + 23, "Face ID", accent, group_x - id_x, Font::Small);
+        text(group_x, list.y + 23, "Group", accent, tag_x - group_x, Font::Small);
+        text(tag_x, list.y + 23, "Tag", accent, date_x - tag_x, Font::Small);
+        text(date_x, list.y + 23, "Updated", accent, actions_x - date_x, Font::Small);
+        list_top += header_height;
     }
-    gallery_rows_=std::max(1,(library_area_.h-38)/row_step);
-    const int loaded=int(s.gallery.size()), max_scroll=std::max(0,loaded-gallery_rows_);
-    library_scroll_=std::clamp(library_scroll_,0,max_scroll);
+    library_area_ = {b.x + 1, list_top, b.w - 2, std::max(1, bottom - footer_height - list_top)};
+    gallery_rows_ = std::max(1, library_area_.h / row_step);
+    const int max_scroll = std::max(0, loaded - gallery_rows_);
+    library_scroll_ = std::clamp(library_scroll_, 0, max_scroll);
+    const int visible_end = std::min(loaded, library_scroll_ + gallery_rows_);
+    const auto previous_clip = scene_.clip;
+    scene_.clip = previous_clip.intersect(library_area_);
     if (!loaded) {
-        const int y=library_area_.y+std::max(28,(library_area_.h-110)/2);
-        text(b.x+24,y,s.busy?"Loading faces...":s.failed?"Unable to load the library":!s.gallery_query_id.empty()?"This ID was not found":"No faces yet",s.failed?danger:ink,b.w-48,Font::Large);
-        wrap(b.x+24,y+38,s.failed?"Open Menu and Refresh to try again.":!s.gallery_query_id.empty()?"Check the full ID, or clear the search to see all faces.":"Enroll a face, import local photos, or use Menu for HF1 exchange.",muted,b.w-48,3);
-        if(!s.busy && !s.failed && !s.importing && s.gallery_query_id.empty()) {
-            button({b.x+24,y+110,180,38},"Enroll a face","page:enrollment",1,content_enabled_);
-            button({b.x+216,y+110,200,38},"Import images","library-import-images",0,content_enabled_);
+        const int y = list_top + std::clamp((library_area_.h - 96) / 2, 24, 92);
+        if (!s.busy && !s.failed && !lookup && library_area_.h >= 200) {
+            const int center = b.x + b.w / 2;
+            scene_.box({center - 18, y - 54, 36, 36}, tint, 10);
+            homeFeatureIcon(scene_, "recognition", center, y - 36, accent);
+        }
+        text(b.x + 14, y, s.busy ? "Loading faces..." : s.failed ? "Unable to load the library" :
+             lookup ? "This ID was not found" : "No faces yet", s.failed ? danger : ink, b.w - 28, Font::LargeBold, true);
+        const std::string hint = s.failed ? "Refresh to try again." : lookup ? "Check the exact Face ID or clear the lookup." :
+            "Add a face or import from a local image folder.";
+        if (!s.busy) text(b.x + 14, y + 26, hint, muted, b.w - 28, Font::Small, true);
+        if (!s.busy && !s.importing && (s.failed || !lookup)) {
+            button({b.x + (b.w - 138) / 2, y + 40, 138, 38}, s.failed ? "Refresh" : "Import images",
+                   s.failed ? "library-refresh" : "library-import-images", 0, enabled);
         }
     }
-    for(int i=library_scroll_;i<std::min(loaded,library_scroll_+gallery_rows_);++i) {
-        const auto& person=s.gallery[i];const Rect row{b.x,library_area_.y+(i-library_scroll_)*row_step,b.w,row_step-8};card(row);
-        if (table) {
-            if (person.photo) scene_.image({row.x+8,row.y+5,32,32},person.photo->rgba.data(),person.photo->width,person.photo->height,false);
-            text(row.x+48,row.y+27,person.id,ink,id_width-48);
-            text(row.x+12+id_width,row.y+27,person.group.empty()?"-":person.group,muted,group_width-12,Font::Small);
-            text(row.x+12+id_width+group_width,row.y+27,person.tag.empty()?"-":person.tag,muted,tag_width-12,Font::Small);
-            std::string updated="-";
-            if(person.updated>0){const time_t seconds=person.updated/1000;std::tm date{};char buffer[32]{};if(localtime_r(&seconds,&date)&&std::strftime(buffer,sizeof(buffer),"%Y-%m-%d %H:%M",&date))updated=buffer;}
-            text(row.x+row.w-344,row.y+27,updated,muted,164,Font::Small);
-            button({row.x+row.w-170,row.y+6,72,32},"Edit","gallery-edit:"+person.id,0,content_enabled_);
-            button({row.x+row.w-90,row.y+6,78,32},"Delete","gallery-delete:"+person.id,3,content_enabled_);
-            continue;
-        }
-        if (person.photo) scene_.image({row.x+14,row.y+23,40,40},person.photo->rgba.data(),person.photo->width,person.photo->height,false);
+    for (int i = library_scroll_; i < visible_end; ++i) {
+        const auto& person = s.gallery[i];
+        const Rect row{library_area_.x, library_area_.y + (i - library_scroll_) * row_step, library_area_.w, row_step};
+        scene_.box(row, row.contains(pointer_x_, pointer_y_) ? 0xedf5f1 : i % 2 ? 0xf8faf9 : surface);
+        scene_.box({row.x + 12, row.y + row.h - 1, row.w - 24, 1}, border);
+        const int avatar_size = table ? 30 : 42;
+        const Rect avatar{row.x + 12, row.y + (table ? 9 : 14), avatar_size, avatar_size};
+        if (person.photo) picture(avatar, person.photo.get(), nullptr, false, {});
         else {
-            scene_.box({row.x+14,row.y+23,40,40},tint,20);
-            scene_.box({row.x+28,row.y+31,12,12},accent,6);scene_.box({row.x+23,row.y+46,22,12},accent,6);
+            scene_.box(avatar, tint, 10);
+            homeFeatureIcon(scene_, "recognition", avatar.x + avatar_size / 2, avatar.y + avatar_size / 2, accent);
         }
-        wrap(row.x+70,row.y+26,person.id,ink,row.w-248,2);
-        const std::string metadata="Group: "+(person.group.empty()?"Ungrouped":person.group)+(person.tag.empty()?"":"  |  Tag: "+person.tag);
-        text(row.x+70,row.y+72,metadata,muted,row.w-248,Font::Small);
-        button({row.x+row.w-170,row.y+24,72,40},"Edit","gallery-edit:"+person.id,0,content_enabled_);
-        button({row.x+row.w-90,row.y+24,78,40},"Delete","gallery-delete:"+person.id,3,content_enabled_);
+        if (table) {
+            text(id_x, row.y + 30, person.id, ink, group_x - id_x - 10, Font::Caption);
+            text(group_x, row.y + 30, person.group.empty() ? "—" : person.group, muted, tag_x - group_x - 10, Font::Small);
+            text(tag_x, row.y + 30, person.tag.empty() ? "—" : person.tag, muted, date_x - tag_x - 10, Font::Small);
+            std::string updated = "—";
+            if (person.updated > 0) {
+                const time_t seconds = person.updated / 1000;
+                std::tm date{};
+                char buffer[32]{};
+                if (localtime_r(&seconds, &date) && std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M", &date))
+                    updated = buffer;
+            }
+            text(date_x, row.y + 30, updated, muted, actions_x - date_x - 10, Font::Small);
+        } else {
+            const int x = row.x + 66, w = (stacked ? right - 14 : actions_x - 10) - x;
+            text(x, row.y + 30, person.id, ink, w, Font::Caption);
+            const auto group = person.group.empty() ? "Ungrouped" : "Group: " + person.group;
+            const auto tag = person.tag.empty() ? "" : "  ·  Tag: " + person.tag;
+            text(x, row.y + 52, group + tag, muted, w, Font::Small);
+        }
+        const int action_y = row.y + (table ? 7 : stacked ? 58 : 25);
+        const int action_height = table ? 34 : 42;
+        button({actions_x, action_y, 72, action_height}, "Edit", "gallery-edit:" + person.id, 0, enabled);
+        button({right - 90, action_y, 78, action_height}, "Delete", "gallery-delete:" + person.id, 3, enabled);
     }
-    if (loaded) text(b.x+12,library_area_.y+library_area_.h-12,std::to_string(loaded)+" loaded  |  Scroll or drag to browse",muted,b.w-174,Font::Small);
-    if (s.gallery_has_more || library_more_pending_) button({b.x+b.w-150,library_area_.y+library_area_.h-34,150,30},library_more_pending_?"Loading...":"Load more","gallery-more",0,content_enabled_ && !library_more_pending_);
+    scene_.clip = previous_clip;
     if (max_scroll) {
-        const int track=std::max(1,library_area_.h-40),thumb=std::max(24,track*gallery_rows_/loaded);
-        scene_.box({b.x+b.w-4,library_area_.y+(track-thumb)*library_scroll_/max_scroll,3,thumb},0xb9c4c1,2);
+        const int track = library_area_.h;
+        const int thumb = std::clamp(track * gallery_rows_ / loaded, std::min(24, track), track);
+        const int offset = (track - thumb) * library_scroll_ / max_scroll;
+        scene_.box({right + 5, library_area_.y + offset, 3, thumb}, 0x789b99, 2);
     }
-    if (!s.gallery_query_id.empty() && trimText(values_["query-id"]).empty() && !s.busy && !s.importing && !library_clear_pending_ && !metadata_dialog_ && !confirming_ && !browsing_) {
-        library_clear_pending_=true;emit("gallery",{"0","","",""});
-    } else if (loaded && library_scroll_+gallery_rows_>=loaded-10 && !s.failed) loadMoreGallery(s);
+    if (loaded) {
+        scene_.box({b.x + 1, bottom - footer_height, b.w - 2, 1}, border);
+        text(b.x + 12, bottom - 17, std::to_string(library_scroll_ + 1) + "–" + std::to_string(visible_end) +
+             " of " + std::to_string(loaded) + (s.gallery_has_more ? " loaded" : ""), muted, b.w - 148, Font::Small);
+        if (s.gallery_has_more || library_more_pending_)
+            button({right - 130, bottom - 38, 118, 32}, library_more_pending_ ? "Loading..." : "Load more",
+                   "gallery-more", 0, enabled && !library_more_pending_);
+    }
+
+    if (library_menu_) {
+        controls_.resize(header_controls);
+        const int menu_width = std::min(324, b.w);
+        const Rect menu{right - menu_width, b.y, menu_width, 207};
+        card(menu);
+        const int x = menu.x + 10, w = menu.w - 20;
+        button({x, menu.y + 10, w, 40}, "Refresh list", "library-refresh", 0, content_enabled_);
+        button({x, menu.y + 59, w, 40}, "Import image folder", "library-import-images", 0, content_enabled_);
+        button({x, menu.y + 108, w, 40}, "Import / export HF1 JSON", "library:transfer", 0, content_enabled_);
+        button({x, menu.y + 157, w, 40}, "Import synthetic features (10k)", "import-demo", 0,
+               content_enabled_ && !s.demo_features.empty(), Font::Small);
+        return;
+    }
+    if (lookup && trimText(values_["query-id"]).empty() && !s.busy && !s.importing && !library_clear_pending_ &&
+        !metadata_dialog_ && !confirming_ && !browsing_) {
+        library_clear_pending_ = true;
+        emit("gallery", {"0", "", "", ""});
+    } else if (loaded && visible_end >= loaded - 10 && !s.failed) loadMoreGallery(s);
 }
 void DemoUi::references(const ViewState& s, Rect b) {
     card(b);
@@ -1103,7 +1484,11 @@ void DemoUi::references(const ViewState& s, Rect b) {
     button({b.x + b.w - 120, b.y + b.h - 52, 100, 32}, "Next", "references-next:" + std::to_string(rows), 0, reference_offset_ + rows < int(s.captured_faces.size()));
     text(b.x+140,b.y+b.h-30,std::to_string(reference_offset_+1)+"-"+std::to_string(std::min(int(s.captured_faces.size()),reference_offset_+rows))+" / "+std::to_string(s.captured_faces.size()),muted,b.w-280,Font::Small,true);
 }
-void DemoUi::resetDraft(const DemoSettings& settings) { for (const auto& f : settingsFields(settings)) values_["setting:" + f.key] = f.value; invalid_field_.clear(); }
+void DemoUi::resetDraft(const DemoSettings& settings) {
+    for (const auto& f : settingsFields(settings)) values_["setting:" + f.key] = f.value;
+    invalid_field_.clear();
+    search_single_liveness_.reset();
+}
 bool DemoUi::settingVisible(const std::string& key) const {
     if (key == "camera_default_device") return false;
     if (page_ == "camera-settings") return key=="ui_rotation"?embeddedDisplay():sdkSetting(key);
@@ -1111,174 +1496,290 @@ bool DemoUi::settingVisible(const std::string& key) const {
     // drafts are saved separately and must never be applied by this action.
     if (page_ == RgbIrSearchPage::route) return key == "ui_rotation";
     if (settings_tab_ == "detection") return key == "detection_faces" || key == "detailed";
-    if (settings_tab_ == "search") return key.rfind("search_", 0) == 0 || key == "group" || key == "tag";
-    return settings_tab_ == "verification" ? key.rfind("verification_", 0) == 0
-        : key == "actions" || key == "allow_multiple" || key == "random_actions";
+    if (settings_tab_ == "search") {
+        if (key == "search_faces") return values_.at("setting:search_multi") == "1";
+        return key.rfind("search_", 0) == 0 || key == "group" || key == "tag";
+    }
+    return false;
 }
 bool DemoUi::settingsDirty(const ViewState& state) const { for (const auto& f : settingsFields(state.settings)) { const auto it = values_.find("setting:" + f.key); if (settingVisible(f.key) && it != values_.end() && it->second != f.value) return true; } return false; }
+void DemoUi::settingsScrollbar(int content_height) {
+    if (!settings_max_scroll_) return;
+    const auto viewport = settings_viewport_;
+    const int height = viewport.h;
+    const int thumb = std::clamp(height * height / content_height, std::min(24, height), height);
+    const int x = viewport.x + viewport.w + 5, offset = (height - thumb) * settings_scroll_ / settings_max_scroll_;
+    scene_.box({x, viewport.y, 3, height}, border, 2);
+    scene_.box({x, viewport.y + offset, 3, thumb}, 0x789b99, 2);
+}
+void DemoUi::settingsFooter(Rect bounds, const ViewState& state, const std::string& validation, bool can_restore_defaults) {
+    const bool compact = bounds.w < compact_settings_width;
+    const bool sdk = page_ == "camera-settings", search = !sdk && settings_tab_ == "search";
+    const bool enabled = content_enabled_ && !settings_pending_;
+    const bool failed = state.failed && !settings_pending_, dirty = settingsDirty(state);
+    const char* ready = sdk && state.status.rfind("Settings saved.", 0) != 0 ? "Common options save automatically." :
+        search && search_was_paused_ ? "Search will stay paused" : "Settings saved.";
+    const std::string status = settings_pending_ ? "Saving settings..." : !validation.empty() ? validation :
+        !notice_.empty() ? friendly(notice_) : failed ? errorPresentation(state).summary : dirty ? "Unsaved changes" : ready;
+    const auto color = failed || !notice_.empty() ? danger : dirty ? 0x815513 : muted;
+
+    scene_.box({0, bounds.y, scene_.width, bounds.h}, surface);
+    scene_.box({0, bounds.y, scene_.width, 1}, border);
+    constexpr int gap = 12, action_height = 44;
+    const int right = bounds.x + bounds.w, action_y = bounds.y + (compact ? 48 : 15);
+    const int action_w = compact ? (bounds.w - gap) / 2 : 148;
+    const int apply_x = right - action_w, reset_x = apply_x - gap - action_w;
+    const int status_y = bounds.y + (compact ? 23 : 31);
+    const int status_right = (compact ? right : reset_x - gap) - (failed ? 88 : 0);
+    wrap(bounds.x, status_y, status, color, status_right - bounds.x, 2, Font::Small);
+    if (failed)
+        button({status_right + 10, status_y - 20, 78, 32}, "Details", "error-details", 0, true, Font::Small);
+    button({reset_x, action_y, action_w, action_height}, "Restore defaults", "settings-defaults", 0, enabled && can_restore_defaults);
+    button({apply_x, action_y, action_w, action_height}, settings_pending_ ? "Saving..." : sdk ? "Apply changes" : "Apply and return",
+           "settings-apply", 1, enabled && (dirty || search || (sdk && failed)));
+}
+void DemoUi::detectionSettings(const ViewState& s, Rect b) {
+    const bool desktop = !embeddedDisplay();
+    const int width = std::clamp(b.w - (desktop ? 48 : 32), 1, 980);
+    const int left = (b.w - width) / 2;
+    const Rect footer = settingsFooterBounds(b.h, left, width);
+    const bool enabled = content_enabled_ && !settings_pending_;
+    const int selected = std::stoi(values_.at(detection_faces_field));
+    const bool contours = values_.at("setting:detailed") == "1";
+    const DemoSettings defaults;
+
+    scene_.box(b, background);
+    const int header_height = navigationHeader("Live Detection settings", canNavigate(s), desktop);
+
+    constexpr int gap = 16, section_height = 222, inset = 14, choice_gap = 8;
+    constexpr int choice_top = 88, choice_height = 46, choice_step = choice_height + choice_gap;
+    const bool wide = width >= 760 || (width >= 568 && b.h <= 530);
+    const int top = header_height + 18;
+    Rect limits{left, top, wide ? (width - gap) / 2 : width, section_height};
+    Rect overlay{wide ? left + limits.w + gap : left, wide ? top : top + section_height + gap,
+                 wide ? width - gap - limits.w : width, section_height};
+    settings_viewport_ = {left, top, width, std::max(1, footer.y - top - 14)};
+    const int form_height = overlay.y + overlay.h - top + 2;
+    settings_max_scroll_ = std::max(0, form_height - settings_viewport_.h);
+
+    const auto selected_action = std::string(detection_limit_action) + std::to_string(selected);
+    if (keyboard_focus_ == selected_action || keyboard_focus_ == detection_contours_action) {
+        const bool limit = keyboard_focus_ == selected_action;
+        const int target = (limit ? limits.y + choice_top + (selected - 1) / detection_limit_columns * choice_step : overlay.y + 53) - top;
+        const int target_height = limit ? choice_height : overlay.h - 53;
+        settings_scroll_ = std::clamp(settings_scroll_,
+            target + std::min(target_height, settings_viewport_.h) - settings_viewport_.h, target);
+    }
+    settings_scroll_ = std::clamp(settings_scroll_, 0, settings_max_scroll_);
+    limits.y -= settings_scroll_;
+    overlay.y -= settings_scroll_;
+    const auto old_clip = scene_.clip;
+    scene_.clip = old_clip.intersect(settings_viewport_);
+    const auto heading = [&](Rect bounds, const char* title) {
+        card(bounds);
+        scene_.box({bounds.x + inset, bounds.y + 18, 4, 17}, accent, 2);
+        text(bounds.x + inset + 12, bounds.y + 33, title, ink, bounds.w - 2 * inset - 12, Font::LargeBold);
+    };
+    heading(limits, "Maximum faces");
+    wrap(limits.x + inset, limits.y + 58, "Limit the number of faces detected per frame.", muted,
+         limits.w - 2 * inset, 2, Font::Small);
+    const int usable = limits.w - 2 * inset - (detection_limit_columns - 1) * choice_gap;
+    for (int i = 0; i < HIFACE_MAX_FACES; ++i) {
+        const int column = i % detection_limit_columns;
+        const int start = column * usable / detection_limit_columns, end = (column + 1) * usable / detection_limit_columns;
+        const auto label = std::to_string(i + 1);
+        const Rect option{limits.x + inset + start + column * choice_gap,
+                          limits.y + choice_top + i / detection_limit_columns * choice_step, end - start, choice_height};
+        if (option.intersect(scene_.clip).h)
+            button(option, label, std::string(detection_limit_action) + label, selected == i + 1 ? 2 : 0, enabled, Font::LargeBold);
+    }
+
+    heading(overlay, "Preview overlay");
+    toggle(overlay.x + inset, overlay.y + 53, overlay.w - 2 * inset, "setting:detailed", "Show contours",
+           enabled, Font::Large);
+    const Rect example{overlay.x + inset, overlay.y + 110, overlay.w - 2 * inset, 94};
+    scene_.box(example, home_colors::canvas, 10);
+    const int face_x = example.x + 40, face_y = example.y + 47;
+    scanCorners(scene_, face_x, face_y, 0x4a7b7a);
+    if (contours) {
+        constexpr std::pair<int, int> outline[] = {{-17,-15},{-11,-22},{11,-22},{17,-15},{17,6},{10,17},{0,22},{-10,17},{-17,6},{-17,-15}};
+        for (size_t i = 1; i < std::size(outline); ++i)
+            scene_.line(face_x + outline[i-1].first, face_y + outline[i-1].second,
+                        face_x + outline[i].first, face_y + outline[i].second, home_colors::mint);
+        scene_.line(face_x - 6, face_y + 8, face_x + 6, face_y + 8, home_colors::mint);
+    }
+    for (const auto& [x, y] : {std::pair{-8,-6}, std::pair{8,-6}, std::pair{0,0}, std::pair{-6,8}, std::pair{6,8}})
+        scene_.dot(face_x + x, face_y + y, 4, home_colors::mint);
+    const char* overlay_label = contours ? "5 landmarks + contours" : "5 landmarks only";
+    const auto overlay_font = measure_(overlay_label, Font::Caption) <= example.w - 90 ? Font::Caption : Font::Body;
+    text(example.x + 78, example.y + 34, overlay_label, home_colors::text, example.w - 90, overlay_font);
+    wrap(example.x + 78, example.y + 58, "Contours show extra detail and use more CPU.",
+         home_colors::secondary, example.w - 90, 2, Font::Small);
+    scene_.clip = old_clip;
+    settingsScrollbar(form_height);
+    settingsFooter(footer, s, "", selected != defaults.detection_faces || contours != defaults.detailed);
+}
 void DemoUi::searchSettings(const ViewState& s, Rect b) {
     const bool multi = values_["setting:search_multi"] == "1";
-    const bool enabled = !s.busy && !settings_pending_;
-    const bool wide = b.w >= 900;
-    const int gap = 28, column = wide ? (b.w - gap) / 2 : b.w;
-    Rect mode{b.x, b.y, column, multi ? 316 : 232};
-    Rect scope{b.x, mode.y + mode.h + gap, column, 180};
-    Rect parameters{wide ? b.x + column + gap : b.x, wide ? b.y : scope.y + scope.h + gap,
-                    column, 192};
-    // Keep every parameter in the scrollable form, with more space between groups.
-    //
-    // 所有参数直接放入可滚动表单，参数分组之间增加留白。
-    Rect more{parameters.x, parameters.y + parameters.h + 40, column, 192};
-    search_settings_area_ = {b.x, b.y, b.w, std::max(80, b.h - 128)};
-    const int content_height = std::max(scope.y + scope.h, more.y + more.h) - b.y;
-    search_settings_max_scroll_ = std::max(0, content_height - search_settings_area_.h);
-    search_settings_scroll_ = std::clamp(search_settings_scroll_, 0, search_settings_max_scroll_);
-    // Keep the Android-style sections scrollable while Apply/Reset stay fixed.
-    //
-    // 分组表单参考 Android；仅滚动内容，应用/重置固定在底部，校验失败时定位到对应字段。
-    if (!search_reveal_field_.empty()) {
-        int top = (search_reveal_field_ == "search_threshold" ? parameters.y : more.y) + 72;
-        if (search_reveal_field_ == "group" || search_reveal_field_ == "tag") top = scope.y + 96;
-        if (search_reveal_field_ == "search_faces") top = mode.y + 232;
-        if (top - search_settings_scroll_ < b.y)
-            search_settings_scroll_ = top - b.y - 12;
-        else if (top + 66 - search_settings_scroll_ > b.y + search_settings_area_.h)
-            search_settings_scroll_ = top + 66 - b.y - search_settings_area_.h + 12;
-        search_settings_scroll_ = std::clamp(search_settings_scroll_, 0, search_settings_max_scroll_);
-        search_reveal_field_.clear();
-    }
-    mode.y -= search_settings_scroll_; scope.y -= search_settings_scroll_; parameters.y -= search_settings_scroll_; more.y -= search_settings_scroll_;
-    const auto old_clip = scene_.clip; scene_.clip = old_clip.intersect(search_settings_area_);
-    auto section = [&](Rect r, const std::string& title) {
-        card(r); scene_.box({r.x + 20, r.y + 19, 4, 18}, accent, 2);
-        text(r.x + 36, r.y + 33, title, ink, r.w - 56, Font::Large);
+    const bool enabled = content_enabled_ && !settings_pending_;
+    const int width = std::min(b.w - 32, 1040), left = (b.w - width) / 2;
+    const bool wide = width >= 720;
+    const bool split_timing = width < 420;
+    constexpr int gap = 14, inset = 16, field_height = 66;
+    scene_.box(b, background);
+    const int top = navigationHeader("Search settings", canNavigate(s), false) + 14;
+    const Rect footer = settingsFooterBounds(b.h, left, width);
+    const int column = wide ? (width - gap) / 2 : width;
+    const Rect mode{left, top, column, multi ? 218 : 168};
+    const Rect scope{left, mode.y + mode.h + gap, column, 146};
+    const Rect matching{wide ? left + column + gap : left, wide ? top : scope.y + scope.h + gap, column, 146};
+    const Rect timing{matching.x, matching.y + matching.h + gap, column, split_timing ? 226 : 146};
+    const int field_width = column - 2 * inset, half = (field_width - 12) / 2;
+    const int time_width = split_timing ? field_width : half;
+    struct Input { const char* key; const char* label; const char* hint; Rect bounds; };
+    const Input inputs[]{
+        {"search_faces", "Maximum faces (1–5)", "", {mode.x + inset, mode.y + 134, field_width, field_height}},
+        {"group", "Group", "", {scope.x + inset, scope.y + 68, half, field_height}},
+        {"tag", "Tag", "", {scope.x + inset + half + 12, scope.y + 68, half, field_height}},
+        {"search_threshold", "Similarity threshold", "0.75–0.85. Higher values require a closer match.",
+         {matching.x + inset, matching.y + 47, field_width, field_height}},
+        {"search_interval", "Match interval", "0–3000 ms", {timing.x + inset, timing.y + 47, time_width, field_height}},
+        {"search_timeout", "Round timeout", "1000–3000 ms",
+         {timing.x + inset + (split_timing ? 0 : half + 12), timing.y + (split_timing ? 127 : 47), time_width, field_height}},
     };
-    auto input = [&](const char* key, const char* label, int x, int y, int width) {
-        field({x,y,width,66},std::string("setting:")+key,label,"",enabled,Font::Large);
+    settings_viewport_ = {left, top, width, std::max(1, footer.y - top - 12)};
+    const int content_height = std::max(scope.y + scope.h, timing.y + timing.h) - top + 2;
+    settings_max_scroll_ = std::max(0, content_height - settings_viewport_.h);
+    for (const auto& input : inputs) {
+        if (search_reveal_field_ != input.key) continue;
+        const int y = input.bounds.y - top;
+        settings_scroll_ = std::clamp(settings_scroll_,
+            y + std::min(input.bounds.h, settings_viewport_.h) - settings_viewport_.h, y);
+        break;
+    }
+    search_reveal_field_.clear();
+    settings_scroll_ = std::clamp(settings_scroll_, 0, settings_max_scroll_);
+    const int scroll = settings_scroll_;
+    const auto old_clip = scene_.clip;
+    scene_.clip = old_clip.intersect(settings_viewport_);
+    const auto section = [&](Rect r, const char* title) {
+        r.y -= scroll;
+        card(r);
+        scene_.box({r.x + inset, r.y + 16, 4, 17}, accent, 2);
+        text(r.x + inset + 12, r.y + 31, title, ink, r.w - 2 * inset - 12, Font::Large);
     };
     section(mode, "Search mode");
-    const int mx = mode.x + 20, mw = mode.w - 40, mode_width = (mw - 10) / 2;
-    button({mx,mode.y+48,mode_width,48},"1:N Single face","search-single",multi?0:2,enabled,Font::Large);
-    button({mx+mode_width+10,mode.y+48,mode_width,48},"M:N Multiple faces","search-multi",multi?2:0,enabled,Font::Large);
-    wrap(mx,mode.y+122,multi?"Search several faces without pose or liveness checks.":
-         "Match one face. Liveness is enabled by default.",muted,mw,2,Font::Body);
-    toggle(mx,mode.y+172,mw,"setting:search_liveness",multi?"Liveness unavailable in M:N":"Passive liveness",enabled&&!multi,Font::Large);
-    if (multi) input("search_faces","Maximum faces (1-5)",mx,mode.y+232,mw);
-
     section(scope, "Search scope");
-    const int sx = scope.x + 20, sw = scope.w - 40, filter_width = (sw - 16) / 2;
-    text(sx,scope.y+57,"Leave filters blank to search all faces.",muted,sw,Font::Body);
-    input("group","Group (optional)",sx,scope.y+96,filter_width);
-    input("tag","Tag (optional)",sx+filter_width+16,scope.y+96,filter_width);
-
-    section(parameters, "Recognition settings");
-    const int px = parameters.x + 20, pw = parameters.w - 40, half = (pw - 16) / 2;
-    input("search_threshold","Similarity threshold",px,parameters.y+72,pw);
-    text(px,parameters.y+164,"0.75-0.85. Higher values require a closer match.",muted,pw,Font::Body);
-    section(more, "More parameters");
-    input("search_interval","Success interval (ms)",px,more.y+72,half);
-    input("search_timeout","Round timeout (ms)",px+half+16,more.y+72,half);
-    text(px,more.y+164,"0-3000 ms",muted,half,Font::Body);
-    text(px+half+16,more.y+164,"1000-3000 ms",muted,half,Font::Body);
+    section(matching, "Matching");
+    section(timing, "Timing");
+    const int mode_x = left + inset, mode_y = mode.y - scroll, mode_width = (field_width - 8) / 2;
+    const auto mode_font = mode_width >= 160 ? Font::Caption : Font::Body;
+    button({mode_x, mode_y + 42, mode_width, 44}, "1:N Single face", "search-single", multi ? 0 : 2, enabled, mode_font);
+    button({mode_x + mode_width + 8, mode_y + 42, field_width - mode_width - 8, 44},
+           "M:N Multi-face", "search-multi", multi ? 2 : 0, enabled, mode_font);
+    toggle(mode_x, mode_y + 93, field_width, "setting:search_liveness",
+           multi ? "Liveness off in M:N" : "Passive liveness", enabled && !multi, Font::Large);
+    text(scope.x + inset, scope.y - scroll + 57, "Leave filters blank to search all faces.", muted, field_width, Font::Small);
+    std::string validation;
+    for (const auto& input : inputs) {
+        if (!multi && std::string_view(input.key) == "search_faces") continue;
+        auto bounds = input.bounds;
+        bounds.y -= scroll;
+        const std::string key = std::string("setting:") + input.key;
+        const bool invalid = invalid_field_ == key;
+        field(bounds, key, input.label, "", enabled, Font::Large);
+        if (*input.hint)
+            text(bounds.x, bounds.y + 84, input.hint, invalid ? danger : muted, bounds.w, Font::Small);
+        if (invalid) {
+            validation = std::string("Check ") + input.label + ".";
+            if (*input.hint) validation += std::string(" ") + input.hint;
+            else if (std::string_view(input.key) != "search_faces")
+                validation += " Use at most " + std::to_string(HIFACE_SEARCH_MAX_TEXT_BYTES) + " UTF-8 bytes.";
+        }
+    }
     scene_.clip = old_clip;
-    if (search_settings_max_scroll_) {
-        const auto area = search_settings_area_;
-        const int thumb = std::max(40,area.h*area.h/content_height);
-        scene_.box({area.x+area.w-7,area.y+4,4,area.h-8},border,2);
-        scene_.box({area.x+area.w-7,area.y+4+(area.h-8-thumb)*search_settings_scroll_/search_settings_max_scroll_,4,thumb},0x9ba8b0,2);
-    }
-    const Rect footer{b.x,b.y+b.h-112,b.w,112}; card(footer);
-    const bool error = !notice_.empty() || s.failed;
-    const bool dirty = settingsDirty(s);
-    wrap(footer.x+16,footer.y+22,settings_pending_?"Saving settings...":!notice_.empty()?notice_:
-         s.failed?errorPresentation(s).summary:dirty?"Unsaved changes":"Settings are saved",
-         error?danger:dirty?0x9b6b16:muted,footer.w-(s.failed?150:32),2,Font::Body);
-    if (s.failed) button({footer.x+footer.w-122,footer.y+8,106,34},"Details","error-details",0);
-    const int action_width = (footer.w-48)/2;
-    button({footer.x+16,footer.y+54,action_width,44},"Reset draft","settings-defaults",0,enabled,Font::Large);
-    button({footer.x+32+action_width,footer.y+54,action_width,44},settings_pending_?"Saving...":"Apply settings",
-           "settings-apply",1,content_enabled_&&!settings_pending_,Font::Large);
+    settingsScrollbar(content_height);
+    settingsFooter(footer, s, validation);
 }
-void DemoUi::settings(const ViewState& s, Rect b) {
-    const std::string tab = page_ == "camera-settings" ? "camera" : settings_tab_;
-    if (tab == "search") { searchSettings(s,b); return; }
-    const Rect r{b.x, b.y, b.w, b.h - 62};card(r);
-    int content_height = 320;
-    feature_settings_area_ = r;
-    feature_settings_max_scroll_ = std::max(0, content_height - r.h);
-    feature_settings_scroll_=std::clamp(feature_settings_scroll_,0,feature_settings_max_scroll_);
-    const auto old_clip=scene_.clip;scene_.clip=old_clip.intersect(r);
-    const int x=r.x+20,y=r.y+22-feature_settings_scroll_,w=r.w-40,half=(w-20)/2;
-    auto f = [&](const char* key, const char* label, int px, int py, int width, bool enabled = true) { field({px, py, width, 56}, std::string("setting:") + key, label, "", !s.busy && enabled); };
-    auto t = [&](const char* key, const char* label, int py, bool enabled = true) { toggle(x, py, w, std::string("setting:") + key, label, !s.busy && enabled); };
-    if (tab == "detection") {
-        text(x, y + 12, "Face detection", ink, w); wrap(x, y + 39, "Show five landmarks and selected eye, nose, lip and face contours.", muted, w, 2, Font::Small);
-        f("detection_faces", "Maximum faces (1..10)", x, y + 78, half); t("detailed", "Key facial contours", y + 170);
-        wrap(x, y + 224, "Detailed analysis uses more CPU. Capture and liveness automatically prepare the capabilities they need.", muted, w, 3, Font::Small);
-    } else if (tab == "flow" || tab == "verification") {
-        const bool verification = tab == "verification";
-        const std::string action_key = verification ? "verification_actions" : "actions";
-        const std::string random_key = verification ? "verification_random_actions" : "random_actions";
-        text(x, y + 12, tab == "verification" ? "Actions and verification" : "Liveness actions", ink, w); text(x, y + 39, "No actions = silent liveness. Up to four steps; repeats are allowed.", muted, w, Font::Small);
-        const int aw = (w - 24) / 4; const char* actions[] = {"blink", "nod", "shake", "mouth"}; const char* names[] = {"Blink", "Nod head", "Shake head", "Open mouth"};
-        const auto& sequence = values_["setting:" + action_key]; const int count = sequence.empty() ? 0 : 1 + std::count(sequence.begin(), sequence.end(), ',');
-        for (int i = 0; i < 4; ++i) button({x + i * (aw + 8), y + 58, aw, 32}, names[i], std::string("add-action:") + actions[i], 0, !s.busy && count < 4);
-        text(x, y + 120, values_["setting:" + random_key] == "1" ? (verification ? "Two distinct random actions per retry" : "Three distinct random actions per retry") : sequence.empty() ? "Sequence: silent liveness" : "Sequence: " + sequence, sequence.empty() ? muted : accent, w - 144);
-        button({x + w - 130, y + 101, 60, 30}, "Undo", "actions-undo", 0, !s.busy && count > 0); button({x + w - 62, y + 101, 62, 30}, "Clear", "actions-clear", 0, !s.busy && count > 0);
-        if (verification) {
-            toggle(x, y + 156, half, "setting:verification_random_actions", "Random actions (2)", !s.busy);
-            toggle(x + half + 20, y + 156, half, "setting:verification_allow_multiple", "Allow extra faces", !s.busy);
-            toggle(x, y + 218, half, "setting:verification_liveness", "Silent liveness", !s.busy);
-            f("verification_threshold", "Verification threshold (0..1)", x + half + 20, y + 202, half);
-        } else {
-            t("random_actions", "Random actions (3)", y + 156);
-            t("allow_multiple", "Continue with the largest face", y + 202);
-        }
-    } else {
-        text(x, y + 12, sdk_advanced_ ? "Advanced video settings" : "Camera resolution", ink, w);
-        const bool embedded = embeddedDisplay();
-        const auto& sizes = cameraPresets(embedded);
-        const char* tiers[] = {"Low ", "Medium ", "High "};
-        const char* guidance = chineseLabels() ? u8"根据你的业务场景，配置合适的摄像头支持的分辨率。"
-                                              : "Choose a camera-supported resolution that suits your use case.";
-        wrap(x, y + 35, sdk_advanced_ ? "Video formats and exact dimensions depend on the Linux camera driver."
-             : embedded ? "Changes save automatically. UI rotation turns the camera and face overlays together." : guidance,
-             muted, w, 2, Font::Small);
-        const int preset = (w - 16) / 3;
-        for (int i = 0; i < 3; ++i) {
-            const auto width = std::to_string(sizes[i].width), height = std::to_string(sizes[i].height);
-            const auto label = (embedded ? (i == 0 && !sdk_advanced_ ? "Default " : "") : tiers[i])
-                + width + " x " + height;
-            const bool selected = !sdk_advanced_ && (embedded || s.settings.hasCameraResolutionOverride())
-                && values_["setting:camera_width"] == width && values_["setting:camera_height"] == height;
-            button({x + i * (preset + 8), y + 70, preset, sdk_advanced_ ? 30 : 38}, label,
-                "resolution:" + std::to_string(i), selected ? 2 : 0, !s.busy);
-        }
-        if (sdk_advanced_) {
-            const int third = (w - 24) / 3; f("camera_width", "Width (even)", x, y + 112, third); f("camera_height", "Height (even)", x + third + 12, y + 112, third); f("camera_fps", "FPS (1..60)", x + third * 2 + 24, y + 112, third);
-            t("camera_mjpeg", "Prefer MJPEG format", y + 180);
-        } else {
-            if (!embedded)
-                wrap(x, y + 120, "Defaults: High for live face search, Low for other camera features.", muted, w, 2, Font::Small);
-            t("mirror", "Mirror preview and face overlays", y + 142);
-            text(x, y + 214, embedded ? "UI rotation" : "Camera rotation", ink, 108, Font::Small);
-            rotationButtons({x + 120, y + 194, w - 120, 30}, values_[embedded ? "setting:ui_rotation" : "setting:camera_rotation"], !s.busy && !settings_pending_, embedded ? "ui-rotation:" : "camera-rotation:");
-        }
-        int advanced_y = y + 258;
-        button({x,advanced_y,220,32},sdk_advanced_ ? "Back to SDK settings" : "Advanced video settings","sdk-advanced",0,!s.busy);
+void DemoUi::sdkSettings(const ViewState& s, Rect b) {
+    scene_.box(b, background);
+    const int header = navigationHeader(demoPage("camera-settings")->title, canNavigate(s), false);
+    constexpr int gap = 12, inset = 16;
+    const int width = std::min(b.w - 32, 1060), left = (b.w - width) / 2, right = left + width;
+    const bool embedded = embeddedDisplay(), wide = width >= 760;
+    const bool enabled = content_enabled_ && !settings_pending_;
+    const int top = header + gap;
+    const Rect footer = settingsFooterBounds(b.h, left, width);
+    const int column = wide ? (width - gap) / 2 : width;
+    const auto& presets = cameraPresets(embedded);
+    const auto sizeText = [](CameraSize size) {
+        return std::to_string(size.width) + " x " + std::to_string(size.height);
+    };
+    int camera_height = 118, preview_height = 162;
+    Rect camera_card{left, top, column, camera_height};
+    Rect preview{wide ? camera_card.x + column + gap : left, wide ? top : top + camera_height + gap,
+                 wide ? width - column - gap : width, preview_height};
+    Rect advanced{left, std::max(camera_card.y + camera_card.h, preview.y + preview.h) + gap,
+                  width, sdk_advanced_ ? 184 : 56};
+    settings_viewport_ = {left, top, width, std::max(1, footer.y - top - gap)};
+    const int content_height = advanced.y + advanced.h - top + 2;
+    settings_max_scroll_ = std::max(0, content_height - settings_viewport_.h);
+    if (sdk_advanced_ && (keyboard_focus_ == "sdk-advanced" || focused_.rfind("setting:camera_", 0) == 0))
+        settings_scroll_ = settings_max_scroll_;
+    const int scroll = settings_scroll_ = std::clamp(settings_scroll_, 0, settings_max_scroll_);
+    camera_card.y -= scroll;
+    preview.y -= scroll;
+    advanced.y -= scroll;
+
+    const auto old_clip = scene_.clip;
+    scene_.clip = old_clip.intersect(settings_viewport_);
+    const auto section = [&](Rect bounds, const char* label, int trailing = 0) {
+        card(bounds);
+        text(bounds.x + inset, bounds.y + 29, label, ink, bounds.w - 2 * inset - trailing, Font::Caption);
+    };
+    section(camera_card, "Camera resolution");
+    const int camera_x = camera_card.x + inset, camera_w = camera_card.w - 2 * inset;
+    constexpr int option_gap = 8;
+    const int preset_width = (camera_w - 2 * option_gap) / 3;
+    const bool automatic_size = !embedded && !s.settings.hasCameraResolutionOverride();
+    for (int i = 0; i < int(presets.size()); ++i) {
+        const int x = camera_x + i * (preset_width + option_gap);
+        button({x, camera_card.y + 42, preset_width, 40}, sizeText(presets[i]), "resolution:" + std::to_string(i),
+               !automatic_size && s.settings.cameraSize() == presets[i] ? 2 : 0, enabled, Font::Small);
     }
-    scene_.clip=old_clip;
-    if(feature_settings_max_scroll_) {
-        const int thumb=std::clamp(r.h*(r.h-8)/content_height, 1, std::max(1,r.h-8));
-        scene_.box({r.x+r.w-7,r.y+4+(r.h-8-thumb)*feature_settings_scroll_/feature_settings_max_scroll_,3,thumb},0x9ba8b0,2);
+    const std::string size_hint = automatic_size ?
+        "Auto: " + sizeText(presets.back()) + " for live search, " + sizeText(presets.front()) + " otherwise" :
+        "Requested: " + sizeText(s.settings.cameraSize());
+    text(camera_x, camera_card.y + 103, size_hint, muted, camera_w, Font::Small);
+
+    section(preview, "Preview");
+    const int px = preview.x + inset, pw = preview.w - 2 * inset;
+    toggle(px, preview.y + 39, pw, "setting:mirror", "Mirror preview and face overlays", enabled, Font::Large);
+    text(px, preview.y + 98, embedded ? "UI rotation" : "Camera rotation", ink, pw, Font::Small);
+    rotationButtons({px, preview.y + 109, pw, 38}, values_[embedded ? "setting:ui_rotation" : "setting:camera_rotation"],
+                    enabled, embedded ? "ui-rotation:" : "camera-rotation:");
+
+    section(advanced, "Advanced video settings", 98);
+    button({right - inset - 86, advanced.y + 10, 86, 36}, sdk_advanced_ ? "Hide" : "Show", "sdk-advanced", 0, enabled);
+    if (sdk_advanced_) {
+        const int ax = advanced.x + inset, aw = advanced.w - 2 * inset, field_w = (aw - 2 * option_gap) / 3;
+        text(ax, advanced.y + 55, "Use Apply changes to save typed values.", muted, aw, Font::Small);
+        field({ax, advanced.y + 63, field_w, 68}, "setting:camera_width", "Width (even)", "", enabled, Font::Large);
+        field({ax + field_w + option_gap, advanced.y + 63, field_w, 68}, "setting:camera_height", "Height (even)", "", enabled, Font::Large);
+        field({ax + 2 * (field_w + option_gap), advanced.y + 63, field_w, 68}, "setting:camera_fps", "FPS (1..60)", "", enabled, Font::Large);
+        toggle(ax, advanced.y + 134, aw, "setting:camera_mjpeg", "Prefer MJPEG format", enabled, Font::Large);
     }
-    button({b.x, b.y + b.h - 44, 170, 38}, settings_pending_ ? "Saving..." : tab == "camera" ? "Apply typed values" : "Apply settings", "settings-apply", 1, content_enabled_ && !settings_pending_ && (tab != "camera" || settingsDirty(s)));
-    button({b.x + 182, b.y + b.h - 44, 154, 38}, "Reset draft", "settings-defaults", 0, !s.busy);
-    text(b.x + 354, b.y + b.h - 20, settingsDirty(s) ? "Unsaved changes" : "Settings are saved", settingsDirty(s) ? 0x9b6b16 : muted, b.w - 354, Font::Small);
+    scene_.clip = old_clip;
+    settingsScrollbar(content_height);
+    const char* validation = invalid_field_ == "setting:camera_width" ? "Width must be even (2 to 1920)." :
+        invalid_field_ == "setting:camera_height" ? "Height must be even (2 to 1080)." :
+        invalid_field_ == "setting:camera_fps" ? "FPS must be a whole number from 1 to 60." : "";
+    settingsFooter(footer, s, validation);
 }
 void DemoUi::emit(std::string type, std::vector<std::string> values) { commands_.push_back({std::move(type), std::move(values), {}}); notice_.clear(); invalid_field_.clear();copied_=false; }
 std::vector<Command> DemoUi::takeCommands() { std::vector<Command> commands; commands.swap(commands_); return commands; }
 void DemoUi::beginOverlay() {
+    cancelNavigationPress();
     copied_=false;
     soft_keyboard_open_ = false;
     library_drag_active_ = false;
@@ -1298,30 +1799,36 @@ void DemoUi::selectImageFace(int index, const ViewState& state) {
     if (state.busy || state.importing || !state.photo_search || state.photo_search->faces.empty()) return;
     selected_image_face_ = std::clamp(index, 0, int(state.photo_search->faces.size()) - 1);
     copied_=false;
-    image_face_offset_ = selected_image_face_ / image_face_rows_ * image_face_rows_;
     focused_.clear(); keyboard_focus_ = "image-face:" + std::to_string(selected_image_face_); select_all_ = false;
 }
-void DemoUi::imagePhotoControls(Rect preview, const ViewState& state, bool enabled) {
-    controls_.push_back({preview,"image-photo","",enabled});
-    if(embeddedDisplay() || !state.search_photo || !state.photo_search || !enabled)return;
-    const auto image=fitImage(preview,state.search_photo->width,state.search_photo->height);
-    if(!image.w || !image.h)return;
-    // Register face hit targets after the photo so a face click selects, while blank space opens the picker.
-    //
-    // 人脸命中区位于照片控件之上；点击人脸只切换选择，点击空白区域仍可换图。
-    const double sx=double(image.w)/state.search_photo->width,sy=double(image.h)/state.search_photo->height;
-    for(size_t i=0;i<state.photo_search->faces.size();++i) {
-        const auto& face=state.photo_search->faces[i];
-        const Rect target=Rect{image.x+int(face.x*sx),image.y+int(face.y*sy),int(face.width*sx),int(face.height*sy)}.intersect(preview).intersect(image);
-        if(target.w>0 && target.h>0)controls_.push_back({target,"image-face:"+std::to_string(i),"",true});
+bool DemoUi::selectImageFaceAt(Rect preview, int x, int y, const ViewState& state) {
+    if (state.busy || !state.search_photo || !state.photo_search || state.search_photo->rgba.empty()) return false;
+    const auto fit = fitImage(preview, state.search_photo->width, state.search_photo->height);
+    if (!fit.bounds.contains(x, y)) return false;
+    const auto& faces = state.photo_search->faces;
+    for (int i = int(faces.size()) - 1; i >= 0; --i) {
+        const auto& face = faces[i];
+        const Rect hit{fit.bounds.x + int(face.x * fit.scale), fit.bounds.y + int(face.y * fit.scale),
+                       std::max(1, int(face.width * fit.scale)), std::max(1, int(face.height * fit.scale))};
+        if (hit.contains(x, y)) {
+            selectImageFace(i, state);
+            return true;
+        }
     }
+    return false;
+}
+void DemoUi::searchPlaceholder(Rect bounds, const char* title) {
+    if (bounds.h < 80) return;
+    const int center_y = bounds.y + bounds.h / 2;
+    scanCorners(scene_, bounds.x + bounds.w / 2, center_y - 18, home_colors::mint);
+    text(bounds.x + 12, center_y + 18, title, home_colors::secondary, bounds.w - 24, Font::Caption, true);
 }
 void DemoUi::searchResults(const ViewState& s, Rect panel) {
     const bool liveness_enabled = !s.settings.search_multi && s.settings.search_liveness;
     const char* mode = s.settings.search_multi ? "M:N | Liveness off" :
         liveness_enabled ? "1:N | Liveness on" : "1:N | Liveness off";
     CameraSearchScores scores;
-    if (!s.failed && s.connected && !s.camera_stalled && s.mode == 'S') {
+    if (!s.busy && !s.failed && s.connected && !s.camera_stalled && s.mode == 'S') {
         const Box* best = nullptr;
         for (const auto& box : s.liveBoxes()) {
             // The SDK supplies one frame-level liveness score in 1:N mode.
@@ -1340,7 +1847,11 @@ void DemoUi::searchResults(const ViewState& s, Rect panel) {
         const auto threshold = liveness_enabled ? std::optional<float>(HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD) : std::nullopt;
         drawSearchScores(panel, mode, std::move(scores), s.settings.search_threshold, threshold);
     } else {
-        drawSearchResults(panel, mode, s.failed ? errorPresentation(s).summary : friendly(s.status), s.failed);
+        const auto summary = s.failed ? errorPresentation(s).summary : s.busy ? "Preparing search..." :
+            !s.connected || s.camera_stalled ? "Open Menu to reconnect" : s.mode == 'P' ? "Search paused" :
+            s.status == "No face" ? "Look at the camera" : s.status == "No faces in scope" ? "No enrolled faces in this search scope" :
+            s.status.empty() ? "Ready to search" : friendly(s.status);
+        drawSearchResults(panel, mode, summary, s.failed);
     }
 }
 void DemoUi::drawSearchScores(Rect panel, const char* mode, CameraSearchScores scores,
@@ -1356,27 +1867,28 @@ void DemoUi::drawSearchScores(Rect panel, const char* mode, CameraSearchScores s
         !scores.exceeds(similarity_threshold, liveness_threshold), mode_font);
 }
 void DemoUi::drawSearchResults(Rect panel, const char* mode, std::string summary, bool red, Font mode_font) {
-    scene_.box(panel, dark);
+    scene_.box(panel, home_colors::border, 12);
+    scene_.box({panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2}, home_colors::panel, 11);
     std::replace(summary.begin(), summary.end(), '\n', ' ');
     std::replace(summary.begin(), summary.end(), '\r', ' ');
     // Keep the two row baselines fixed, with a larger result line.
     //
     // 两行基线保持固定，结果行使用更大字号。
-    text(panel.x + 18, panel.y + 24, mode, technology_green, panel.w - 36, mode_font);
-    text(panel.x + 18, panel.y + 65, summary, red ? error_on_dark : text_on_dark,
-         panel.w - 36, Font::Result);
+    const int width = panel.w - 36;
+    const Font result_font = measure_(summary, Font::Result) <= width ? Font::Result :
+        measure_(summary, Font::LargeBold) <= width ? Font::LargeBold : Font::Body;
+    text(panel.x + 18, panel.y + 24, mode, home_colors::mint, width, mode_font);
+    text(panel.x + 18, panel.y + 65, summary, red ? error_on_dark : text_on_dark, width, result_font);
 }
 void DemoUi::scroll(int steps, int x, int y, const ViewState& state) {
     if (soft_keyboard_open_) return;
-    if(settingsPage(page_) && !(page_=="settings" && settings_tab_=="search") && !confirming_ && feature_settings_area_.contains(x,y)) {
-        feature_settings_scroll_=std::clamp(feature_settings_scroll_+steps*48,0,feature_settings_max_scroll_);focused_.clear();keyboard_focus_.clear();return;
-    }
-    if (page_ == "settings" && settings_tab_ == "search" && !confirming_ && search_settings_area_.contains(x,y)) {
-        search_settings_scroll_ = std::clamp(search_settings_scroll_ + steps*72,0,search_settings_max_scroll_);
+    if (settingsPage(page_) && !confirming_ && settings_viewport_.contains(x, y)) {
+        const int stride = page_ == "settings" && settings_tab_ == "search" ? 72 : 48;
+        settings_scroll_ = std::clamp(settings_scroll_ + steps * stride, 0, settings_max_scroll_);
         focused_.clear(); keyboard_focus_.clear(); return;
     }
     if(page_=="recognition" && !confirming_ && !browsing_ && !enrolling_) {
-        if(recognition_reference_area_.contains(x,y)&&y>=104&&y<scene_.height-72)reference_scroll_=std::clamp(reference_scroll_+steps*96,0,reference_max_scroll_);
+        if(recognition_reference_area_.contains(x,y) && recognition_viewport_.contains(x,y))reference_scroll_=std::clamp(reference_scroll_+steps*96,0,reference_max_scroll_);
         else recognition_scroll_=std::clamp(recognition_scroll_+steps*72,0,recognition_max_scroll_);
         keyboard_focus_.clear();return;
     }
@@ -1388,6 +1900,11 @@ void DemoUi::scroll(int steps, int x, int y, const ViewState& state) {
     }
 }
 void DemoUi::drag(int x, int y, const ViewState& state) {
+    if (page_ == "camera-settings" && sdk_settings_drag_y_ >= 0) {
+        settings_scroll_ = std::clamp(settings_scroll_ + sdk_settings_drag_y_ - y, 0, settings_max_scroll_);
+        sdk_settings_drag_y_ = y;
+        return;
+    }
     if (reference_drag_active_ && !soft_keyboard_open_ && !confirming_ && !browsing_ && !enrolling_) {
         const int delta = reference_drag_origin_x_ - x;
         if (std::abs(delta) > 12)
@@ -1400,6 +1917,7 @@ void DemoUi::drag(int x, int y, const ViewState& state) {
 }
 void DemoUi::releasePointer([[maybe_unused]] const ViewState* state) {
     library_drag_active_ = reference_drag_active_ = false;
+    sdk_settings_drag_y_ = -1;
 }
 
 void DemoUi::loadMoreGallery(const ViewState& state) {
@@ -1416,7 +1934,7 @@ void DemoUi::submitField(const ViewState& state) {
     else if (field == "search-path") action = "image-search";
     else if (field == "device") action = "connect";
     else if (field.rfind("query-",0) == 0) action = "gallery-load";
-    else if (metadata_dialog_ && (field == "selected-group" || field == "selected-tag")) return;
+    else if (metadata_dialog_ && (field == "selected-group" || field == "selected-tag")) action = "metadata";
     else if (uvc_settings_open_) action = "uvc-settings-apply";
     else if (field.rfind("setting:",0) == 0 && !settings_pending_ && settingsDirty(state)) action = "settings-apply";
     else if ((field == "photo-a" || field == "photo-b") && !values_[field].empty()) action = "preview:" + field;
@@ -1427,7 +1945,7 @@ void DemoUi::submitField(const ViewState& state) {
     focused_.clear(); keyboard_focus_ = action; handle(action, state);
     if (!invalid_field_.empty()) { focused_ = invalid_field_; keyboard_focus_ = "field:" + focused_; cursor_ = values_[focused_].size(); }
 }
-void DemoUi::page(const std::string& next, const ViewState& state, bool force) {
+void DemoUi::page(const std::string& next, const ViewState& state, bool force, const std::string& face_id) {
     if (next == page_) return;
     const bool recognition_request = page_ == "recognition" && (next == "verification" || next == "liveness");
     if (state.importing || metadata_pending_ || enrollment_saving_ || settings_pending_ || (state.busy && !state.can_cancel && !state.photo_search_busy && !state.comparison_first_processing && !state.comparison_second_processing)) { notice_ = "Finish or stop the current operation before changing pages."; return; }
@@ -1438,6 +1956,23 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force) {
     if (next != "home" && !pageAvailable(next,embeddedDisplay())) {
         notice_="This feature is available only in the embedded Demo.";return;
     }
+    std::vector<FormField> flow_fields;
+    if (recognition_request || !face_id.empty()) flow_fields = settingsFields(state.settings);
+    if (recognition_request) {
+        const bool verification = next == "verification";
+        const auto& keys = verification ? verification_fields : liveness_fields;
+        const bool action_liveness = values_.at(recognitionKey(keys.action_liveness)) == "1";
+        const auto& actions = values_.at(recognitionKey(keys.actions));
+        if (action_liveness && actions.empty()) {
+            notice_ = "Select an action or turn off action liveness.";
+            return;
+        }
+        for (auto& field : flow_fields) {
+            if (!faceFlowField(field.key, verification)) continue;
+            if (field.key == keys.actions) field.value = action_liveness ? actions : "";
+            else field.value = values_.at(recognitionKey(field.key.c_str()));
+        }
+    }
     const bool returning = !page_history_.empty() && page_history_.back() == next;
     if (next == "verification" && page_ != "references" && !returning && !force) {
         page("references", state, true); return;
@@ -1445,7 +1980,7 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force) {
     if (state.photo_search_busy) emit("cancel-image-search");
     if(page_=="camera" && (next=="settings" || next=="gallery" || next=="enrollment"))search_was_paused_=state.mode=='P';
     if(next=="camera" && !returning)search_was_paused_=false;
-    if (next == "settings") { settings_tab_ = page_ == "detection" ? "detection" : page_ == "liveness" ? "flow" : page_ == "verification" ? "verification" : "search"; search_settings_scroll_ = 0; search_reveal_field_.clear(); }
+    if (next == "settings") { settings_tab_ = page_ == "detection" ? "detection" : "search"; search_reveal_field_.clear(); }
     const bool restore_paused_search = next == "camera" && returning && search_was_paused_;
     if (!page_history_.empty() && page_history_.back() == next) page_history_.pop_back();
     else if (next == "home") page_history_.clear();
@@ -1454,27 +1989,43 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force) {
     else if (!(next == "verification" && page_ == "references" && !returning)) page_history_.push_back(page_);
     // X11 may relayout before the worker receives this navigation. Ignore the old snapshot's result.
     flow_result_generation_ = std::max(flow_result_generation_, state.flow_result_generation);
-    if (recognition_request || (page_ == "recognition" && next == "home")) recognition_result_.reset();
+    if (recognition_request || next == "home") recognition_result_.reset();
+    cancelNavigationPress();
     page_ = next; camera_menu_ = library_menu_ = soft_keyboard_open_ = false; focused_.clear(); keyboard_focus_.clear(); select_all_ = false;
+    verification_face_id_ = next == "verification" ? (face_id.empty() ? state.reference : face_id) : "";
     if(next=="home")keyboard_focus_=home_focus_;
     else if(next=="recognition")keyboard_focus_=state.captured_faces.empty()?"browse:reference-photo":"recognition-verify:0";
-    feature_settings_scroll_=0;
+    settings_scroll_=0;
+    sdk_advanced_ = false;
     if (next == "gallery") {
         library_tab_ = "people";
         library_scroll_=0;library_more_pending_=library_clear_pending_=library_drag_active_=false;
         for (const char* key : {"query-id", "query-group", "query-tag", "selected-id", "selected-group", "selected-tag"}) values_[key].clear();
     }
     if (cameraPage(next)) selected_task_ = std::string(1, demoPage(next)->camera_mode);
-    if (recognition_request) {
-        Command command{"page", {page_}, settingsFields(faceFlowSettings(state,next=="verification"))};
+    if (recognition_request || !face_id.empty()) {
+        Command command{"page", {page_}, std::move(flow_fields)};
+        if (!face_id.empty()) command.values.push_back(face_id);
         commands_.push_back(std::move(command));
+        notice_.clear();
     } else emit("page", restore_paused_search ? std::vector<std::string>{page_,"paused"} : std::vector<std::string>{page_});
     if (settingsPage(next)) resetDraft(state.settings);
     values_["photo-a"].clear(); values_["photo-b"].clear(); values_["feature-photo"].clear();
 }
 void DemoUi::back(const ViewState& state) {
+    if (camera_menu_) { camera_menu_ = false; focused_.clear(); keyboard_focus_.clear(); return; }
     if (library_menu_) { library_menu_ = false; return; }
-    if (page_ == "camera-settings" && sdk_advanced_) { sdk_advanced_ = false; return; }
+    if (page_ == "camera-settings") {
+        if (settings_pending_) return;
+        if (camera_device_list_open_) { camera_device_list_open_ = false; return; }
+        if (sdk_advanced_) {
+            sdk_advanced_ = false;
+            settings_scroll_ = 0;
+            focused_.clear();
+            keyboard_focus_.clear();
+            return;
+        }
+    }
     if (page_ == "home") return;
     if (page_ == "gallery" && library_tab_ == "transfer" && !state.importing) { library_tab_="people";return; }
     const std::string parent = page_history_.empty() ? "home" : page_history_.back();
@@ -1490,11 +2041,21 @@ void DemoUi::back(const ViewState& state) {
 }
 
 bool DemoUi::showFaceFlowResult(const ViewState& state, FaceFlowInlineResult result) {
+    result.verification = page_ == "verification";
+    result.can_retry = state.flow_result_can_retry || result.outcome == DemoFlowOutcome::Canceled;
+    if (result.verification && result.reference_id.empty()) result.reference_id = verification_face_id_;
     page("recognition", state, true);
     if (page_ != "recognition") return false;
     recognition_result_ = std::move(result);
-    reveal_recognition_result_ = true;
+    recognition_scroll_ = 0;
+    keyboard_focus_ = "recognition-result-dismiss";
     return true;
+}
+bool DemoUi::canRetryRecognition(const ViewState& state) const {
+    if (!recognition_result_ || !recognition_result_->can_retry) return false;
+    const auto& result = *recognition_result_;
+    return !result.verification || std::any_of(state.captured_faces.begin(), state.captured_faces.end(),
+        [&](const GalleryEntry& face) { return face.id == result.reference_id; });
 }
 DemoUi::FaceFlowInlineResult DemoUi::faceFlowResult(const ViewState& state) const {
     const bool chinese = chineseLabels();
@@ -1582,16 +2143,15 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
         return;
     }
     if (action.rfind("uvc-", 0) == 0) { if(embeddedDisplay())handleUvcSettings(action, state); return; }
-    if (action == "sdk-advanced") { sdk_advanced_ = !sdk_advanced_; feature_settings_scroll_=0;return; }
+    if (action == "sdk-advanced") { sdk_advanced_ = !sdk_advanced_; settings_scroll_=0;return; }
     if (action == "copy-result") { const auto text = resultText(state); if (!text.empty()) {emit("copy-text", {text});copied_=true;}return; }
     if (action == "copy-face-id") { emit("copy-text",{values_["selected-id"]});copied_=true;return; }
     if (action == "library-menu") { library_menu_ = !library_menu_; return; }
     if (action == "library-refresh") {
         library_menu_ = false; library_tab_ = "people";
-        library_scroll_=0;library_clear_pending_=true;
-        clearLibrarySelection();
-        values_["query-id"].clear(); values_["query-group"].clear(); values_["query-tag"].clear();
-        emit("gallery", {"0", "", "", ""}); return;
+        values_["query-id"] = state.gallery_query_id;
+        handle("gallery-load", state);
+        return;
     }
     if (action == "library-import-images") { library_menu_ = false; browse("image-folder"); return; }
     if (action == "gallery-clear") { values_["query-id"].clear();handle("gallery-load",state);return; }
@@ -1601,15 +2161,20 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
         const auto row=std::find_if(state.gallery.begin(),state.gallery.end(),[&](const GalleryEntry& value){return value.id==id;});
         if (row==state.gallery.end()) { notice_="This record changed. Refresh the library.";return; }
         beginOverlay();metadata_dialog_=true;metadata_pending_=metadata_error_=false;
-        values_["selected-id"]=row->id;values_["selected-group"]=row->group;values_["selected-tag"]=row->tag;return;
+        values_["selected-id"] = row->id; values_["selected-group"] = row->group; values_["selected-tag"] = row->tag;
+        focused_ = "selected-group";
+        keyboard_focus_ = "field:selected-group";
+        cursor_ = row->group.size();
+        return;
     }
     if (action.rfind("gallery-delete:",0)==0) {
         const auto id=action.substr(15);
         confirm({"delete",{id},{}},"Delete this face?","Face ID: "+id+". This entry will be removed from the library.");return;
     }
     if (action == "camera-menu") { camera_menu_ = !camera_menu_; focused_.clear(); keyboard_focus_.clear(); return; }
-    if (action == "back") { back(state); return; }
+    if (action == "back") { if (canNavigate(state)) back(state); return; }
     if (action == "go-home") {
+        if (!canNavigate(state)) return;
         if(state.importing)confirm({"ui-back",{"home"},{}},"Stop import and return Home?","Completed batches are saved. Stop importing before returning Home?");
         else page("home",state);return;
     }
@@ -1631,16 +2196,43 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
     if (action.rfind("references-prev:", 0) == 0) { reference_offset_ = std::max(0, reference_offset_ - std::stoi(action.substr(16))); return; }
     if (action.rfind("references-next:", 0) == 0) { reference_offset_ += std::stoi(action.substr(16)); return; }
     if (action.rfind("reference-pick:", 0) == 0) {
-        emit("capture-reference", {state.captured_faces.at(std::stoul(action.substr(15))).id});
-        page("verification", state, true); return;
+        const auto index = std::stoul(action.substr(15));
+        if (index < state.captured_faces.size()) page("verification", state, true, state.captured_faces[index].id);
+        return;
     }
     if (action.rfind("preview:", 0) == 0) {
         const auto field = action.substr(8); emit("preview-photo", {field == "photo-a" ? "first" : "second", values_[field]}); return;
     }
-    if (action == "feature-settings") { page("settings", state); return; }
+    if (action == "feature-settings") {
+        if (page_ == "camera" || page_ == "detection") page("settings", state);
+        return;
+    }
+    if (action.rfind(face_options_action, 0) == 0) {
+        if (page_ != "recognition" || !content_enabled_) return;
+        auto choice = std::string_view(action).substr(face_options_action.size());
+        const bool verification = choice.front() == 'V';
+        choice.remove_prefix(2);
+        const auto& keys = verification ? verification_fields : liveness_fields;
+        if (values_.at(recognitionKey(keys.action_liveness)) != "1") return;
+        auto& actions = values_.at(recognitionKey(keys.actions));
+        const auto selected = faceActionList(actions);
+        actions.clear();
+        for (const auto& item : face_actions) {
+            const bool checked = std::find(selected.begin(), selected.end(), item.first) != selected.end();
+            const bool selected_now = choice == item.first ? !checked : checked;
+            if (!selected_now) continue;
+            if (!actions.empty()) actions += ',';
+            actions += item.first;
+        }
+        notice_.clear();
+        return;
+    }
     if (action.rfind("image-face:", 0) == 0) { selectImageFace(std::stoi(action.substr(11)), state); return; }
-    if (action.rfind("image-faces-prev:", 0) == 0) { selectImageFace(std::max(0, image_face_offset_ - image_face_rows_), state); return; }
-    if (action.rfind("image-faces-next:", 0) == 0) { selectImageFace(image_face_offset_ + image_face_rows_, state); return; }
+    if (action == "image-faces-prev" || action == "image-faces-next") {
+        const int first = selected_image_face_ - selected_image_face_ % image_face_page_size_;
+        selectImageFace(first + (action == "image-faces-prev" ? -image_face_page_size_ : image_face_page_size_), state);
+        return;
+    }
     if (action == "image-photo") { browse("search-path"); return; }
     if (action == "website-about" || action == "website-version") { emit("open-website", {websiteUrl}); return; }
     if (action == "error-details") { error_details_ = true; focused_.clear(); keyboard_focus_.clear(); return; }
@@ -1685,20 +2277,29 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
         else { if (command.type == "delete") clearLibrarySelection(); commands_.push_back(command); notice_.clear(); }
         return;
     }
+    if (action == "recognition-result-dismiss" && page_ == "recognition") {
+        recognition_result_.reset();
+        recognition_scroll_ = 0;
+        keyboard_focus_.clear();
+        return;
+    }
+    if (action == "recognition-result-retry" && page_ == "recognition") {
+        if (content_enabled_ && canRetryRecognition(state)) {
+            const auto face_id = recognition_result_->reference_id;
+            page(recognition_result_->verification ? "verification" : "liveness", state, true, face_id);
+        }
+        return;
+    }
     if (action.rfind("recognition-verify:",0)==0 || action=="recognition-liveness") {
         const bool verify=action!="recognition-liveness";
-        const auto options=faceFlowSettings(state,verify);
-        const std::string prefix=verify?"recognition:verify:":"recognition:live:";
-        if(values_[prefix+"enabled"]=="1" && (verify?options.verification_actions:options.actions).empty()) {
-            notice_="Choose at least one action.";return;
-        }
+        if (page_ != "recognition" || !content_enabled_) return;
         notice_.clear();
         if(verify) {
             const auto index=static_cast<size_t>(std::stoul(action.substr(19)));
             if(index>=state.captured_faces.size())return;
-            emit("capture-reference",{state.captured_faces[index].id});
-        }
-        page(verify?"verification":"liveness",state,true);return;
+            page("verification", state, true, state.captured_faces[index].id);
+        } else page("liveness", state, true);
+        return;
     }
     if(action=="recognition-capture") {
         page("capture",state);return;
@@ -1732,14 +2333,35 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
         return;
     }
     if (action.rfind("library:", 0) == 0) { library_menu_ = false; library_tab_ = action.substr(8); return; }
+    if (detectionSettingsPage(page_, settings_tab_) &&
+        (action.rfind(detection_limit_action, 0) == 0 || action == detection_contours_action ||
+         action == "settings-defaults" || action == "settings-apply")) {
+        if (!state.ready || state.busy || state.importing || settings_pending_) return;
+        if (action == "settings-apply" && !settingsDirty(state)) return;
+        notice_.clear();
+        if (action.rfind(detection_limit_action, 0) == 0) {
+            values_[detection_faces_field] = action.substr(detection_limit_action.size());
+            return;
+        }
+    }
     if (action.rfind("toggle:", 0) == 0) {
         auto& value = values_[action.substr(7)]; value = value == "1" ? "0" : "1"; invalid_field_.clear();
+        if (page_ == "recognition" || action == "toggle:setting:search_liveness") notice_.clear();
         if (page_ == "camera-settings") handle("settings-apply", state);
         return;
     }
     if (action.rfind("task:", 0) == 0) { selected_task_ = action.substr(5); return; }
     if (action == "search-single" || action == "search-multi") {
-        const bool multi = action == "search-multi"; values_["setting:search_multi"] = multi ? "1" : "0"; values_["setting:search_liveness"] = multi ? "0" : "1"; return;
+        const bool multi = action == "search-multi";
+        auto& mode = values_["setting:search_multi"];
+        auto& liveness = values_["setting:search_liveness"];
+        if (multi == (mode == "1")) return;
+        if (multi) search_single_liveness_ = liveness == "1";
+        mode = multi ? "1" : "0";
+        liveness = !multi && search_single_liveness_.value_or(true) ? "1" : "0";
+        invalid_field_.clear();
+        notice_.clear();
+        return;
     }
     if (action.rfind("resolution:", 0) == 0) {
         const bool embedded = embeddedDisplay();
@@ -1757,26 +2379,26 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
         if (!embeddedDisplay() || state.busy || settings_pending_) return;
         values_["setting:ui_rotation"] = action.substr(12); handle("settings-apply", state); return;
     }
-    if (action.rfind("add-action:", 0) == 0) {
-        const bool verification = settings_tab_ == "verification";
-        values_[verification ? "setting:verification_random_actions" : "setting:random_actions"] = "0";
-        auto& sequence = values_[verification ? "setting:verification_actions" : "setting:actions"]; if (!sequence.empty()) sequence += ','; sequence += action.substr(11); return;
-    }
-    if (action == "actions-clear" || action == "actions-undo") {
-        const bool verification = settings_tab_ == "verification";
-        values_[verification ? "setting:verification_random_actions" : "setting:random_actions"] = "0";
-        auto& sequence = values_[verification ? "setting:verification_actions" : "setting:actions"];
-        const auto comma = sequence.find_last_of(','); sequence = action == "actions-clear" || comma == std::string::npos ? "" : sequence.substr(0, comma); return;
-    }
     if (action == "settings-defaults") {
+        const bool search = page_ == "settings" && settings_tab_ == "search";
         for (const auto& f : settingsFields(DemoSettings{}))
-            if (settingVisible(f.key) && (f.key != "camera_default_device" || state.fixed_camera_device.empty()))
+            if ((settingVisible(f.key) || (search && f.key == "search_faces")) &&
+                (f.key != "camera_default_device" || state.fixed_camera_device.empty()))
                 values_["setting:" + f.key] = f.value;
+        if (search) {
+            search_single_liveness_.reset();
+            notice_.clear();
+            invalid_field_.clear();
+        }
         if (page_ == "camera-settings" && settingsDirty(state)) handle("settings-apply", state);
+        if (detectionSettingsPage(page_, settings_tab_))
+            keyboard_focus_ = settingsDirty(state) ? "settings-apply" : std::string(detection_limit_action) + values_.at(detection_faces_field);
         return;
     }
     if (!state.ready) { notice_ = "The SDK is still loading. Please wait."; return; }
-    if (action == "image-search" && values_["search-path"].empty()) { invalid_field_ = "search-path"; notice_ = "Choose a photo or enter its path before searching."; return; }
+    if (action == "image-search" && trimText(values_["search-path"]).empty()) {
+        invalid_field_ = "search-path"; notice_ = "Choose a photo or enter its path before searching."; return;
+    }
     if (action == "image-search" || action == "cancel-image-search") { emit(action, action == "image-search" ? std::vector<std::string>{values_["search-path"]} : std::vector<std::string>{}); return; }
     if (action == "image:search") { values_["search-path"] = values_["photo-a"]; page("image-search", state); emit("image-search", {values_["search-path"]}); return; }
     if (action == "start-task") { handle("mode:" + selected_task_, state); return; }
@@ -1802,7 +2424,10 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
     else if (action == "connect") emit("connect", {values_["device"]});
     else if (action == "mirror" || action == "next" || action == "pause" || action == "cancel-import") emit(action);
     else if (action == "clear-reference") confirm({"clear-reference", {}, {}}, "Clear reference?", "Remove the saved verification reference. Face library entries and captured photos will be kept.");
-    else if (action.rfind("image:", 0) == 0) emit("image", {action.substr(6), values_["photo-a"], values_["photo-b"], "", "", ""});
+    else if (action.rfind("image:", 0) == 0) {
+        if (action == "image:compare" && (!content_enabled_ || !comparisonReady(state))) return;
+        emit("image", {action.substr(6), values_["photo-a"], values_["photo-b"], "", "", ""});
+    }
     else if (action == "gallery-load") {
         clearLibrarySelection();
         library_scroll_=0;library_clear_pending_=true;library_more_pending_=false;
@@ -1810,7 +2435,7 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
         emit("gallery", {"0", values_["query-id"], "", ""});
     } else if (action == "reference") { emit("reference", {values_["selected-id"]}); if (!page_history_.empty() && page_history_.back() == "verification") back(state); }
     else if (action == "metadata") {
-        if (metadata_pending_) return;
+        if (!content_enabled_ || metadata_pending_) return;
         values_["selected-group"] = trimText(values_["selected-group"]); values_["selected-tag"] = trimText(values_["selected-tag"]);
         for(const char* name:{"selected-group","selected-tag"})if(values_[name].size()>HIFACE_SEARCH_MAX_TEXT_BYTES){notice_="Metadata must be at most 1024 UTF-8 bytes.";invalid_field_=name;return;}
         metadata_pending_=true;metadata_attempt_=state.metadata_attempt;
@@ -1821,6 +2446,7 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
     else if (action == "import-demo") { library_menu_ = false; confirm({"import", {state.demo_features, "features", ""}, {}}, "Import synthetic test data?", "10000 synthetic demo features for import and performance testing, not enrolled real users. Matching IDs are replaced; completed batches remain if stopped."); }
     else if (action == "import-features" || action == "import-images") confirm({"import", {values_["exchange-path"], action == "import-images" ? "images" : "features", values_["query-group"]}, {}}, "Import into your library?", "Entries with matching IDs will be replaced. Stopping the import keeps completed batches.");
     else if (action == "settings-apply") {
+        if (!content_enabled_ || settings_pending_) return;
         Command command{"settings", {}, settingsFields(state.settings)};
         for (auto& f : command.fields) if (settingVisible(f.key)) {
             if (f.key == "group" || f.key == "tag") values_["setting:" + f.key] = trimText(values_["setting:" + f.key]);
@@ -1859,6 +2485,7 @@ std::string DemoUi::selectedText() const { const auto it = values_.find(focused_
 void DemoUi::click(int x, int y, const ViewState& state) {
     pointer(x, y);
     library_drag_active_=false;
+    sdk_settings_drag_y_ = -1;
     try {
         for (auto it = controls_.rbegin(); it != controls_.rend(); ++it) if (it->bounds.contains(x, y)) {
             if (!it->enabled) return;
@@ -1879,11 +2506,17 @@ void DemoUi::click(int x, int y, const ViewState& state) {
                     soft_keyboard_target_ = focused_; soft_keyboard_label_ = it->label; soft_keyboard_open_ = true;
                 }
             }
-            else { focused_.clear(); handle(it->action, state); }
+            else {
+                focused_.clear();
+                if (it->action != "image-photo" || !selectImageFaceAt(it->bounds, x, y, state))
+                    handle(it->action, state);
+            }
             return;
         }
         if (soft_keyboard_open_) { softKeyboardKey("soft:done", state); return; }
         if(page_=="gallery" && library_tab_=="people" && library_area_.contains(x,y) && !metadata_dialog_ && !confirming_ && !browsing_ && !state.importing){library_drag_active_=true;library_drag_y_=y;}
+        if (page_ == "camera-settings" && settings_max_scroll_ && settings_viewport_.contains(x, y) && !confirming_ && !error_details_)
+            sdk_settings_drag_y_ = y;
         focused_.clear(); keyboard_focus_.clear(); select_all_ = false;
     } catch (const DemoError& error) { notice_ = error.message; }
     catch (const std::exception& error) { notice_ = error.what(); }
@@ -1895,6 +2528,29 @@ bool DemoUi::defersClick(int x, int y) const {
         }
     }
     return false;
+}
+const Control* DemoUi::navigationControlAt(int x, int y) const {
+    for (auto it = controls_.rbegin(); it != controls_.rend(); ++it) {
+        if (it->bounds.contains(x, y)) {
+            if (it->enabled && (it->action == "back" || it->action == "go-home" || it->action == "error-back")) return &*it;
+            break;
+        }
+    }
+    return nullptr;
+}
+bool DemoUi::beginNavigationPress(int x, int y) {
+    cancelNavigationPress();
+    const auto* control = navigationControlAt(x, y);
+    if (!control) return false;
+    navigation_press_ = control->action;
+    return true;
+}
+void DemoUi::finishNavigationPress(int x, int y, const ViewState& state) {
+    if (navigation_press_.empty()) return;
+    const auto* control = navigationControlAt(x, y);
+    const bool activate = control && control->action == navigation_press_;
+    cancelNavigationPress();
+    if (activate) click(x, y, state);
 }
 void DemoUi::beginDeferredClick(int x) {
     if (page_ != "recognition") return;
@@ -1922,7 +2578,8 @@ std::string DemoUi::resultText(const ViewState& state) const {
         if (face.matched()) result += "\nGroup: " + face.matches.front().group + "\nTag: " + face.matches.front().tag;
         return result;
     }
-    if(page_ == "images" && state.comparison_similarity) return "Similarity " + number(*state.comparison_similarity*100,2) + "%";
+    if (page_ == "images" && notice_.empty() && comparisonResultAvailable(state))
+        return "Similarity " + number(*state.comparison_similarity * 100, 2) + "%";
     return {};
 }
 void DemoUi::key(Key key_value, const std::string& value, bool shift, const ViewState& state) {
@@ -1945,6 +2602,7 @@ void DemoUi::key(Key key_value, const std::string& value, bool shift, const View
         if (key_value == Key::Tab || key_value >= Key::Page1 && key_value <= Key::Page5) return;
     }
     if (key_value == Key::Escape) {
+        if (detectionSettingsPage(page_, settings_tab_) && settings_pending_) return;
         if (uvc_settings_open_) { handleUvcSettings("uvc-settings-cancel", state); return; }
         if (error_details_ || (!state.ready && state.failed && !startup_home_)) { handle("error-back", state); return; }
         if (metadata_pending_) return;
@@ -1956,8 +2614,7 @@ void DemoUi::key(Key key_value, const std::string& value, bool shift, const View
         if (confirming_ || browsing_ || enrolling_ || metadata_dialog_) handle("cancel", state);
         else if (page_ == "image-search" && state.photo_search_busy) { focused_.clear(); keyboard_focus_.clear(); emit("cancel-image-search"); }
         else if (!focused_.empty()) { focused_.clear(); keyboard_focus_.clear(); select_all_ = false; }
-        else if (camera_menu_) { camera_menu_ = false; }
-        else back(state);
+        else handle("back", state);
         return;
     }
     if(browsing_ && !browser_entries_.empty() &&
@@ -1989,21 +2646,19 @@ void DemoUi::key(Key key_value, const std::string& value, bool shift, const View
         if(key_value==Key::Left && current%layout.columns>0)--next;
         if(key_value==Key::Right && current%layout.columns+1<layout.columns && current+1<entries)++next;
         current=next;keyboard_focus_="page:"+std::string(homePageAt(current,embedded).route);
-        const auto card=layout.card(current,home_scroll_);
-        if(card.y<layout.viewport.y)home_scroll_-=layout.viewport.y-card.y;
-        if(card.y+card.h>layout.viewport.y+layout.viewport.h)home_scroll_+=card.y+card.h-layout.viewport.y-layout.viewport.h;
-        home_scroll_=std::clamp(home_scroll_,0,layout.maxScroll());return;
+        home_scroll_=layout.reveal(current,home_scroll_);return;
     }
     if(key_value==Key::HomePage && !confirming_ && !browsing_ && !enrolling_ && !result_dialog_ && !metadata_dialog_ && !uvc_settings_open_ && !error_details_ && state.ready) {
         handle("go-home",state);return;
     }
     if(!confirming_ && !browsing_ && !enrolling_ && !result_dialog_ && !metadata_dialog_ && !uvc_settings_open_ && !error_details_ && state.ready && !state.importing) {
-        if(key_value==Key::OpenPhoto && (!state.busy || state.photo_search_busy)) {
+        if (key_value == Key::OpenPhoto && (!state.busy || state.photo_search_busy ||
+                                           (page_ == "images" && comparisonProcessing(state)))) {
             if(page_=="image-search")browse("search-path");else if(page_=="images")browse(keyboard_focus_=="browse:photo-b" || (state.image_first && !state.image_second)?"photo-b":"photo-a");
             else if(page_=="detection" || page_=="capture" || page_=="enrollment")browse("feature-photo");return;
         }
         if(key_value==Key::Refresh && !state.busy) {
-            if(page_=="gallery")handle("gallery-load",state);
+            if(page_=="gallery")handle("library-refresh",state);
             else if(page_=="image-search" && !values_["search-path"].empty())handle("image-search",state);return;
         }
         if(key_value==Key::Copy && focused_.empty()) { handle("copy-result",state); return; }
@@ -2013,17 +2668,41 @@ void DemoUi::key(Key key_value, const std::string& value, bool shift, const View
         if (!confirming_ && !browsing_ && !enrolling_ && !result_dialog_ && !metadata_dialog_ && !uvc_settings_open_) { const char* pages[] = {"camera", "images", "capture", "camera-settings", "image-search"}; page(pages[int(key_value) - int(Key::Page1)], state); }
         return;
     }
-    if (page_ == "settings" && settings_tab_ == "search" && !confirming_ &&
-        (key_value == Key::PreviousPage || key_value == Key::NextPage || focused_.empty() &&
-         (key_value == Key::Up || key_value == Key::Down || key_value == Key::Home || key_value == Key::End))) {
-        search_settings_scroll_ = key_value == Key::Home ? 0 : key_value == Key::End ? search_settings_max_scroll_ :
-            std::clamp(search_settings_scroll_ + (key_value == Key::PreviousPage || key_value == Key::Up ? -160 : 160),0,search_settings_max_scroll_);
+    const bool search_scroll_key = page_ == "settings" && settings_tab_ == "search" && focused_.empty() &&
+        (key_value == Key::Up || key_value == Key::Down || key_value == Key::Home || key_value == Key::End);
+    if (settingsPage(page_) && !confirming_ && (key_value == Key::PreviousPage || key_value == Key::NextPage || search_scroll_key)) {
+        settings_scroll_ = key_value == Key::Home ? 0 : key_value == Key::End ? settings_max_scroll_ :
+            std::clamp(settings_scroll_ + (key_value == Key::PreviousPage || key_value == Key::Up ? -160 : 160), 0, settings_max_scroll_);
         focused_.clear(); keyboard_focus_.clear(); return;
     }
-    if(settingsPage(page_) && !(page_=="settings" && settings_tab_=="search") && !confirming_ &&
-        (key_value==Key::PreviousPage || key_value==Key::NextPage)) {
-        feature_settings_scroll_=std::clamp(feature_settings_scroll_+(key_value==Key::NextPage?160:-160),0,feature_settings_max_scroll_);
-        focused_.clear();keyboard_focus_.clear();return;
+    if (detectionSettingsPage(page_, settings_tab_) && !confirming_ && !error_details_ &&
+        state.ready && !state.busy && !state.importing && !settings_pending_) {
+        const auto& selected = values_.at(detection_faces_field);
+        if (key_value == Key::Tab) {
+            std::vector<std::string> order{"back"};
+            if (!embeddedDisplay()) order.push_back("go-home");
+            order.push_back(std::string(detection_limit_action) + selected);
+            order.push_back(detection_contours_action);
+            if (state.failed) order.push_back("error-details");
+            const DemoSettings defaults;
+            if (selected != std::to_string(defaults.detection_faces) || (values_.at("setting:detailed") == "1") != defaults.detailed)
+                order.push_back("settings-defaults");
+            if (settingsDirty(state)) order.push_back("settings-apply");
+            const auto current = std::find(order.begin(), order.end(), keyboard_focus_);
+            const auto index = current == order.end() ? (shift ? order.size() - 1 : 0) :
+                               (current - order.begin() + (shift ? order.size() - 1 : 1)) % order.size();
+            keyboard_focus_ = order[index];
+            return;
+        }
+        if (keyboard_focus_.rfind(detection_limit_action, 0) == 0 &&
+            (key_value == Key::Left || key_value == Key::Right || key_value == Key::Up || key_value == Key::Down)) {
+            const int delta = key_value == Key::Left ? -1 : key_value == Key::Right ? 1 :
+                              key_value == Key::Up ? -detection_limit_columns : detection_limit_columns;
+            const int next = std::clamp(std::stoi(selected) + delta, 1, int(HIFACE_MAX_FACES));
+            keyboard_focus_ = std::string(detection_limit_action) + std::to_string(next);
+            handle(keyboard_focus_, state);
+            return;
+        }
     }
     if (key_value == Key::Tab) {
         std::vector<const Control*> active; for (const auto& c : controls_) if (c.enabled) active.push_back(&c);
@@ -2032,7 +2711,8 @@ void DemoUi::key(Key key_value, const std::string& value, bool shift, const View
         const size_t index = it == active.end() ? shift ? active.size() - 1 : 0 : (it - active.begin() + (shift ? active.size() - 1 : 1)) % active.size();
         keyboard_focus_ = active[index]->id(); focused_ = active[index]->field; cursor_ = values_[focused_].size(); select_all_ = false;
         if (page_ == "recognition") {
-            const auto bounds = active[index]->bounds;const int top=64,bottom=scene_.height-72;
+            const auto bounds = active[index]->bounds;
+            const int top = recognition_viewport_.y, bottom = top + recognition_viewport_.h;
             if(bounds.y<top)recognition_scroll_-=top-bounds.y;
             else if(bounds.y+bounds.h>bottom)recognition_scroll_+=bounds.y+bounds.h-bottom;
             recognition_scroll_=std::clamp(recognition_scroll_,0,recognition_max_scroll_);
@@ -2072,7 +2752,7 @@ void DemoUi::key(Key key_value, const std::string& value, bool shift, const View
         if (key_value == Key::Right || key_value == Key::Down) { selectImageFace(selected_image_face_+1,state); return; }
         if (key_value == Key::Home) { selectImageFace(0,state); return; }
         if (key_value == Key::End) { selectImageFace(state.photo_search ? int(state.photo_search->faces.size())-1 : 0,state); return; }
-        if (key_value == Key::PreviousPage || key_value == Key::NextPage) { selectImageFace(selected_image_face_ + (key_value == Key::PreviousPage ? -image_face_rows_ : image_face_rows_),state); return; }
+        if (key_value == Key::PreviousPage || key_value == Key::NextPage) { selectImageFace(selected_image_face_ + (key_value == Key::PreviousPage ? -image_face_page_size_ : image_face_page_size_),state); return; }
     }
     if (key_value == Key::Text && value.size() == 1 && cameraPage(page_) && content_enabled_) {
         const char c = char(std::toupper(static_cast<unsigned char>(value[0])));
@@ -2159,18 +2839,26 @@ void DemoUi::softKeyboard() {
 void DemoUi::modal(const ViewState& state) {
     if (uvc_settings_open_) { uvcSettingsDialog(state); return; }
     if (browsing_) { browser(); return; }
-    if(metadata_dialog_) {
-        controls_.clear();const int w=std::min(590,scene_.width-64),h=420,x=(scene_.width-w)/2,y=(scene_.height-h)/2;
-        scene_.box({0,0,scene_.width,scene_.height},0x253342);card({x,y,w,h});
-        text(x+24,y+38,"Edit face metadata",ink,w-48,Font::Title);
-        button({x+w-130,y+12,106,30},copied_?"Copied":"Copy Face ID","copy-face-id",copied_?2:0,true,Font::Small);
-        wrap(x+24,y+78,"Face ID: "+values_["selected-id"],muted,w-48,3);
-        const bool enabled=!metadata_pending_ && !state.busy;
-        field({x+24,y+138,w-48,56},"selected-group","Group","",enabled);
-        field({x+24,y+212,w-48,56},"selected-tag","Tag","",enabled);
-        if(!notice_.empty() || metadata_error_)wrap(x+24,y+306,!notice_.empty()?notice_:(state.failed ? errorPresentation(state).summary : friendly(state.status)),danger,w-48,2,Font::Small);
-        button({x+24,y+h-62,112,38},"Cancel","cancel",0,enabled);
-        button({x+w-184,y+h-62,160,38},metadata_pending_?"Saving...":"Save","metadata",1,enabled);
+    if (metadata_dialog_) {
+        controls_.clear();
+        const int w = std::min(520, scene_.width - 32), h = 326, x = (scene_.width - w) / 2, y = (scene_.height - h) / 2;
+        const int left = x + 16, right = x + w - 16, width = right - left;
+        scene_.box({0, 0, scene_.width, scene_.height}, home_colors::canvas);
+        card({x, y, w, h});
+        text(left, y + 35, "Edit face", ink, width, Font::LargeBold);
+        scene_.box({left, y + 49, width, 56}, tint, 8);
+        text(left + 10, y + 68, "Face ID", accent, width - 110, Font::Small);
+        text(left + 10, y + 90, values_["selected-id"], ink, width - 110, Font::Body);
+        button({right - 92, y + 59, 82, 36}, copied_ ? "Copied" : "Copy ID", "copy-face-id", copied_ ? 2 : 0, true, Font::Small);
+        const bool enabled = !metadata_pending_ && !state.busy;
+        field({left, y + 119, width, 56}, "selected-group", "Group", "", enabled);
+        field({left, y + 181, width, 56}, "selected-tag", "Tag", "", enabled);
+        if (!notice_.empty() || metadata_error_)
+            wrap(left, y + 256, !notice_.empty() ? notice_ : state.failed ? errorPresentation(state).summary : friendly(state.status),
+                 danger, width, 2, Font::Small);
+        const int action_width = std::min(132, (width - 8) / 2);
+        button({left, y + h - 49, action_width, 38}, "Cancel", "cancel", 0, enabled);
+        button({right - action_width, y + h - 49, action_width, 38}, metadata_pending_ ? "Saving..." : "Save changes", "metadata", 1, enabled);
         return;
     }
     if (result_dialog_) {
@@ -2207,18 +2895,36 @@ void DemoUi::modal(const ViewState& state) {
         button({x + w - 224, y + h - 62, 200, 38}, enrollment_saving_ ? "Saving..." : state.pending_capture_kind == 'C' ? "Done" : "Confirm and save", "enrollment-start", 1, content_enabled_ && state.pending_enrollment && !enrollment_saving_);
     } else {
         wrap(x + 24, y + 82, confirm_message_, muted, w - 48, 5);
-        button({x + w - 184, y + h - 62, 160, 38}, pending_.type == "ui-quit" ? "Exit" : "Confirm", "confirm",
+        button({x + w - 184, y + h - 62, 160, 38}, pending_.type == "ui-quit" ? "Exit" : pending_.type == "delete" ? "Delete" : "Confirm", "confirm",
             pending_.type == "delete" || pending_.type == "delete-captured-reference" ? 3 : 1, !state.busy);
     }
     button({x + 24, y + h - 62, 108, 38}, "Cancel", "cancel", 0, !enrolling_ || !enrollment_saving_ && !state.busy);
 }
 const Scene& DemoUi::render(const ViewState& state, int width, int height) {
-    if(!embeddedDisplay() && page_==RgbIrSearchPage::route){page_="home";page_history_.clear();}
-    scene_.draws.clear(); scene_.width = width; scene_.height = height; scene_.clip = {0, 0, width, height}; controls_.clear(); image_result_area_ = {};library_area_={};feature_settings_area_={};
+    if (!embeddedDisplay() && page_ == RgbIrSearchPage::route) {
+        page_ = "home";
+        page_history_.clear();
+    }
+    scene_.draws.clear();
+    scene_.width = width;
+    scene_.height = height;
+    scene_.clip = {0, 0, width, height};
+    controls_.clear();
+    image_result_area_ = {};
+    library_area_ = {};
+    settings_viewport_ = {};
     content_enabled_ = state.ready && !state.busy && !state.importing;
     if ((!state.ready && state.failed && !startup_home_) || error_details_) { startupFailure(state); return scene_; }
     if (state.ready && !initialized_) {
-        initialized_ = true; values_["device"] = observed_device_ = state.device; values_["exchange-path"] = state.data_directory + "/features.json"; resetDraft(state.settings);
+        initialized_ = true;
+        values_["device"] = observed_device_ = state.device;
+        values_["exchange-path"] = state.data_directory + "/features.json";
+        resetDraft(state.settings);
+        for (const auto& field : settingsFields(state.settings))
+            if (faceFlowField(field.key, true) || faceFlowField(field.key, false))
+                values_[recognitionKey(field.key.c_str())] = field.value;
+        for (const auto& keys : {verification_fields, liveness_fields})
+            values_[recognitionKey(keys.action_liveness)] = values_.at(recognitionKey(keys.actions)).empty() ? "0" : "1";
         const char* start_search = std::getenv("HIFACE_START_SEARCH");
         const std::string_view start_mode = start_search ? start_search : "";
         const bool dual_camera = embeddedDisplay() && start_mode == "rgbir" && state.rgbir_available;
@@ -2230,26 +2936,39 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
             emit("page", {page_});
         }
     }
-    if(state.ready && !state.busy && observed_device_!=state.device) {
-        const bool editing_draft=focused_=="device" && values_["device"]!=observed_device_;
-        observed_device_=state.device;
-        if(!editing_draft)values_["device"]=state.device;
+    if (state.ready && !state.busy && observed_device_ != state.device) {
+        const bool editing_draft = focused_ == "device" && values_["device"] != observed_device_;
+        observed_device_ = state.device;
+        if (!editing_draft) values_["device"] = state.device;
     }
-    if (settings_pending_ && state.settings_attempt > settings_attempt_) {
+
+    // Keep drafts and dialogs until the worker acknowledges their own save attempt.
+    if (settings_pending_ && state.settings_attempt > settings_attempt_ && !state.busy) {
         settings_pending_ = false;
-        if (!state.failed) { resetDraft(state.settings); if (page_ == "settings" && settings_tab_ == "search") back(state); }
-        else if (uvc_settings_open_ && uvc_settings_tab_ == UvcSettingsTab::display) notice_ = state.status;
+        if (!state.failed) {
+            resetDraft(state.settings);
+            if (page_ == "settings") back(state);
+        } else if (uvc_settings_open_ && uvc_settings_tab_ == UvcSettingsTab::display) notice_ = state.status;
     }
     if (uvc_settings_pending_ && state.rgbir_settings_attempt > uvc_settings_attempt_ && !state.busy) {
         uvc_settings_pending_ = false;
         if (state.rgbir_settings_error.empty()) dismissOverlay();
         else notice_ = state.rgbir_settings_error;
     }
-    if(metadata_pending_ && state.metadata_attempt>metadata_attempt_ && !state.busy) {
-        metadata_pending_=false;metadata_error_=state.failed;if(!state.failed){dismissOverlay();clearLibrarySelection();}
+    if (metadata_pending_ && state.metadata_attempt > metadata_attempt_ && !state.busy) {
+        metadata_pending_ = false;
+        metadata_error_ = state.failed;
+        if (!state.failed) {
+            dismissOverlay();
+            clearLibrarySelection();
+        }
     }
+
+    // A new capture generation opens the confirmation once, even when frames keep arriving.
     if ((page_ == "enrollment" || page_ == "capture" || page_ == "recognition") && state.pending_enrollment && state.enrollment_generation != enrollment_generation_) {
-        enrollment_generation_ = state.enrollment_generation; beginOverlay(); enrolling_ = true;
+        enrollment_generation_ = state.enrollment_generation;
+        beginOverlay();
+        enrolling_ = true;
         replacement_declined_ = false;
         enrollment_saving_ = false;
         values_["enroll-id"].clear(); values_["enroll-group"].clear(); values_["enroll-tag"].clear();
@@ -2259,10 +2978,15 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
     if (enrollment_saving_ && state.enrollment_attempt > enrollment_attempt_ && !state.busy) enrollment_saving_ = false;
     if (state.saved_capture_generation != saved_capture_generation_) {
         saved_capture_generation_ = state.saved_capture_generation;
-        if (page_ == "capture" && state.saved_capture_kind == 'C' || page_ == "enrollment" && state.saved_capture_kind == 'E') { dismissOverlay(); back(state); }
+        const bool saved_reference = page_ == "capture" && state.saved_capture_kind == 'C';
+        const bool saved_enrollment = page_ == "enrollment" && state.saved_capture_kind == 'E';
+        if (saved_reference || saved_enrollment) {
+            dismissOverlay();
+            back(state);
+        }
     }
     if (cameraPage(page_) && state.flow_result_pending && state.flow_result_generation > flow_result_generation_) {
-        if (page_ == "verification" || page_ == "liveness") {
+        if (faceFlowCamera(page_)) {
             if (showFaceFlowResult(state, faceFlowResult(state)))
                 flow_result_generation_ = state.flow_result_generation;
         } else {
@@ -2270,57 +2994,41 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
             beginOverlay(); result_dialog_ = true;
         }
     }
-    if (page_=="recognition") { recognition(state,{0,0,width,height}); modal(state); softKeyboard(); return scene_; }
-    if (page_=="home") { home(state, {0, 0, width, height}); modal(state); softKeyboard(); return scene_; }
-    if (page_ == RgbIrSearchPage::route) {
-        uvcCameraFaceSearch(state, {0, 0, width, height});
-        modal(state);
-        softKeyboard();
-        return scene_;
+    const Rect bounds{0, 0, width, height};
+    if (page_ == "home") home(state, bounds);
+    else if (page_ == "recognition") recognition(state, bounds);
+    else if (page_ == RgbIrSearchPage::route) uvcCameraFaceSearch(state, bounds);
+    else if (cameraPage(page_)) camera(state, bounds);
+    else if (detectionSettingsPage(page_, settings_tab_)) detectionSettings(state, bounds);
+    else if (page_ == "settings") searchSettings(state, bounds);
+    else if (page_ == "images") photos(state, bounds);
+    else if (page_ == "image-search") imageSearch(state, bounds);
+    else if (page_ == "camera-settings") sdkSettings(state, bounds);
+    else {
+        scene_.box(bounds, background);
+        const auto* feature = demoPage(page_);
+        const int header = pageHeader(state, feature ? feature->title : "HelloFace SDK");
+        const int body_width = width - 48;
+        if (page_ == "gallery") library(state, {24, header + 12, body_width, height - header - 24});
+        else if (page_ == "references") {
+            references(state, {24, header + 44, body_width, height - header - 142});
+            if (state.failed || !notice_.empty())
+                wrap(24, height - 52, state.failed ? errorPresentation(state).summary : friendly(notice_),
+                     danger, body_width - (state.failed ? 96 : 0), 2, Font::Small);
+            if (state.failed) button({width - 112, height - 66, 88, 36}, "Details", "error-details", 0);
+        }
     }
-    if (cameraPage(page_)) {
-        camera(state, {0, 0, width, height});
-        modal(state);
-        softKeyboard();
-        return scene_;
-    }
-    scene_.box({0, 0, width, height}, background);
-    const int cx = 24, cw = width - 48;
-    const auto* feature = demoPage(page_);
-    std::string title = feature ? feature->title : "HelloFace SDK";
-    if (page_ == "settings") title = settings_tab_ == "detection" ? "Detection settings" : settings_tab_ == "search" ? "Search settings" : settings_tab_ == "verification" ? "Verification settings" : "Liveness settings";
-    pageHeader(state, title, false);
-    const bool library_page=page_=="gallery", full_library=library_page && library_tab_=="people";
-    const bool search_settings = page_ == "settings" && settings_tab_ == "search";
-    const bool desktop_photos=!embeddedDisplay() && (page_=="images" || page_=="image-search");
-    const Rect body{cx,library_page || desktop_photos?64:104,cw,height-(desktop_photos?112:full_library?76:library_page?162:search_settings?124:202)};
-    if (page_ == "images") photos(state, body); else if (page_ == "gallery") library(state, body); else if (page_ == "references") references(state, body); else if (page_ == "image-search") imageSearch(state, body); else settings(state, body);
-    if(full_library || search_settings){
-        if (full_library && state.failed) button({width-238,12,106,36},"Details","error-details",0);
-        modal(state);softKeyboard();return scene_;
-    }
-    const bool rejected = state.status.find("Rejected") != std::string::npos || state.status.find("Not matched") != std::string::npos || state.status.find("timeout") != std::string::npos;
-    const bool error = state.failed || !notice_.empty();
-    const bool photo_page = page_ == "image-search";
-    const bool warning = !error && !state.busy && (rejected || photo_page && state.photo_search && (state.photo_search->library_count == 0 || !state.photo_search->faces.empty() && state.photo_search->matched == 0));
-    const uint32_t status_color = error ? danger : warning ? 0x9b6b16 : state.busy ? 0x365f86 : accent;
-    if(desktop_photos) {
-        scene_.box({cx,height-36,cw,24},error?0xffeeeb:surface,4);
-        text(cx+12,height-19,state.failed?errorPresentation(state).summary:friendly(notice_.empty()?state.status:notice_),status_color,cw-(state.failed?126:24),Font::Small);
-        if(state.failed)button({cx+cw-102,height-36,102,24},"Details","error-details",0,true,Font::Small);
-        modal(state);softKeyboard();return scene_;
-    }
-    scene_.box({cx, height - 78, cw, 58}, error ? 0xffeeeb : warning ? 0xfff4dc : state.busy ? 0xeaf1f8 : 0xe8f3ee, 9);
-    scene_.box({cx + 14, height - 58, 7, 7}, status_color, 3);
-    wrap(cx + 32, height - 53, state.failed ? errorPresentation(state).summary : friendly(notice_.empty() ? state.busy ? "Working... " + state.status : state.status : notice_), status_color, cw - (state.failed ? 154 : 48), 2, Font::Small);
-    if (state.failed) button({cx + cw - 116, height - 68, 102, 36}, "Details", "error-details", 0);
-    modal(state); softKeyboard(); return scene_;
+    modal(state);
+    softKeyboard();
+    return scene_;
 }
 void DemoUi::pageForSmoke(unsigned index) {
     page_ = index<smokePageCount(embeddedDisplay())?smoke_pages[index]:"home"; camera_menu_ = false;
+    verification_face_id_.clear();
     page_history_ = page_ == "home" ? std::vector<std::string>{} : homePage(page_,embeddedDisplay()) ? std::vector<std::string>{"home"} :
         page_ == "capture" || page_ == "verification" || page_ == "liveness" || page_ == "references" ? std::vector<std::string>{"home", "recognition"} : std::vector<std::string>{"home", "camera"};
-    if (page_ == "settings") { settings_tab_ = "search"; search_settings_scroll_ = 0; search_reveal_field_.clear(); }
+    settings_scroll_ = 0;
+    if (page_ == "settings") { settings_tab_ = "search"; search_reveal_field_.clear(); }
     if (page_ == "gallery") library_tab_ = "people";
     if (cameraPage(page_)) selected_task_ = std::string(1, demoPage(page_)->camera_mode);
 }

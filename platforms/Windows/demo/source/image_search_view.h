@@ -24,13 +24,14 @@ private:
     std::vector<Image> thumbnails_;
     // Pixel offset along the active strip orientation and selected face index; -1 means no selection.
     int scroll_ = 0, selected_ = -1;
+    WheelMotion wheel_;
     bool busy_ = false, error_ = false;
     std::wstring message_, filename_;
     PhotoLayout geometry() const;
     void updateDetails();
     void scroll(int position);
     void select(int index);
-    void paint();
+    void paint(HDC supplied = nullptr);
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
 };
 }

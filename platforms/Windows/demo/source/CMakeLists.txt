@@ -31,7 +31,7 @@ if(NOT hiface_demo_sdk_version)
     message(FATAL_ERROR "The Demo requires the linked HiFace SDK version")
 endif()
 set(HIFACE_DEMO_APP_NAME "HiFaceDemo" CACHE STRING "Demo application display name")
-add_library(hiface_windows_demo_support STATIC demo_service.cpp image_search.cpp data_exchange.cpp self_test.cpp win_util.cpp face_photo_store.cpp)
+add_library(hiface_windows_demo_support STATIC demo_service.cpp search_presentation.cpp image_search.cpp data_exchange.cpp self_test.cpp win_util.cpp face_photo_store.cpp)
 target_compile_features(hiface_windows_demo_support PUBLIC cxx_std_17)
 target_compile_definitions(hiface_windows_demo_support PUBLIC
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
@@ -49,7 +49,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND EXISTS "${CMAKE_CURRENT_SOURCE
     target_include_directories(hiface_windows_search_power_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME hiface_windows_search_power_test COMMAND hiface_windows_search_power_test)
 endif()
-add_executable(hiface_demo WIN32 main.cpp app.cpp camera.cpp camera_preferences.cpp theme.cpp image_search_view.cpp)
+add_executable(hiface_demo WIN32 main.cpp app.cpp camera.cpp camera_preferences.cpp theme.cpp image_search_view.cpp prompt_speech.cpp image_download.cpp)
 # Embed the supplied App icon for Explorer, shortcuts and the taskbar.
 target_sources(hiface_demo PRIVATE app_icon.rc)
 set_property(SOURCE app_icon.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app.ico")
@@ -62,7 +62,7 @@ else()
     set_property(SOURCE app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app.manifest")
 endif()
 target_link_libraries(hiface_demo PRIVATE hiface_windows_demo_support
-    mfplat mfreadwrite mfuuid mf user32 gdi32 shell32 comctl32 uxtheme uuid)
+    mfplat mfreadwrite mfuuid mf user32 gdi32 gdiplus shell32 comctl32 uxtheme uuid sapi wtsapi32 winhttp)
 add_executable(hiface_cli cli.cpp)
 target_link_libraries(hiface_cli PRIVATE hiface_windows_demo_support)
 foreach(app hiface_demo hiface_cli)
@@ -75,6 +75,37 @@ foreach(app hiface_demo hiface_cli)
     endif()
     set_target_properties(${app} PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
+endforeach()
+
+# Protect every Demo-owned compilation unit, including the C++ integration
+# layer. Keep exceptions and the imported SDK's public C ABI unchanged.
+foreach(target hiface_demo hiface_cli hiface_windows_demo_support hiface_windows_cpp)
+    set(optimized "$<CONFIG:Release,RelWithDebInfo,MinSizeRel>")
+    if(MSVC)
+        target_compile_options(${target} PRIVATE "$<${optimized}:/GL>" "$<${optimized}:/GS>"
+            "$<${optimized}:/sdl>" "$<${optimized}:/GR->" "$<${optimized}:/guard:cf>")
+        if(target MATCHES "^hiface_(demo|cli)$")
+            target_link_options(${target} PRIVATE "$<${optimized}:/LTCG>"
+                "$<${optimized}:/OPT:REF>" "$<${optimized}:/OPT:ICF>"
+                "$<${optimized}:/DYNAMICBASE>" "$<${optimized}:/HIGHENTROPYVA>"
+                "$<${optimized}:/NXCOMPAT>" "$<${optimized}:/guard:cf>"
+                "$<${optimized}:/DEPENDENTLOADFLAG:0x1000>" "$<${optimized}:/Brepro>")
+        endif()
+    elseif(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        target_compile_options(${target} PRIVATE "$<${optimized}:-flto=thin>"
+            "$<${optimized}:-fstack-protector-strong>" "$<${optimized}:-mguard=cf>"
+            "$<${optimized}:-fno-rtti>" "$<${optimized}:-fvisibility=hidden>"
+            "$<${optimized}:-fvisibility-inlines-hidden>" "$<${optimized}:-fno-ident>"
+            "$<${optimized}:-g0>")
+        if(target MATCHES "^hiface_(demo|cli)$")
+            target_link_options(${target} PRIVATE "$<${optimized}:-flto=thin>"
+                "$<${optimized}:LINKER:--guard-cf>" "$<${optimized}:LINKER:--nxcompat>"
+                "$<${optimized}:LINKER:--dynamicbase>" "$<${optimized}:LINKER:--high-entropy-va>"
+                "$<${optimized}:LINKER:--dependent-load-flag=0x1000,--no-insert-timestamp>")
+        endif()
+    else()
+        message(FATAL_ERROR "Windows Demo protection requires MSVC or LLVM-MinGW Clang")
+    endif()
 endforeach()
 if(HiFace_RUNTIME_DIR)
     file(GLOB hiface_runtime_dlls "${HiFace_RUNTIME_DIR}/*.dll")
@@ -101,7 +132,8 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/" DESTINATION source COMPONENT Demo
         PATTERN "README.md" EXCLUDE PATTERN "tests" EXCLUDE)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/README.md" DESTINATION . COMPONENT Demo)
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../package/" DESTINATION . COMPONENT Demo)
+    install(FILES ../package/run_demo.bat ../package/self_test.bat ../package/diagnose.ps1
+        ../package/Windows真机测试清单.txt DESTINATION . COMPONENT Demo)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/packaging/sign_product.py" DESTINATION tools COMPONENT Demo)
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/src/" DESTINATION source/integration COMPONENT Demo)
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include/" DESTINATION source/integration/include COMPONENT Demo
