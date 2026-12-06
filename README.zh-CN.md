@@ -54,14 +54,54 @@
 
 ## 平台接入
 
-| 平台 | 环境 | 接入说明 | 应用 |
-|---|---|---|---|
-| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/android/android-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.zh-CN.md) · [SDK API](platforms/Android/docs/SDK.zh-CN.md) | [蒲公英](https://www.pgyer.com/HelloFace) |
-| <img src="https://cdn.simpleicons.org/apple/828A96" alt="" width="16" height="16" align="absmiddle">&nbsp;iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.zh-CN.md) · [SDK API](platforms/iOS/SDK/API.zh-CN.md) | — |
-| <img src="images/harmonyos-mark.png" alt="" width="16" height="16" align="absmiddle">&nbsp;Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.zh-CN.md) · [SDK API](platforms/Harmony/SDK.zh-CN.md) | [华为应用市场](https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug) |
-| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.zh-CN.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.zh-CN.md) | [Snap Store](https://snapcraft.io/helloface) |
-| <img src="images/microsoft-mark.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.zh-CN.md) · [SDK API](platforms/Windows/sdk/README.zh-CN.md) | [Microsoft Store](https://apps.microsoft.com/detail/9N6PRPJRV309) |
-| 🌐&nbsp;Web 人脸录入 | 浏览器，需摄像头访问权限（仅人脸采集和裁剪） | — | [https://hiface-mdp.pages.dev/face/](https://hiface-mdp.pages.dev/face/) |
+<table>
+  <thead>
+    <tr>
+      <th nowrap>平台</th>
+      <th>环境</th>
+      <th>接入说明</th>
+      <th>应用</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap><img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/android/android-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>Android</strong></td>
+      <td>Android 6.0+ · ARM64/ARMv7 · JDK 11</td>
+      <td><a href="platforms/Android/README.zh-CN.md">Demo</a> · <a href="platforms/Android/docs/SDK.zh-CN.md">SDK API</a></td>
+      <td><a href="https://www.pgyer.com/HelloFace">蒲公英</a></td>
+    </tr>
+    <tr>
+      <td nowrap><img src="https://cdn.simpleicons.org/apple/828A96" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>iOS</strong></td>
+      <td>iOS 15+ · Swift 6 · Xcode</td>
+      <td><a href="platforms/iOS/README.zh-CN.md">Demo</a> · <a href="platforms/iOS/SDK/API.zh-CN.md">SDK API</a></td>
+      <td>—</td>
+    </tr>
+    <tr>
+      <td nowrap><img src="images/harmonyos-mark.png" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>Harmony</strong></td>
+      <td>HarmonyOS API 20+ · ARM64 · DevEco Studio 26</td>
+      <td><a href="platforms/Harmony/README.zh-CN.md">Demo</a> · <a href="platforms/Harmony/SDK.zh-CN.md">SDK API</a></td>
+      <td><a href="https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug">华为应用市场</a></td>
+    </tr>
+    <tr>
+      <td nowrap><img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>Linux</strong></td>
+      <td>Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland</td>
+      <td><a href="platforms/Linux/README.zh-CN.md">Demo</a> · <a href="platforms/Linux/runtimes/x86_64/sdk/README.zh-CN.md">SDK API</a></td>
+      <td><a href="https://snapcraft.io/helloface">Snap Store</a></td>
+    </tr>
+    <tr>
+      <td nowrap><img src="images/microsoft-mark.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>Windows</strong></td>
+      <td>Windows 10/11 x64 · CPU</td>
+      <td><a href="platforms/Windows/README.zh-CN.md">Demo</a> · <a href="platforms/Windows/sdk/README.zh-CN.md">SDK API</a></td>
+      <td><a href="https://apps.microsoft.com/detail/9N6PRPJRV309">Microsoft Store</a></td>
+    </tr>
+    <tr>
+      <td nowrap>🌐&nbsp;<strong>Web 人脸录入</strong></td>
+      <td>浏览器，需摄像头访问权限（仅人脸采集和裁剪）</td>
+      <td>—</td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+    </tr>
+  </tbody>
+</table>
 
 **更多平台（计划）：** 将支持微信小程序、ChromeOS、uni-app、Flutter 插件、React Native（RN）插件等。
 

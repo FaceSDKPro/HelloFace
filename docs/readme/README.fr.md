@@ -54,14 +54,54 @@
 
 ## Plateformes
 
-| Plateforme | Prérequis | Intégration (en anglais) | Application |
-|---|---|---|---|
-| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/android/android-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](../../platforms/Android/README.md) · [SDK API](../../platforms/Android/docs/SDK.md) | [Google Play](https://play.google.com/store/apps/details?id=com.hiface.sdk.debug) |
-| <img src="https://cdn.simpleicons.org/apple/828A96" alt="" width="16" height="16" align="absmiddle">&nbsp;iOS | iOS 15+ · Swift 6 · Xcode | [Demo](../../platforms/iOS/README.md) · [SDK API](../../platforms/iOS/SDK/API.md) | — |
-| <img src="../../images/harmonyos-mark.png" alt="" width="16" height="16" align="absmiddle">&nbsp;Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](../../platforms/Harmony/README.md) · [SDK API](../../platforms/Harmony/SDK.md) | [AppGallery](https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug) |
-| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](../../platforms/Linux/README.md) · [SDK API](../../platforms/Linux/runtimes/x86_64/sdk/README.md) | [Snap Store](https://snapcraft.io/helloface) |
-| <img src="../../images/microsoft-mark.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;Windows | Windows 10/11 x64 · CPU | [Demo](../../platforms/Windows/README.md) · [SDK API](../../platforms/Windows/sdk/README.md) | [Microsoft Store](https://apps.microsoft.com/detail/9N6PRPJRV309) |
-| 🌐&nbsp;Enregistrement facial sur le Web | Navigateur avec accès à la caméra (capture et recadrage de visages uniquement) | — | [https://hiface-mdp.pages.dev/face/](https://hiface-mdp.pages.dev/face/) |
+<table>
+  <thead>
+    <tr>
+      <th nowrap>Plateforme</th>
+      <th>Prérequis</th>
+      <th>Intégration (en anglais)</th>
+      <th>Application</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap><img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/android/android-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>Android</strong></td>
+      <td>Android 6.0+ · ARM64/ARMv7 · JDK 11</td>
+      <td><a href="../../platforms/Android/README.md">Demo</a> · <a href="../../platforms/Android/docs/SDK.md">SDK API</a></td>
+      <td><a href="https://play.google.com/store/apps/details?id=com.hiface.sdk.debug">Google Play</a></td>
+    </tr>
+    <tr>
+      <td nowrap><img src="https://cdn.simpleicons.org/apple/828A96" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>iOS</strong></td>
+      <td>iOS 15+ · Swift 6 · Xcode</td>
+      <td><a href="../../platforms/iOS/README.md">Demo</a> · <a href="../../platforms/iOS/SDK/API.md">SDK API</a></td>
+      <td>—</td>
+    </tr>
+    <tr>
+      <td nowrap><img src="../../images/harmonyos-mark.png" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>Harmony</strong></td>
+      <td>HarmonyOS API 20+ · ARM64 · DevEco Studio 26</td>
+      <td><a href="../../platforms/Harmony/README.md">Demo</a> · <a href="../../platforms/Harmony/SDK.md">SDK API</a></td>
+      <td><a href="https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug">AppGallery</a></td>
+    </tr>
+    <tr>
+      <td nowrap><img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>Linux</strong></td>
+      <td>Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland</td>
+      <td><a href="../../platforms/Linux/README.md">Demo</a> · <a href="../../platforms/Linux/runtimes/x86_64/sdk/README.md">SDK API</a></td>
+      <td><a href="https://snapcraft.io/helloface">Snap Store</a></td>
+    </tr>
+    <tr>
+      <td nowrap><img src="../../images/microsoft-mark.svg" alt="" width="16" height="16" align="absmiddle">&nbsp;<strong>Windows</strong></td>
+      <td>Windows 10/11 x64 · CPU</td>
+      <td><a href="../../platforms/Windows/README.md">Demo</a> · <a href="../../platforms/Windows/sdk/README.md">SDK API</a></td>
+      <td><a href="https://apps.microsoft.com/detail/9N6PRPJRV309">Microsoft Store</a></td>
+    </tr>
+    <tr>
+      <td nowrap>🌐&nbsp;<strong>Enregistrement facial sur le Web</strong></td>
+      <td>Navigateur avec accès à la caméra (capture et recadrage de visages uniquement)</td>
+      <td>—</td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+    </tr>
+  </tbody>
+</table>
 
 **Autres plateformes (prévues):** Mini-programmes WeChat, ChromeOS, uni-app, extensions Flutter, extensions React Native (RN), etc.
 
