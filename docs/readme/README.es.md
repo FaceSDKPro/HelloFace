@@ -56,7 +56,7 @@
 
 <table>
   <thead>
-    <tr>
+    <tr height="44">
       <th nowrap>Plataforma</th>
       <th>Requisitos</th>
       <th>Integración (en inglés)</th>
@@ -64,37 +64,37 @@
     </tr>
   </thead>
   <tbody>
-    <tr>
+    <tr height="44">
       <td nowrap><img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/android/android-original.svg" alt="" width="18" height="18" align="texttop">&nbsp;<strong>Android</strong></td>
       <td>Android 6.0+ · ARM64/ARMv7 · JDK 11</td>
       <td><a href="../../platforms/Android/README.md">Demo</a> · <a href="../../platforms/Android/docs/SDK.md">SDK API</a></td>
       <td><a href="https://play.google.com/store/apps/details?id=com.hiface.sdk.debug">Google Play</a></td>
     </tr>
-    <tr>
+    <tr height="44">
       <td nowrap><img src="https://cdn.simpleicons.org/apple/828A96" alt="" width="18" height="18" align="texttop">&nbsp;<strong>iOS</strong></td>
       <td>iOS 15+ · Swift 6 · Xcode</td>
       <td><a href="../../platforms/iOS/README.md">Demo</a> · <a href="../../platforms/iOS/SDK/API.md">SDK API</a></td>
       <td>—</td>
     </tr>
-    <tr>
+    <tr height="44">
       <td nowrap><img src="../../images/harmonyos-mark.png" alt="" width="16" height="16" align="absmiddle">&nbsp;&hairsp;<strong>Harmony</strong></td>
       <td>HarmonyOS API 20+ · ARM64 · DevEco Studio 26</td>
       <td><a href="../../platforms/Harmony/README.md">Demo</a> · <a href="../../platforms/Harmony/SDK.md">SDK API</a></td>
       <td><a href="https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug">AppGallery</a></td>
     </tr>
-    <tr>
+    <tr height="44">
       <td nowrap><img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="20" height="20" align="texttop">&thinsp;<strong>Linux</strong></td>
       <td>Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland</td>
       <td><a href="../../platforms/Linux/README.md">Demo</a> · <a href="../../platforms/Linux/runtimes/x86_64/sdk/README.md">SDK API</a></td>
       <td><a href="https://snapcraft.io/helloface">Snap Store</a></td>
     </tr>
-    <tr>
+    <tr height="44">
       <td nowrap><img src="../../images/microsoft-mark.svg" alt="" width="18" height="18" align="texttop">&nbsp;<strong>Windows</strong></td>
       <td>Windows 10/11 x64 · CPU</td>
       <td><a href="../../platforms/Windows/README.md">Demo</a> · <a href="../../platforms/Windows/sdk/README.md">SDK API</a></td>
       <td><a href="https://apps.microsoft.com/detail/9N6PRPJRV309">Microsoft Store</a></td>
     </tr>
-    <tr>
+    <tr height="44">
       <td nowrap>🌐&nbsp;&hairsp;<strong>Registro facial web</strong></td>
       <td>Navegador + cámara (solo captura y recorte)</td>
       <td>—</td>
