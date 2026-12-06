@@ -96,9 +96,9 @@
     </tr>
     <tr>
       <td nowrap>🌐&nbsp;<strong>Web 顔登録</strong></td>
-      <td>カメラへのアクセスが可能なブラウザー（顔の撮影と切り抜きのみ）</td>
+      <td>ブラウザー＋カメラ（撮影・切り抜きのみ）</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">顔を登録</a></td>
     </tr>
   </tbody>
 </table>

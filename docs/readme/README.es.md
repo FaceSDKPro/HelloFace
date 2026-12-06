@@ -96,9 +96,9 @@
     </tr>
     <tr>
       <td nowrap>🌐&nbsp;<strong>Registro facial web</strong></td>
-      <td>Navegador con acceso a la cámara (solo captura y recorte de rostros)</td>
+      <td>Navegador + cámara (solo captura y recorte)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">Registrar rostro</a></td>
     </tr>
   </tbody>
 </table>

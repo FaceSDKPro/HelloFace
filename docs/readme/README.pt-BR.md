@@ -96,9 +96,9 @@
     </tr>
     <tr>
       <td nowrap>🌐&nbsp;<strong>Cadastro facial pela web</strong></td>
-      <td>Navegador com acesso à câmera (somente captura e recorte de rostos)</td>
+      <td>Navegador + câmera (só captura e recorte)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">Cadastrar rosto</a></td>
     </tr>
   </tbody>
 </table>

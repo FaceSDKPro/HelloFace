@@ -96,9 +96,9 @@
     </tr>
     <tr>
       <td nowrap>🌐&nbsp;<strong>Pendaftaran wajah melalui web</strong></td>
-      <td>Pelayar dengan akses kamera (tangkapan dan pemotongan imej wajah sahaja)</td>
+      <td>Pelayar + kamera (tangkap dan pangkas sahaja)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">Daftar wajah</a></td>
     </tr>
   </tbody>
 </table>

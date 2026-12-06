@@ -96,9 +96,9 @@
     </tr>
     <tr>
       <td nowrap>🌐&nbsp;<strong>Web</strong></td>
-      <td>Browser with camera access (face capture and cropping only)</td>
+      <td>Browser + camera (capture &amp; crop only)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">Enroll Face</a></td>
     </tr>
   </tbody>
 </table>

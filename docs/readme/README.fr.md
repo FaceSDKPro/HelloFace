@@ -96,9 +96,9 @@
     </tr>
     <tr>
       <td nowrap>🌐&nbsp;<strong>Enregistrement facial sur le Web</strong></td>
-      <td>Navigateur avec accès à la caméra (capture et recadrage de visages uniquement)</td>
+      <td>Navigateur + caméra (capture et recadrage uniquement)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">Enregistrer un visage</a></td>
     </tr>
   </tbody>
 </table>

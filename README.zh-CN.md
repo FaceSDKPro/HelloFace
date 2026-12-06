@@ -96,9 +96,9 @@
     </tr>
     <tr>
       <td nowrap>🌐&nbsp;<strong>Web 人脸录入</strong></td>
-      <td>浏览器，需摄像头访问权限（仅人脸采集和裁剪）</td>
+      <td>浏览器 + 摄像头（仅采集和裁剪）</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">人脸录入</a></td>
     </tr>
   </tbody>
 </table>

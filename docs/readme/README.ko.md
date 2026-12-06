@@ -96,9 +96,9 @@
     </tr>
     <tr>
       <td nowrap>🌐&nbsp;<strong>웹 얼굴 등록</strong></td>
-      <td>카메라 접근 권한이 있는 브라우저(얼굴 촬영 및 자르기만 지원)</td>
+      <td>브라우저 + 카메라(촬영·자르기만)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">https://hiface-mdp.pages.dev/face/</a></td>
+      <td><a href="https://hiface-mdp.pages.dev/face/">얼굴 등록</a></td>
     </tr>
   </tbody>
 </table>
