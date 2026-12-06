@@ -83,7 +83,7 @@
       <td><a href="https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug">AppGallery</a></td>
     </tr>
     <tr height="44">
-      <td nowrap><img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="20" height="20" align="texttop">&thinsp;<strong>Linux</strong></td>
+      <td nowrap><img src="images/linux-mark.svg" alt="" width="20" height="20" align="texttop">&thinsp;<strong>Linux</strong></td>
       <td>Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland</td>
       <td><a href="platforms/Linux/README.md">Demo</a> · <a href="platforms/Linux/runtimes/x86_64/sdk/README.md">SDK API</a></td>
       <td><a href="https://snapcraft.io/helloface">Snap Store</a></td>
