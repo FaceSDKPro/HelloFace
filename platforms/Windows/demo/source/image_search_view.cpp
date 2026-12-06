@@ -9,7 +9,17 @@
 namespace hiface_demo {
 namespace {
 RECT native(const UiRect& area) { return {area.left, area.top, area.right, area.bottom}; }
+void setCaption(HWND window,const std::wstring& value) {
+    const int length=GetWindowTextLengthW(window);
+    if (length==static_cast<int>(value.size())) {
+        std::wstring previous(static_cast<size_t>(length)+1,L'\0');
+        const int copied=GetWindowTextW(window,previous.data(),length+1);
+        if (value.compare(0,value.size(),previous.data(),copied)==0) return;
+    }
+    SetWindowTextW(window,value.c_str());
 }
+}
+bool ImageSearchView::hasResults() const { return !busy_ && !error_ && result_ && !result_->faces.empty(); }
 void ImageSearchView::create(HWND parent, Theme& theme) {
     theme_ = &theme;
     WNDCLASSW type{}; type.lpfnWndProc = procedure; type.hInstance = GetModuleHandleW(nullptr);
@@ -25,7 +35,7 @@ void ImageSearchView::create(HWND parent, Theme& theme) {
 }
 PhotoLayout ImageSearchView::geometry() const {
     RECT client{},outer{}; GetClientRect(window_, &client);GetWindowRect(window_,&outer);
-    return {static_cast<int>(client.right), static_cast<int>(client.bottom), result_ ? static_cast<int>(result_->faces.size()) : 0,
+    return {static_cast<int>(client.right), static_cast<int>(client.bottom), hasResults() ? static_cast<int>(result_->faces.size()) : 0,
         busy_ || error_ || bool(result_) || bool(photo_), static_cast<int>(theme_->dpi),outer.right-outer.left>=theme_->px(700)&&outer.bottom-outer.top>=theme_->px(340)};
 }
 void ImageSearchView::layout(const RECT& rectangle, bool visible) {
@@ -41,15 +51,22 @@ void ImageSearchView::layout(const RECT& rectangle, bool visible) {
 }
 void ImageSearchView::setState(bool busy, bool error, const std::wstring& message, const std::wstring& filename) {
     if (busy_ == busy && error_ == error && message_ == message && filename_ == filename) return;
+    const bool had_results=hasResults();
     busy_ = busy; error_ = error; message_ = message; filename_ = filename;
+    if (had_results!=hasResults()) scroll(scroll_);
     updateDetails(); InvalidateRect(window_, nullptr, FALSE);
 }
 void ImageSearchView::updateDetails() {
     const auto layout = geometry();
     MoveWindow(details_, layout.details.left, layout.details.top, layout.details.width(), layout.details.height(), TRUE);
-    const bool visible = !busy_ && result_ && selected_ >= 0 && static_cast<size_t>(selected_) < result_->faces.size();
-    ShowWindow(details_, visible ? SW_SHOW : SW_HIDE);
-    if (!visible) return;
+    const bool visible = hasResults() && selected_ >= 0 && static_cast<size_t>(selected_) < result_->faces.size();
+    if (!visible && GetFocus()==details_) SetFocus(window_);
+    ShowWindow(details_, visible ? SW_SHOWNA : SW_HIDE);
+    if (!visible) {
+        if (GetWindowTextLengthW(details_)) SetWindowTextW(details_,L"");
+        setCaption(window_,busy_?uiText(L"正在读取图片并检测人脸…"):error_?uiText(L"图片搜索未完成，请查看结果提示"):uiText(L"图片人脸搜索结果：方向键选择人脸"));
+        return;
+    }
     const auto& face = result_->faces[static_cast<size_t>(selected_)];
     std::wostringstream text;
     text << uiText(L"人脸 ") << selected_ + 1 << L" / " << result_->faces.size() << L"   ";
@@ -63,12 +80,9 @@ void ImageSearchView::updateDetails() {
             : face.status == HIFACE_STATUS_OK ? uiText(L"没有达到 0.80 的匹配，请确认该人员已录入人脸库。") : uiText(L"请换用清晰、正面且人脸更大的照片。"))
              << uiText(L"\r\n点击人脸框或缩略图，也可用方向键切换。");
     }
-    const auto value = text.str();
-    const int length = GetWindowTextLengthW(details_); std::wstring previous(static_cast<size_t>(length) + 1, L'\0');
-    GetWindowTextW(details_, previous.data(), length + 1); previous.resize(length);
-    if (previous != value) SetWindowTextW(details_, value.c_str());
+    setCaption(details_,text.str());
     const auto accessible = uiText(L"图片搜索结果 · ") + std::to_wstring(selected_ + 1) + L" / " + std::to_wstring(result_->faces.size()) + L" · " + widen(face.label);
-    SetWindowTextW(window_, accessible.c_str());
+    setCaption(window_,accessible);
 }
 void ImageSearchView::setContent(std::shared_ptr<const Image> photo, std::shared_ptr<const ImageSearchResult> result) {
     if (photo_ == photo && result_ == result) return;
@@ -90,7 +104,7 @@ void ImageSearchView::setContent(std::shared_ptr<const Image> photo, std::shared
     scroll(0); updateDetails(); InvalidateRect(window_, nullptr, FALSE);
 }
 void ImageSearchView::scroll(int position) {
-    const int count = result_ ? static_cast<int>(result_->faces.size()) : 0;
+    const int count = hasResults() ? static_cast<int>(result_->faces.size()) : 0;
     const auto layout = geometry();
     const int content = layout.content(count);
     scroll_ = layout.clampScroll(position, count);
@@ -100,13 +114,13 @@ void ImageSearchView::scroll(int position) {
     SetScrollInfo(window_,layout.sidebar?SB_VERT:SB_HORZ,&info,TRUE); InvalidateRect(window_, nullptr, FALSE);
 }
 void ImageSearchView::select(int index) {
-    if (!result_ || result_->faces.empty()) return;
+    if (!hasResults()) return;
     selected_ = std::clamp(index, 0, static_cast<int>(result_->faces.size()) - 1);
     scroll(geometry().reveal(selected_, scroll_, static_cast<int>(result_->faces.size())));
     updateDetails(); InvalidateRect(window_, nullptr, FALSE);
 }
 void ImageSearchView::paint(HDC supplied) {
-    BufferedPaint paint(window_,supplied);
+    BufferedPaint paint(window_,supplied,theme_->paint_buffer);
     const auto dc = paint.dc;
     if (!dc) return;
     const auto client = paint.client;
@@ -114,7 +128,7 @@ void ImageSearchView::paint(HDC supplied) {
     fill(dc, client, colors::canvas);
     const auto layout = geometry();
     RECT title{px(14), px(6), client.right - px(14), px(30)};
-    const auto hint = busy_ ? uiText(L"正在搜索…  可取消，或直接选择其他图片") : result_ && !result_->faces.empty()
+    const auto hint = busy_ ? uiText(L"正在搜索…  可取消，或直接选择其他图片") : hasResults()
         ? uiText(L"点击人脸或结果 · 方向键切换 · 滚轮浏览 · 文字可复制") : uiText(L"Ctrl+O 选择图片 · F5 重新搜索 · Esc 返回");
     label(dc, hint, title, theme_->small, colors::secondary_on_dark, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     std::wstring source = filename_.empty() ? uiText(L"JPEG / PNG / BMP / TIFF · 最多 10 张脸") : filename_;
@@ -124,7 +138,7 @@ void ImageSearchView::paint(HDC supplied) {
     const auto area = layout.photo;
     if (photo_) {
         const auto fit = drawBgra(dc,*photo_,native(area));
-        if (result_ && fit.width && fit.height) {
+        if (hasResults() && fit.width && fit.height) {
             const int saved = SaveDC(dc); IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
             const auto old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
             for (size_t i = 0; i < result_->faces.size(); ++i) {
@@ -152,14 +166,14 @@ void ImageSearchView::paint(HDC supplied) {
     }
     if (busy_ || error_ || result_ || photo_) {
         auto details = native(layout.details); fill(dc, details, colors::surface);
-        if (busy_ || !result_ || result_->faces.empty()) {
+        if (!hasResults()) {
             details.left += px(10); details.right -= px(10);
             auto notice = message_;
-            if (!busy_ && result_ && result_->faces.empty()) notice = uiText(L"未检测到人脸\n请换用清晰的正面人像或合照，再次搜索。");
+            if (!busy_ && !error_ && result_ && result_->faces.empty()) notice = uiText(L"未检测到人脸\n请换用清晰的正面人像或合照，再次搜索。");
             label(dc, notice.c_str(), details, theme_->small, error_ ? colors::error : busy_ ? colors::primary : colors::ink, DT_LEFT | DT_VCENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
         }
     }
-    if (result_ && !result_->faces.empty()) {
+    if (hasResults()) {
         const auto strip_area = native(layout.strip); fill(dc, strip_area, colors::surface);
         const int saved = SaveDC(dc);
         IntersectClipRect(dc, strip_area.left+px(layout.sidebar?8:12), strip_area.top, strip_area.right-px(layout.sidebar?8:12), strip_area.bottom);
@@ -193,7 +207,7 @@ LRESULT CALLBACK ImageSearchView::procedure(HWND window, UINT message, WPARAM wp
             case WM_PAINT: view->paint(); return 0;
             case WM_PRINTCLIENT: view->paint(reinterpret_cast<HDC>(wparam)); return 0;
             case WM_SIZE:
-                view->scroll(view->selected_ < 0 ? view->scroll_ : view->geometry().reveal(view->selected_, view->scroll_, static_cast<int>(view->result_->faces.size())));
+                view->scroll(view->hasResults() ? view->geometry().reveal(view->selected_, view->scroll_, static_cast<int>(view->result_->faces.size())) : 0);
                 view->updateDetails(); return 0;
             case WM_CTLCOLORSTATIC: case WM_CTLCOLOREDIT:
                 SetTextColor(reinterpret_cast<HDC>(wparam), colors::ink); SetBkColor(reinterpret_cast<HDC>(wparam), colors::surface);
@@ -228,7 +242,7 @@ LRESULT CALLBACK ImageSearchView::procedure(HWND window, UINT message, WPARAM wp
             }
             case WM_LBUTTONDOWN: {
                 SetFocus(window);
-                if (!view->result_ || !view->photo_) return 0;
+                if (!view->hasResults() || !view->photo_) return 0;
                 const auto layout = view->geometry(); const int x_pixel = GET_X_LPARAM(lparam), y_pixel = GET_Y_LPARAM(lparam);
                 if (const int index = layout.tileAt(x_pixel, y_pixel, static_cast<int>(view->result_->faces.size()), view->scroll_); index >= 0) view->select(index);
                 else if (layout.photo.contains(x_pixel, y_pixel)) {

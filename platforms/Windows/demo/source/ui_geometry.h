@@ -62,28 +62,28 @@ struct RecognitionCardLayout {
             row += height + gap * 1.1;
             return area;
         };
-        title = place(32, verification ? 9 : 2);
-        passive = place(verification ? 42 : 60, 4);
-        action_toggle = place(42, 6);
+        title = place(36, verification ? 9 : 2);
+        passive = place(verification ? 44 : 72, 4);
+        action_toggle = place(44, 6);
         if (actions != RecognitionActions::Disabled) {
-            const int columns = right-left >= 456 ? 4 : 2;
-            const auto choice_row = place(columns==4 ? 38 : 84, 8);
+            const int columns = right-left >= 504 ? 4 : 2;
+            const auto choice_row = place(columns==4 ? 42 : 92, 8);
             constexpr int gap = 8;
             const int available = choice_row.width() - (columns-1)*gap;
             for (int i = 0; i < 4; ++i) {
-                const int column=i%columns, top=choice_row.top+(i/columns)*46;
+                const int column=i%columns, top=choice_row.top+(i/columns)*50;
                 choices[i] = {left+column*available/columns+column*gap,top,
-                    left+(column+1)*available/columns+column*gap,top+38};
+                    left+(column+1)*available/columns+column*gap,top+42};
             }
         }
-        if (actions != RecognitionActions::Selected) hint = place(42, 10);
+        if (actions != RecognitionActions::Selected) hint = place(52, 10);
         if (verification) {
-            reference_help = place(36, 4);
+            reference_help = place(has_references ? 52 : 32, 4);
             if (has_references) {
                 strip = place(112, 4);
                 strip_scroll = place(20, 6);
             }
-            const auto sources = place(38, 0);
+            const auto sources = place(44, 0);
             const int middle = left + sources.width() / 2;
             album_reference = {left, sources.top, middle - 8, sources.bottom};
             add_reference = {middle + 8, sources.top, right, sources.bottom};
@@ -201,9 +201,9 @@ struct ComparisonLayout {
     bool stacked = false;
     ComparisonLayout(const UiRect& area, int dpi = 96) {
         const auto px = [dpi](int n) { return n * dpi / 96; };
-        const bool compact = area.height() < px(340) || area.width() < px(480);
+        const bool compact = area.height() < px(400) || area.width() < px(480);
         const int gap = px(compact ? 10 : 16), inset = px(compact ? 10 : 16);
-        const int hint_height = px(20), card_bottom = area.bottom - px(compact ? 86 : 116) - hint_height;
+        const int hint_height = px(24), card_bottom = area.bottom - px(compact ? 90 : 120) - hint_height;
         footer = {area.left,card_bottom + gap,area.right,area.bottom};
         threshold_hint = {area.left+inset,area.bottom-hint_height,area.right-inset,area.bottom-px(2)};
         const int action_width = std::min(px(180),area.width()/3);
@@ -218,9 +218,9 @@ struct ComparisonLayout {
             const int x = area.left+(stacked?0:i*(w+gap)), y = area.top+(stacked?i*(h+gap):0);
             cards[i] = {x,y,x+w,y+h};
             titles[i] = {x+inset,y+px(compact?4:10),x+w-inset,y+px(compact?28:36)};
-            files[i] = {x+inset,titles[i].bottom,x+w-inset,titles[i].bottom+px(20)};
-            clear[i] = {x+w-inset-std::min(px(80),w/3),y+h-px(44),x+w-inset,y+h-px(10)};
-            errors[i] = {x+inset,clear[i].top-px(compact?34:42),x+w-inset,clear[i].top-px(4)};
+            files[i] = {x+inset,titles[i].bottom,x+w-inset,titles[i].bottom+px(24)};
+            clear[i] = {x+w-inset-std::min(px(84),w/3),y+h-px(50),x+w-inset,y+h-px(10)};
+            errors[i] = {x+inset,clear[i].top-px(compact?40:46),x+w-inset,clear[i].top-px(4)};
             slots[i] = {x+inset,files[i].bottom+px(4),x+w-inset,errors[i].top-px(4)};
             choose[i] = {x+inset,clear[i].top,clear[i].left-px(8),clear[i].bottom};
         }
@@ -233,29 +233,19 @@ struct ComparisonLayout {
 // 圆框使用提示栏下方的空间。预览定位与圆环绘制共用取整后的边界，适配不同 DPI。
 inline UiRect captureOpening(UiRect area, int promptHeight) {
     area.top += promptHeight;
-    const int radius = std::min(area.width(), area.height()) * 3 / 8;
+    const int radius = std::min(area.width(), area.height()) / 3;
     const int cx = area.left + area.width() / 2, cy = area.top + area.height() / 2;
     return {cx - radius, cy - radius, cx + radius, cy + radius};
 }
 
-inline ImageFit fitImage(int width, int height, const UiRect& area, const UiRect* opening = nullptr, int guard = 0) {
+inline ImageFit fitImage(int width, int height, const UiRect& area) {
     ImageFit fit;
     if (width < 1 || height < 1 || !area.width() || !area.height()) return fit;
     fit.scale = std::min(double(area.width()) / width, double(area.height()) / height);
-    const UiRect& center = opening ? *opening : area;
-    const int minimumSpan = opening ? opening->width() + 2 * guard : 0;
-    if (opening) {
-        // Target 84% of aspect fit (8% per edge). The DPI-scaled guard keeps the displayed
-        // image at least two logical pixels beyond the circular opening on each side.
-        //
-        // 预览宽高取等比适配尺寸的 84%（每边内收 8%）。边距随 DPI 换算，使画面在圆框两侧至少各留两个逻辑像素。
-        const double cover = double(minimumSpan) / std::min(width, height);
-        fit.scale = std::max(fit.scale * 0.84, cover);
-    }
-    fit.width = std::max(minimumSpan, static_cast<int>(width * fit.scale));
-    fit.height = std::max(minimumSpan, static_cast<int>(height * fit.scale));
-    fit.x = center.left + (center.width() - fit.width) / 2;
-    fit.y = center.top + (center.height() - fit.height) / 2;
+    fit.width = static_cast<int>(std::lround(width * fit.scale));
+    fit.height = static_cast<int>(std::lround(height * fit.scale));
+    fit.x = area.left + (area.width() - fit.width) / 2;
+    fit.y = area.top + (area.height() - fit.height) / 2;
     return fit;
 }
 inline UiRect cameraViewfinder(UiRect stage, int inset, int width, int height) {
@@ -274,14 +264,14 @@ struct PhotoLayout {
     PhotoLayout(int width, int height, int count, bool notice, int scale = 96,bool prefer_sidebar=false) : client{0,0,width,height}, dpi(scale) {
         sidebar=prefer_sidebar||(width>=px(700)&&height>=px(340));
         if(sidebar){
-            const int panel=(count||notice)?std::min(px(280),width/3):0;
+            const int panel=(count||notice)?std::min(px(320),width/3):0;
             const int right=width-px(12),left=right-panel;
             photo={px(12),px(64),panel?left-px(12):right,height-px(12)};
-            details={left,px(64),right,panel?std::min(height-px(12),px(176)):px(64)};
+            details={left,px(64),right,panel?std::min(height-px(12),px(188)):px(64)};
             strip={left,details.bottom+px(8),right,count?height-px(12):details.bottom+px(8)};
         }else{
             const int strip_height=count?px(height>=px(460)?140:height>=px(340)?116:96):0;
-            const int detail_height=count?px(height>=px(400)?82:64):notice?px(64):0;
+            const int detail_height=count?px(height>=px(400)?96:74):notice?px(74):0;
             strip={0,height-strip_height,width,height};
             details={px(12),strip.top-detail_height,std::max(px(12),width-px(12)),strip.top-px(8)};
             const int top=px(height>=px(280)?64:48);
@@ -317,7 +307,7 @@ struct HomeLayout {
     UiRect header, viewport, footer;
     int count,columns,rows,card_height,step;
     HomeLayout(int width,int height,int entries) : count(std::max(0,entries)),
-        columns(width>=900?3:width>=600?2:1),rows((count+columns-1)/columns),card_height(116),step(132) {
+        columns(width>=900?3:width>=600?2:1),rows((count+columns-1)/columns),card_height(124),step(card_height+16) {
         const int margin=columns==1?20:32, available=std::max(1,width-2*margin);
         const int body_width=std::min(1040,available),left=(width-body_width)/2;
         const int top=std::max(28,(height-80-content()-(columns==1?136:92))/2);
@@ -374,29 +364,53 @@ inline bool searchSettingsOnly(int width,int height,bool open){return open&&(wid
 //
 // 工具栏控件整体换行；原生组合框弹出列表的高度独立处理。
 struct ToolbarLayout {
+    static constexpr int control_height = 40, gap = 8;
     int left, right, x, y;
     ToolbarLayout(int start, int end, int top) : left(start), right(end), x(start), y(top) {}
     UiRect place(int width) {
-        if (x > left && x + width > right) { x = left; y += 42; }
-        UiRect area{x, y, std::min(right, x + width), y + 34}; x += width + 8; return area;
+        if (x > left && x + width > right) { x = left; y += control_height + gap; }
+        UiRect area{x, y, std::min(right, x + width), y + control_height}; x += width + gap; return area;
     }
 };
-// Camera and library actions wrap as groups rather than splitting individual buttons.
-struct SearchToolbarLayout {
-    UiRect device,refresh,camera,enroll,gallery,parameters;
-    int body_top=136;
-    SearchToolbarLayout(int width,bool chinese,bool settings_only){
-        const int right=width-24,available=right-24,refresh_width=chinese?56:76,parameter_width=chinese?104:128;
-        if(settings_only){parameters={right-parameter_width,86,right,120};return;}
-        const int device_width=width>=1100?224:180,links_width=216+parameter_width;
-        const bool single=device_width+refresh_width+120+16+24+links_width<=available;
-        const int selected_width=single?device_width:std::max(80,available-refresh_width-136);
-        device={24,86,24+selected_width,120};
-        refresh={device.right+8,86,device.right+8+refresh_width,120};
-        camera={refresh.right+8,86,refresh.right+128,120};
-        const int y=single?86:128,left=right-links_width;
-        enroll={left,y,left+100,y+34};gallery={left+108,y,left+208,y+34};
-        parameters={right-parameter_width,y,right,y+34};body_top=y+50;
+// Keep the camera controls together. Page-specific actions and settings wrap below them as needed.
+struct CameraToolbarLayout {
+    UiRect device, refresh, camera, actions, parameters;
+    int body_top;
+    CameraToolbarLayout(int width, bool chinese, bool settings_only, int actions_width, int measured_parameters) {
+        constexpr int left = 24, top = 86, height = ToolbarLayout::control_height, gap = ToolbarLayout::gap;
+        const int right = width-left, available = right-left;
+        const int parameter_width = std::max(chinese ? 112 : 144, measured_parameters);
+        int y = top;
+        if (!settings_only) {
+            const int refresh_width = chinese ? 68 : 88, camera_width = chinese ? 120 : 136;
+            const int device_width = width >= 1100 ? 224 : 180;
+            const int camera_buttons = refresh_width + camera_width + 2*gap;
+            const int links = actions_width + (actions_width ? gap : 0) + parameter_width;
+            const bool single = device_width + camera_buttons + 24 + links <= available;
+            device = {left,y,left+(single ? device_width : std::max(1,available-camera_buttons)),y+height};
+            refresh = {device.right+gap,y,device.right+gap+refresh_width,y+height};
+            camera = {refresh.right+gap,y,refresh.right+gap+camera_width,y+height};
+            if (!single) y += height + gap;
+            if (actions_width) {
+                const bool separate = links > available;
+                const int end = separate ? right : right-parameter_width-gap;
+                actions = {std::max(left,end-actions_width),y,end,y+height};
+                if (separate) y += height + gap;
+            }
+        }
+        parameters = {right-parameter_width,y,right,y+height};
+        body_top = parameters.bottom + 16;
+    }
+};
+struct SearchToolbarLayout : CameraToolbarLayout {
+    UiRect enroll, gallery;
+    SearchToolbarLayout(int width, bool chinese, bool settings_only, int measured_parameters=0)
+        : CameraToolbarLayout(width,chinese,settings_only,chinese ? 208 : 240,measured_parameters) {
+        if (!settings_only) {
+            const int middle = actions.left + actions.width()/2;
+            enroll = {actions.left,actions.top,middle-4,actions.bottom};
+            gallery = {middle+4,actions.top,actions.right,actions.bottom};
+        }
     }
 };
 // Library controls share one bounded content column; short views retain a usable row.
@@ -406,13 +420,13 @@ struct GalleryLayout {
     GalleryLayout(int width,int height){
         const int left=std::max(24,(width-1560)/2),right=width-left;
         const bool wrapped=right-left<560;
-        query={left,86,wrapped?right:right-270,124};
-        const int top=wrapped?132:86;
-        find={right-258,top,right-186,top+38};clear={right-178,top,right-108,top+38};menu={right-100,top,right,top+38};
+        query={left,86,wrapped?right:right-270,126};
+        const int top=wrapped?134:86;
+        find={right-258,top,right-186,top+40};clear={right-178,top,right-108,top+40};menu={right-100,top,right,top+40};
         const bool action_wrap=right-left<488;
         const int actions=height-90-(action_wrap?44:0);
-        add={left,actions,left+132,actions+38};edit={left+144,actions,left+232,actions+38};
-        remove={left+244,actions,left+332,actions+38};copy={right-124,actions+(action_wrap?44:0),right,actions+(action_wrap?82:38)};
+        add={left,actions,left+132,actions+40};edit={left+144,actions,left+232,actions+40};
+        remove={left+244,actions,left+332,actions+40};copy={right-124,actions+(action_wrap?44:0),right,actions+(action_wrap?84:40)};
         const bool compact=height<420;
         card={left,top+(compact?46:54),right,actions-12};
         const int heading=card.top+(compact?4:10);
@@ -436,44 +450,30 @@ struct ImportPanelLayout {
         const int width = std::min(760,area.width() - 24), height = std::min(220,area.height());
         const int left = area.left + (area.width() - width) / 2, right = left + width;
         const int top = area.top + (area.height() - height) / 2, bottom = top + height - 4;
-        action = {right - 140, bottom - 34, right, bottom};
+        action = {right - 156, bottom - 40, right, bottom};
         progress = {left, action.top - 22, right, action.top - 12};
-        heading = {left, top + 4, right, top + 30};
+        heading = {left, top + 4, right, top + 34};
         details = {left, heading.bottom + 4, right, std::max(heading.bottom + 4, progress.top - 8)};
     }
 };
 struct MetadataLayout {
     UiRect id_label,id,group_label,group,tag_label,tag,save,cancel;
     MetadataLayout(int width,int height){
-        const int right=width-24;
-        id_label={24,16,right,36};id={24,40,right,72};
+        const int right=width-24, first=height<310?10:16, row=height<310?70:80;
         const bool wide=width>=600;const int middle=width/2;
-        group_label={24,88,wide?middle-8:right,108};group={24,112,wide?middle-8:right,146};
-        tag_label={wide?middle+8:24,wide?88:158,right,wide?108:178};
-        tag={tag_label.left,tag_label.bottom+4,right,tag_label.bottom+38};
-        save={right-196,height-54,right-104,height-16};cancel={right-92,height-54,right,height-16};
+        id_label={24,first,right,first+24};id={24,id_label.bottom+2,right,id_label.bottom+42};
+        group_label={24,first+row,wide?middle-8:right,first+row+24};
+        group={24,group_label.bottom+2,group_label.right,group_label.bottom+42};
+        const int tag_top=first+(wide?row:2*row);
+        tag_label={wide?middle+8:24,tag_top,right,tag_top+24};
+        tag={tag_label.left,tag_label.bottom+2,right,tag_label.bottom+42};
+        save={right-204,height-56,right-108,height-16};cancel={right-96,height-56,right,height-16};
     }
 };
 // Camera controls and flow options wrap as complete groups.
-struct FaceFlowToolbarLayout {
-    UiRect device,refresh,camera,reference,parameters;
-    int body_top=136;
-    FaceFlowToolbarLayout(int width,bool chinese,bool verification,bool settings_only){
-        const int right=width-24,available=width-48,refresh_width=chinese?56:76;
-        const int parameter_width=chinese?104:128,reference_width=width>=1100?240:200;
-        if(settings_only){parameters={right-parameter_width,86,right,120};return;}
-        const int links_width=parameter_width+(verification?reference_width+12:0);
-        const int device_width=width>=1100?224:180;
-        const bool single=device_width+refresh_width+136+24+links_width<=available;
-        const int selected_width=single?device_width:std::max(80,available-refresh_width-136);
-        device={24,86,24+selected_width,120};
-        refresh={device.right+8,86,device.right+8+refresh_width,120};
-        camera={refresh.right+8,86,refresh.right+128,120};
-        const int y=single?86:128;
-        parameters={right-parameter_width,y,right,y+34};
-        if(verification)reference={parameters.left-12-reference_width,y,parameters.left-12,y+34};
-        body_top=y+50;
-    }
+struct FaceFlowToolbarLayout : CameraToolbarLayout {
+    FaceFlowToolbarLayout(int width,bool chinese,bool verification,bool settings_only,int measured_parameters=0)
+        : CameraToolbarLayout(width,chinese,settings_only,verification ? (width>=1100 ? 260 : 224) : 0,measured_parameters) {}
 };
 // Live flows keep guidance and actions beside the preview when space permits.
 struct FaceFlowLayout {
@@ -486,16 +486,17 @@ struct FaceFlowLayout {
         const int middle=(action_left+area.right)/2;
         primary={action_left,area.bottom-44,middle-6,area.bottom};
         cancel={middle+6,primary.top,area.right,area.bottom};
-        details={action_left,sidebar?area.top:primary.top-gap-(area.height()<360?116:144),area.right,primary.top-gap};
+        const int detail_height=std::min(area.height()<360?116:144,std::max(104,area.height()-44-2*gap-64));
+        details={action_left,sidebar?area.top:primary.top-gap-detail_height,area.right,primary.top-gap};
         preview={area.left,area.top,sidebar?details.left-16:area.right,sidebar?area.bottom:details.top-gap};
-        if(area.height()<240){preview={};details.top=area.top;}
+        if(!sidebar&&preview.height()<64){preview={};details.top=area.top;}
         const int left=details.left+16,right=details.right-16;
         title={left,details.top+10,sidebar?right:right-152,details.top+36};
         badge={sidebar?left:right-140,sidebar?title.bottom+8:title.top,right,sidebar?title.bottom+34:title.bottom};
         summary={left,sidebar?badge.bottom+12:title.bottom+8,right,sidebar?badge.bottom+60:title.bottom+36};
         message={left,summary.bottom+4,right,details.bottom-10};
         if(message.height()<24){summary.bottom=summary.top+20;message.top=summary.bottom+4;}
-        if(details.height()<110){summary={};message.top=title.bottom+8;}
+        if(details.height()<104){summary={};message.top=title.bottom+8;}
     }
 };
 // Wide search uses a result column; smaller views keep results below the video.

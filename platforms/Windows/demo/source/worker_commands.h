@@ -23,6 +23,7 @@ struct Settings {
     int rotation = 0;
     int zoom_percent = 100;
     std::wstring camera_link;
+    std::wstring preferred_camera_link; // Used for automatic selection before the first device list reaches the UI.
     // id/group/tag are edit drafts; filter_group/filter_tag/query_id select management rows.
     std::string id = "person-001", group, tag, filter_group, filter_tag, query_id, reference_id;
 };

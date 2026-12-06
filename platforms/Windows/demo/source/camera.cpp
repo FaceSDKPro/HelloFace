@@ -107,11 +107,15 @@ private:
 struct Devices {
     IMFActivate** values = nullptr;
     UINT32 count = 0;
-    void enumerate() {
+    static ComPtr<IMFAttributes> attributes() {
         ComPtr<IMFAttributes> attributes;
-        checkHr(MFCreateAttributes(&attributes, 1), "Create camera attributes");
+        checkHr(MFCreateAttributes(&attributes, 2), "Create camera attributes");
         checkHr(attributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
             MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID), "Select video capture");
+        return attributes;
+    }
+    void enumerate() {
+        auto attributes = Devices::attributes();
         checkHr(MFEnumDeviceSources(attributes.Get(), &values, &count), "Enumerate cameras");
     }
     ~Devices() {
@@ -197,30 +201,26 @@ std::vector<CameraDevice> Camera::devices() {
     for (UINT32 i = 0; i < devices.count; ++i) {
         auto* activation = devices.values[i];
         CameraDevice device;
-        checkHr(readDeviceAttribute(activation, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, device.name), "Read camera name");
-        checkHr(readDeviceAttribute(activation, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK,
-            device.symbolic_link), "Read camera device ID");
+        if (FAILED(readDeviceAttribute(activation, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK,
+                device.symbolic_link)) || device.symbolic_link.empty()) continue;
+        if (FAILED(readDeviceAttribute(activation, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, device.name)) || device.name.empty())
+            device.name = uiText(L"摄像头");
         result.push_back(std::move(device));
     }
     return result;
 }
 Camera::Camera(unsigned device_index, const std::wstring& symbolic_link, unsigned preferred_width, unsigned preferred_height,
     unsigned preferred_fps) : impl_(std::make_unique<Impl>()) {
-    Devices devices;
-    devices.enumerate();
     if (!symbolic_link.empty()) {
-        device_index = devices.count;
-        std::wstring link;
-        for (UINT32 i = 0; i < devices.count; ++i) {
-            if (SUCCEEDED(readDeviceAttribute(devices.values[i], MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK,
-                    link)) && link == symbolic_link) {
-                device_index = i;
-                break;
-            }
-        }
+        auto attributes = Devices::attributes();
+        checkHr(attributes->SetString(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, symbolic_link.c_str()), "Select camera");
+        checkHr(MFCreateDeviceSource(attributes.Get(), &impl_->source), "Open selected camera");
+    } else {
+        Devices devices;
+        devices.enumerate();
+        if (device_index >= devices.count) throw std::runtime_error("No available camera; check Windows camera privacy permission and device connection");
+        checkHr(devices.values[device_index]->ActivateObject(IID_PPV_ARGS(&impl_->source)), "Open camera");
     }
-    if (device_index >= devices.count) throw std::runtime_error("No available camera; check Windows camera privacy permission and device connection");
-    checkHr(devices.values[device_index]->ActivateObject(IID_PPV_ARGS(&impl_->source)), "Open camera");
     ComPtr<ReaderCallback> callback;
     callback.Attach(new ReaderCallback(impl_->state));
     ComPtr<IMFAttributes> attributes;

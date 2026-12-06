@@ -171,8 +171,9 @@ LRESULT CALLBACK surfaceProcedure(HWND window, UINT message, WPARAM wparam, LPAR
         const auto result=DefSubclassProc(window,message,wparam,lparam);
         auto* area = wparam ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0] : reinterpret_cast<RECT*>(lparam);
         const int inset = theme.px(2);
-        const int vertical = (GetWindowLongPtrW(window,GWL_STYLE)&ES_MULTILINE) ? theme.px(4) : theme.px(6);
-        InflateRect(area,-inset,-std::min(vertical,std::max(0,int(area->bottom-area->top)/3)));
+        const int padding = (GetWindowLongPtrW(window,GWL_STYLE)&ES_MULTILINE) ? theme.px(4) : theme.px(9);
+        const int vertical = std::clamp((int(area->bottom-area->top)-theme.px(23))/2,0,padding);
+        InflateRect(area,-inset,-vertical);
         return result;
     }
     if (edit && message == WM_NCPAINT) {
@@ -193,35 +194,71 @@ LRESULT CALLBACK surfaceProcedure(HWND window, UINT message, WPARAM wparam, LPAR
     return DefSubclassProc(window,message,wparam,lparam);
 }
 }
-BufferedPaint::BufferedPaint(HWND window, HDC supplied) : window_(window), owns_paint_(!supplied) {
+void PaintBuffer::reset() {
+    if (saved_) return;
+    if (memory_) DeleteDC(memory_);
+    if (bitmap_) DeleteObject(bitmap_);
+    memory_=nullptr; bitmap_=nullptr; width_=height_=0;
+}
+HDC PaintBuffer::acquire(HDC target, int width, int height) {
+    if (saved_) return nullptr;
+    if (!memory_) memory_=CreateCompatibleDC(target);
+    if (!memory_) return nullptr;
+    if (width>width_ || height>height_) {
+        width=std::max(width,width_); height=std::max(height,height_);
+        const auto replacement=CreateCompatibleBitmap(target,width,height);
+        if (!replacement) return nullptr;
+        const auto old=SelectObject(memory_,replacement);
+        if (!old || old==HGDI_ERROR) { DeleteObject(replacement); return nullptr; }
+        if (bitmap_) DeleteObject(bitmap_);
+        bitmap_=replacement; width_=width; height_=height;
+    }
+    saved_=SaveDC(memory_);
+    return saved_ ? memory_ : nullptr;
+}
+BufferedPaint::BufferedPaint(HWND window, HDC supplied, PaintBuffer& buffer)
+    : window_(window), owns_paint_(!supplied), buffer_(buffer) {
     target_ = supplied ? supplied : BeginPaint(window_, &paint_);
     GetClientRect(window_, &client);
-    if (!target_ || client.right <= 0 || client.bottom <= 0) return;
-    memory_ = CreateCompatibleDC(target_);
-    bitmap_ = CreateCompatibleBitmap(target_, client.right, client.bottom);
-    if (memory_ && bitmap_) {
-        previous_ = SelectObject(memory_, bitmap_);
-        if (previous_ && previous_ != HGDI_ERROR) dc = memory_;
+    damage_ = owns_paint_ ? paint_.rcPaint : client;
+    if (!target_ || IsRectEmpty(&damage_)) return;
+    dc=buffer_.acquire(target_,damage_.right-damage_.left,damage_.bottom-damage_.top);
+    if (dc) {
+        SetWindowOrgEx(dc,damage_.left,damage_.top,nullptr);
+    } else {
+        direct_saved_=SaveDC(target_);
+        if (!direct_saved_) return;
+        dc=target_;
     }
+    IntersectClipRect(dc,damage_.left,damage_.top,damage_.right,damage_.bottom);
 }
 BufferedPaint::~BufferedPaint() {
-    if (dc) {
-        BitBlt(target_, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
-        SelectObject(memory_, previous_);
+    if (direct_saved_) RestoreDC(target_,direct_saved_);
+    else if (dc) {
+        BitBlt(target_, damage_.left, damage_.top, damage_.right - damage_.left, damage_.bottom - damage_.top,
+               dc, damage_.left, damage_.top, SRCCOPY);
+        RestoreDC(dc,buffer_.saved_);
+        buffer_.saved_=0;
     }
-    if (bitmap_) DeleteObject(bitmap_);
-    if (memory_) DeleteDC(memory_);
     if (owns_paint_) EndPaint(window_, &paint_);
 }
-ImageFit drawBgra(HDC dc, const Image& image, const RECT& area, const UiRect* opening, int guard) {
+ImageFit drawBgra(HDC dc, const Image& image, const RECT& area) {
     if (image.rgba.empty()) return {};
-    const auto fit = fitImage(image.width, image.height, {area.left, area.top, area.right, area.bottom}, opening, guard);
+    const auto fit = fitImage(image.width, image.height, {area.left, area.top, area.right, area.bottom});
     if (!fit.width || !fit.height) return fit;
     BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); info.bmiHeader.biWidth = image.width; info.bmiHeader.biHeight = -image.height;
     info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
     SetStretchBltMode(dc, HALFTONE); SetBrushOrgEx(dc, 0, 0, nullptr);
     StretchDIBits(dc, fit.x, fit.y, fit.width, fit.height, 0, 0, image.width, image.height, image.rgba.data(), &info, DIB_RGB_COLORS, SRCCOPY);
     return fit;
+}
+void shadeOutsideGuide(HDC dc, const RECT& area, const UiRect& opening) {
+    Canvas canvas(dc);
+    Gdiplus::GraphicsPath mask(Gdiplus::FillModeAlternate);
+    mask.AddRectangle(Gdiplus::Rect(area.left, area.top, area.right - area.left, area.bottom - area.top));
+    mask.AddEllipse(opening.left, opening.top, opening.width(), opening.height());
+    Gdiplus::SolidBrush shade(Gdiplus::Color(128, 0, 0, 0));
+    canvas.graphics.FillPath(&shade, &mask);
 }
 void fill(HDC dc, RECT rectangle, COLORREF value) {
     const auto brush = CreateSolidBrush(value); FillRect(dc,&rectangle,brush); DeleteObject(brush);
@@ -246,20 +283,23 @@ Theme::Theme() {
     home_background=CreateSolidBrush(home_colors::background); setDpi(96);
 }
 Theme::~Theme() {
-    for (auto font : {body,title,small,result,parameter_title,recognition,enrollment}) DeleteObject(font);
+    for (auto font : {body,title,small,result,parameter_title,recognition,enrollment,guide_prompt,small_bold}) DeleteObject(font);
     DeleteObject(background); DeleteObject(surface); DeleteObject(home_background);
     Gdiplus::GdiplusShutdown(graphics_token);
 }
 int Theme::px(int value) const { return MulDiv(value,int(dpi),96); }
 void Theme::setDpi(UINT value) {
+    paint_buffer.reset();
     dpi=value;
-    for (auto font : {body,title,small,result,parameter_title,recognition,enrollment}) DeleteObject(font);
+    for (auto font : {body,title,small,result,parameter_title,recognition,enrollment,guide_prompt,small_bold}) DeleteObject(font);
+    const bool chinese=uiLanguage()==UiLanguage::Chinese;
     auto font=[&](int size,int weight){return CreateFontW(-px(size),0,0,0,weight,FALSE,FALSE,FALSE,
-        DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,
-        uiLanguage()==UiLanguage::English?L"Segoe UI":L"Microsoft YaHei UI");};
-    body=font(14,FW_NORMAL); title=font(23,FW_SEMIBOLD); small=font(12,FW_NORMAL);
-    result=font(18,FW_SEMIBOLD); parameter_title=font(15,FW_SEMIBOLD);
-    recognition=font(16,FW_NORMAL); enrollment=font(15,FW_SEMIBOLD);
+        chinese?GB2312_CHARSET:DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,
+        chinese?L"Microsoft YaHei UI":L"Segoe UI");};
+    body=font(16,FW_NORMAL); title=font(26,FW_SEMIBOLD); small=font(15,FW_NORMAL);
+    result=font(20,FW_SEMIBOLD); parameter_title=font(17,FW_SEMIBOLD);
+    recognition=font(18,FW_NORMAL); enrollment=font(17,FW_SEMIBOLD);
+    guide_prompt=font(20,FW_BOLD); small_bold=font(15,FW_BOLD);
 }
 void Theme::style(HWND control) {
     SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(body),TRUE);
@@ -273,7 +313,10 @@ void Theme::style(HWND control) {
         SetWindowSubclass(control,buttonProcedure,kButtonTheme,0);
     if (name==L"ComboBox" || name==L"Edit" || (name==L"Button" && (GetWindowLongPtrW(control,GWL_STYLE)&BS_TYPEMASK)==BS_AUTOCHECKBOX))
         SetWindowSubclass(control,surfaceProcedure,kSurfaceTheme,reinterpret_cast<DWORD_PTR>(this));
-    if (name==L"ComboBox") SendMessageW(control,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(24));
+    if (name==L"ComboBox") {
+        SendMessageW(control,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),px(32));
+        SendMessageW(control,CB_SETITEMHEIGHT,0,px(30));
+    }
     if (name==L"Edit") {
         SetWindowLongPtrW(control,GWL_EXSTYLE,GetWindowLongPtrW(control,GWL_EXSTYLE)&~WS_EX_CLIENTEDGE);
         SetWindowLongPtrW(control,GWL_STYLE,GetWindowLongPtrW(control,GWL_STYLE)&~WS_BORDER);
@@ -282,6 +325,19 @@ void Theme::style(HWND control) {
     }
 }
 void Theme::toggle(HWND control) { SetPropW(control,L"HiFaceSwitch",reinterpret_cast<HANDLE>(1)); }
+// Keep shorter captions on one line and center longer captions when they fit on multiple lines.
+static void centeredCaption(HDC dc, const wchar_t* text, RECT area, HFONT font, COLORREF ink, UINT alignment) {
+    const auto previous=SelectObject(dc,font);
+    RECT lines=area;
+    const int height=DrawTextW(dc,text,-1,&lines,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+    SelectObject(dc,previous);
+    if (height>0 && height<=area.bottom-area.top && lines.right<=area.right) {
+        area.top+=(area.bottom-area.top-height)/2;
+        label(dc,text,area,font,ink,alignment|DT_WORDBREAK);
+    } else {
+        label(dc,text,area,font,ink,alignment|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    }
+}
 void Theme::paintControl(HWND control, HDC dc) const {
     RECT r{}; GetClientRect(control,&r); const auto base=parentColor(control,dc); fill(dc,r,base);
     const bool enabled=IsWindowEnabled(control), focused=GetFocus()==control;
@@ -315,7 +371,7 @@ void Theme::paintControl(HWND control, HDC dc) const {
             checked&&enabled?RGB(137,195,181):colors::line,px(9));
         if (checked) {
             checkMark(dc,r.left+px(9),(r.top+r.bottom-px(9))/2,px(9),selected_ink);
-            caption.left+=px(10); caption.right-=px(2);
+            caption.left=r.left+px(22); caption.right=r.right-px(6);
         }
         label(dc,text,caption,control_font,checked?selected_ink:ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     } else {
@@ -336,7 +392,10 @@ void Theme::paintControl(HWND control, HDC dc) const {
             }
             caption.left=px(26);
         }
-        label(dc,text,caption,control_font,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if (style & BS_MULTILINE)
+            centeredCaption(dc,text,caption,control_font,ink,DT_LEFT);
+        else
+            label(dc,text,caption,control_font,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     }
     if(focused&&showFocus(control))outline(dc,edge,colors::primary,px(8),float(px(2)));
 }
@@ -379,7 +438,7 @@ void Theme::button(const DRAWITEMSTRUCT& item, ButtonStyle style) const {
     card(item.hDC,area,value,border,px(9));
     wchar_t text[256]{};GetWindowTextW(item.hwndItem,text,256);RECT caption=area;InflateRect(&caption,-px(10),0);
     const auto font=reinterpret_cast<HFONT>(SendMessageW(item.hwndItem,WM_GETFONT,0,0));
-    label(item.hDC,text,caption,font?font:body,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    centeredCaption(item.hDC,text,caption,font?font:body,ink,DT_CENTER);
     if((item.itemState&ODS_FOCUS)&&showFocus(item.hwndItem,item.itemState)){InflateRect(&area,-px(3),-px(3));outline(item.hDC,area,style==ButtonStyle::Primary?RGB(181,231,219):colors::primary,px(7));}
 }
 void Theme::homeButton(const DRAWITEMSTRUCT& item, bool secondary) const {
@@ -414,14 +473,15 @@ void Theme::homeFeature(const DRAWITEMSTRUCT& item, int index, const wchar_t* ti
     RECT area=item.rcItem;fill(item.hDC,area,home_colors::background);InflateRect(&area,-1,-1);
     card(item.hDC,area,pressed?home_colors::pressed:active?home_colors::hover:home_colors::surface,
         active?home_colors::hover_line:home_colors::line,px(12));
-    const int inset=px(18),center=(area.top+area.bottom)/2;
+    const bool compact=area.right-area.left<px(300);
+    const int inset=px(compact?12:18),center=(area.top+area.bottom)/2;
     RECT icon{area.left+inset,center-px(21),area.left+inset+px(42),center+px(21)};
     card(item.hDC,icon,home_colors::icon,home_colors::icon,px(12));
     InflateRect(&icon,-px(8),-px(8));featureIcon(item.hDC,icon,index,enabled?colors::primary:colors::muted);
-    RECT title_area{area.left+px(76),center-px(31),area.right-px(30),center-px(5)};
+    RECT title_area{icon.right+px(compact?16:24),center-px(40),area.right-px(26),center-px(8)};
     label(item.hDC,title_text,title_area,result,enabled?home_colors::text:home_colors::surface_secondary,
         DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    RECT detail{title_area.left,title_area.bottom+px(5),title_area.right,center+px(33)};
+    RECT detail{title_area.left,title_area.bottom+px(4),title_area.right,center+px(42)};
     if(detail.bottom-detail.top>=px(12))label(item.hDC,description,detail,small,home_colors::surface_secondary,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);
     {
         Canvas canvas(item.hDC);auto& g=canvas.graphics;

@@ -1085,7 +1085,7 @@ void DemoUi::photos(const ViewState& s, Rect b) {
     const int footer_y = b.h - (compact ? 108 : 82);
     const int content_top = header + 22;
     text(left, header + 18, chineseLabels() ? u8"建议默认阈值为 0.8" : "The recommended default threshold is 0.8.",
-         muted, width, Font::Small);
+         0x000000, width, Font::Caption);
     const int side = std::max(1, std::min(slot_width - 2 * inset, footer_y - content_top - 112));
     const int card_height = 94 + side;
     const int top = content_top + 12 + std::clamp((footer_y - content_top - 24 - card_height) / 4, 0, 24);

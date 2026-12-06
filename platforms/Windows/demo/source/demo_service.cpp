@@ -8,11 +8,13 @@
 #include <sstream>
 namespace hiface_demo {
 namespace {
-std::string actionName(HiFaceFlowActionV1 action) {
+const char* actionPrompt(HiFaceFlowActionV1 action) {
     switch (action) {
-        case HIFACE_ACTION_BLINK: return uiText(u8"眨眼"); case HIFACE_ACTION_MOUTH_OPEN: return uiText(u8"张嘴");
-        case HIFACE_ACTION_NOD_HEAD: return uiText(u8"点头"); case HIFACE_ACTION_SHAKE_HEAD: return uiText(u8"摇头");
-        default: return uiText(u8"完成当前动作");
+        case HIFACE_ACTION_BLINK: return uiText(u8"请眨眼");
+        case HIFACE_ACTION_MOUTH_OPEN: return uiText(u8"请张嘴");
+        case HIFACE_ACTION_NOD_HEAD: return uiText(u8"请点头");
+        case HIFACE_ACTION_SHAKE_HEAD: return uiText(u8"请摇头");
+        default: return uiText(u8"请完成当前动作");
     }
 }
 std::string progressText(const HiFaceFlowEventV1& event, FlowKind kind) {
@@ -22,7 +24,7 @@ std::string progressText(const HiFaceFlowEventV1& event, FlowKind kind) {
         case HIFACE_STAGE_HOLD_STILL: return kind == FlowKind::Capture ? uiText(u8"请保持正脸不动") : uiText(u8"请正对镜头");
         case HIFACE_STAGE_FACE_UNSTABLE: return uiText(u8"请保持人脸稳定");
         case HIFACE_STAGE_WAITING_FOR_FACE: return uiText(u8"请正对镜头");
-        case HIFACE_STAGE_PERFORM_ACTION: return uiText(u8"请") + actionName(event.action) + " (" + std::to_string(event.step_number) + "/" + std::to_string(event.step_count) + ")";
+        case HIFACE_STAGE_PERFORM_ACTION: return actionPrompt(event.action);
         default: return uiText(u8"请正对镜头");
     }
 }
@@ -122,8 +124,13 @@ Update DemoService::process(const CameraFrame& frame, const std::function<bool()
         if (result.metadata.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) update.message += uiText(u8" | 相似度=") + std::to_string(result.metadata.similarity);
     } else if (update.flow_active) {
         progress_.observe(update.event, frame_at_ms, flow_kind_ == FlowKind::Capture);
-        update.message = progressText(progress_.last, flow_kind_);
-        update.speech = update.message;
+        const auto& event = progress_.last;
+        update.speech = progressText(event, flow_kind_);
+        update.message = update.speech;
+        if (event.stage == HIFACE_STAGE_PERFORM_ACTION) {
+            update.speech_step = event.step_number;
+            update.message += " (" + std::to_string(event.step_number) + "/" + std::to_string(event.step_count) + ")";
+        }
         update.action_deadline_ms = progress_.deadline_ms;
         update.capture_deadline_ms = progress_.capture_deadline_ms;
     } else if (update.paused) update.message = uiText(u8"搜索已暂停");

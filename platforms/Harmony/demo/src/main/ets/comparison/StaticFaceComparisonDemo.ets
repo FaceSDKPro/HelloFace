@@ -87,6 +87,8 @@ export struct StaticFaceComparisonDemo {
           Text() {
             Span(DemoL10n.text("选择清晰正脸照片，多人时自动选取最大人脸"))
             Span('\n' + DemoL10n.text("建议默认阈值为 0.8")).fontSize(12)
+              .fontColor(Color.Black)
+              .fontWeight(FontWeight.Bold)
           }
             .fontSize(13)
             .lineHeight(20)

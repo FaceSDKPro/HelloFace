@@ -20,6 +20,19 @@ struct ComparisonPhoto {
     uint64_t request = 0;
     bool preparing = false, ready = false;
 };
+struct CapturedPhoto {
+    explicit CapturedPhoto(Image image);
+    Image original, display;
+};
+using FaceThumbnails=std::unordered_map<std::string,std::shared_ptr<const Image>>;
+struct GalleryRows {
+    std::vector<Person> people;
+    FaceThumbnails photos;
+};
+inline const std::shared_ptr<const GalleryRows>& emptyGalleryRows() {
+    static const auto empty=std::make_shared<const GalleryRows>();
+    return empty;
+}
 // Published UI state shared through const snapshots. Images and display metadata may outlive a worker
 // iteration, while SDK handles, features, camera objects, and mutable database state remain on the worker
 // thread.
@@ -27,14 +40,16 @@ struct ComparisonPhoto {
 // 通过 const 快照发布给 UI 的状态；图像与展示资料可跨工作线程迭代保留，SDK 句柄、特征、相机对象和可变数据库状态留在工作线程。
 struct Snapshot {
     Settings settings;
-    std::shared_ptr<const Image> preview, captured;
+    std::shared_ptr<const CameraList> camera_list;
+    std::shared_ptr<const Image> preview;
+    std::shared_ptr<const CapturedPhoto> captured;
     Update update;
     std::shared_ptr<const Image> search_photo; // BGRA for the native view / 供原生视图显示的 BGRA。
     std::filesystem::path search_file;
     std::shared_ptr<const ImageSearchResult> image_search;
-    std::vector<Person> people;
-    std::unordered_map<std::string, std::shared_ptr<const Image>> face_photos;
-    std::vector<std::string> reference_ids;
+    std::shared_ptr<const GalleryRows> gallery_rows=emptyGalleryRows();
+    std::shared_ptr<const std::vector<std::string>> reference_ids=std::make_shared<const std::vector<std::string>>();
+    std::shared_ptr<const FaceThumbnails> reference_photos;
     std::string reference_id;
     std::optional<RecognitionResultText> recognition_result;
     std::shared_ptr<const Image> flow_frame; // Full terminal frame in display-ready BGRA.
@@ -49,6 +64,7 @@ struct Snapshot {
     uint64_t total = 0, filtered = 0, search_population = 0;
     // Command completion, photo-search request, and view lifetime use separate counters.
     uint64_t completed_command = 0, search_generation = 0, view_generation = 0;
+    uint64_t controls_revision = 0;
     uint64_t import_command = 0;
     std::optional<ImportProgress> import_progress;
     std::string import_source;
@@ -67,7 +83,8 @@ class App {
 public:
     HWND window = nullptr;
     std::filesystem::path database;
-    std::vector<CameraDevice> cameras; // UI thread only / 仅限 UI 线程。
+    void requestCameraRefresh();
+    void requestReferencePhotos(const std::vector<std::string>& ids,uint64_t view);
     // Admitted commands advance the epoch; typing an ID query invalidates immediately.
     // The worker checks this before publishing or writing.
     //
@@ -115,6 +132,9 @@ private:
     std::thread worker_;
     std::mutex mutex_;
     std::condition_variable changed_;
+    bool camera_refresh_requested_ = false;
+    struct ReferencePhotoRequest { std::vector<std::string> ids; uint64_t view; };
+    std::optional<ReferencePhotoRequest> reference_photo_request_;
     WorkerCommands commands_;
     // Replaced under mutex_ by publish(); existing readers keep their previous snapshot alive.
     std::shared_ptr<const Snapshot> snapshot_ = std::make_shared<Snapshot>();
@@ -123,7 +143,7 @@ private:
     // frame.
     //
     // 仅由工作线程发布：先复制状态，再短暂加锁交换快照，并合并原生 UI 通知；收到通知后读取 current()，不依赖每帧都有一条消息。
-    void publish(const Snapshot& state);
+    void publish(Snapshot& state, bool frame_only = false);
     // Own native resources inside the worker scope, serialize UI commands, and process preview/inference
     // between commands. Check view and photo-request generations before exposing asynchronous results or
     // applying cancellable work.

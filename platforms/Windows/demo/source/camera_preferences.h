@@ -10,9 +10,11 @@ struct CameraSize { unsigned width, height; };
 inline constexpr std::array<CameraSize, 3> camera_presets{{{640, 480}, {1280, 960}, {1440, 1080}}};
 int cameraPresetIndex(unsigned width, unsigned height);
 
-// An empty selection uses High for live search and Low for other camera features.
+inline constexpr int default_camera_resolution = static_cast<int>(camera_presets.size());
+inline bool isCameraPreset(int selection) { return selection >= 0 && selection < default_camera_resolution; }
+// The feature default uses High for live search and Low for other camera features.
 inline CameraSize cameraSizeForSelection(int preset, bool searching) {
-    if (preset >= 0 && preset < static_cast<int>(camera_presets.size())) return camera_presets[preset];
+    if (isCameraPreset(preset)) return camera_presets[preset];
     return camera_presets[searching ? 2 : 0];
 }
 

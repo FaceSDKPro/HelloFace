@@ -7,7 +7,7 @@ struct ImageFit;
 constexpr UINT kRevealFocusedControl = WM_APP + 20;
 namespace colors {
 constexpr COLORREF background = RGB(246, 248, 250), surface = RGB(255, 255, 255);
-constexpr COLORREF ink = RGB(29, 43, 48), muted = RGB(108, 123, 133), line = RGB(224, 231, 235);
+constexpr COLORREF ink = RGB(29, 43, 48), muted = RGB(88, 105, 116), line = RGB(224, 231, 235);
 constexpr COLORREF text_on_dark = RGB(255, 255, 255), secondary_on_dark = RGB(197, 200, 204);
 constexpr COLORREF error_on_dark = RGB(255, 150, 150);
 constexpr COLORREF primary = RGB(16, 119, 109), selected = RGB(231, 246, 242);
@@ -23,14 +23,30 @@ constexpr COLORREF surface_secondary = secondary, hover_line = RGB(170, 205, 195
 //
 // 自绘原生按钮使用的视觉样式。
 enum class ButtonStyle { Standard, Primary, Enrollment, Back, Destructive };
+// The UI thread reuses one compatible bitmap for the main window and its custom views.
+class PaintBuffer {
+public:
+    PaintBuffer() = default;
+    ~PaintBuffer() { reset(); }
+    PaintBuffer(const PaintBuffer&) = delete;
+    PaintBuffer& operator=(const PaintBuffer&) = delete;
+    void reset();
+private:
+    friend class BufferedPaint;
+    HDC acquire(HDC target, int width, int height);
+    HDC memory_ = nullptr;
+    HBITMAP bitmap_ = nullptr;
+    int width_ = 0, height_ = 0, saved_ = 0;
+};
 // UI-thread GDI font/brush owner and DPI-aware styling shared by native controls; rebuild resources when
 // DPI changes and release them on destruction.
 //
 // UI 线程中的 GDI 字体/画刷持有者，为原生控件提供 DPI 样式，DPI 变化时重建并在析构时释放资源。
 struct Theme {
+    PaintBuffer paint_buffer;
     ULONG_PTR graphics_token = 0;
     HFONT body = nullptr, title = nullptr, small = nullptr, result = nullptr, parameter_title = nullptr, recognition = nullptr;
-    HFONT enrollment = nullptr;
+    HFONT enrollment = nullptr, guide_prompt = nullptr, small_bold = nullptr;
     HBRUSH background = nullptr, surface = nullptr, home_background = nullptr;
     UINT dpi = 96;
     Theme(); ~Theme();
@@ -48,7 +64,7 @@ struct Theme {
 // Its lifetime covers early returns from any page renderer.
 class BufferedPaint {
 public:
-    BufferedPaint(HWND window, HDC supplied);
+    BufferedPaint(HWND window, HDC supplied, PaintBuffer& buffer);
     ~BufferedPaint();
     BufferedPaint(const BufferedPaint&) = delete;
     BufferedPaint& operator=(const BufferedPaint&) = delete;
@@ -58,13 +74,15 @@ public:
 private:
     HWND window_;
     bool owns_paint_;
+    PaintBuffer& buffer_;
     PAINTSTRUCT paint_{};
-    HDC target_ = nullptr, memory_ = nullptr;
-    HBITMAP bitmap_ = nullptr;
-    HGDIOBJ previous_ = nullptr;
+    RECT damage_{};
+    HDC target_ = nullptr;
+    int direct_saved_ = 0;
 };
 // SDK pixels are RGBA. Callers convert once to BGRA before publishing the preview.
-ImageFit drawBgra(HDC dc, const hiface::Image& image, const RECT& area, const UiRect* opening = nullptr, int guard = 0);
+ImageFit drawBgra(HDC dc, const hiface::Image& image, const RECT& area);
+void shadeOutsideGuide(HDC dc, const RECT& area, const UiRect& opening);
 void fill(HDC dc, RECT rectangle, COLORREF color);
 void card(HDC dc, RECT rectangle, COLORREF color, COLORREF border, int radius);
 void label(HDC dc, const wchar_t* value, RECT rectangle, HFONT font, COLORREF color, UINT format = DT_LEFT | DT_VCENTER | DT_SINGLELINE);

@@ -40,6 +40,7 @@ struct Update : hiface::FrameUpdate {
     std::string message;
     // Stable guidance without per-frame scores/countdowns, suitable for deduplicated offline speech.
     std::string speech;
+    uint32_t speech_step = 0;
     int64_t action_deadline_ms = 0;
     int64_t capture_deadline_ms = 0;
 };

@@ -10,6 +10,10 @@ namespace hiface_demo {
 //
 // 当前 Media Foundation 设备的展示名及用于选择/打开的符号链接。
 struct CameraDevice { std::wstring name, symbolic_link; };
+struct CameraList {
+    std::vector<CameraDevice> devices;
+    std::string error;
+};
 // Media Foundation camera owner used by the Demo worker with COM initialized. Keep the latest pending
 // capture and copy frames into caller-owned storage; SDK inference and outcome decisions are outside this
 // adapter. Clear imaging is required; face search recommends wide dynamic range above 105 dB.

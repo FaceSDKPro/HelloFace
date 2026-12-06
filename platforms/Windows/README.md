@@ -12,7 +12,9 @@ Windows 10/11 x64, Intel/AMD CPU. Please keep the SDK version up to date.
 Open `demo/`, run `self_test.bat`, then `run_demo.bat` after `RESULT: PASS`.
 Keep the complete directory. No development tools or model downloads are needed.
 
-The Demo uses a landscape desktop layout: four columns on wide windows, two on compact windows. Camera controls stay above the preview, parameters in a collapsible sidebar, and confirmation actions below.
+The Demo opens in Chinese when the Windows display language is Chinese and in English otherwise. You can override the language with `--language en` or `--language zh-CN`. Offline voice prompts use a matching installed Windows voice.
+
+The home screen has three columns on wide windows, two on medium windows and one on narrow windows. Camera controls stay above the preview, parameters in a collapsible sidebar, and confirmation actions below.
 
 The separate portable Demo ZIP starts with `HelloFace.bat` and includes 10,000 synthetic HF1 features in `data/features_10000.json`. Import them from the face library menu. The optional developer bundle includes source code, the CLI, self-tests and the sample image URL list.
 

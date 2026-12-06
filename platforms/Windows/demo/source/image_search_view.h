@@ -27,6 +27,7 @@ private:
     WheelMotion wheel_;
     bool busy_ = false, error_ = false;
     std::wstring message_, filename_;
+    bool hasResults() const;
     PhotoLayout geometry() const;
     void updateDetails();
     void scroll(int position);
