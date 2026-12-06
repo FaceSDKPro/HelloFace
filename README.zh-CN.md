@@ -56,12 +56,12 @@
 
 | 平台 | 环境 | 接入说明 | 应用 |
 |---|---|---|---|
-| Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.zh-CN.md) · [SDK API](platforms/Android/docs/SDK.zh-CN.md) | [蒲公英](https://www.pgyer.com/HelloFace) |
-| iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.zh-CN.md) · [SDK API](platforms/iOS/SDK/API.zh-CN.md) | — |
-| Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.zh-CN.md) · [SDK API](platforms/Harmony/SDK.zh-CN.md) | [华为应用市场](https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug) |
-| Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.zh-CN.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.zh-CN.md) | [Snap Store](https://snapcraft.io/helloface) |
-| Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.zh-CN.md) · [SDK API](platforms/Windows/sdk/README.zh-CN.md) | [Microsoft Store](https://apps.microsoft.com/detail/9N6PRPJRV309) |
-| Web 人脸录入 | 浏览器 | [在线体验](https://hiface-mdp.pages.dev/face/) | — |
+| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/android/android-original.svg" alt="" width="16" height="16" align="middle">&nbsp;Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.zh-CN.md) · [SDK API](platforms/Android/docs/SDK.zh-CN.md) | [蒲公英](https://www.pgyer.com/HelloFace) |
+| <img src="https://cdn.simpleicons.org/apple/828A96" alt="" width="16" height="16" align="middle">&nbsp;iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.zh-CN.md) · [SDK API](platforms/iOS/SDK/API.zh-CN.md) | — |
+| <img src="https://cdn.simpleicons.org/harmonyos/6479D9" alt="" width="16" height="16" align="middle">&nbsp;Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.zh-CN.md) · [SDK API](platforms/Harmony/SDK.zh-CN.md) | [华为应用市场](https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug) |
+| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/linux/linux-original.svg" alt="" width="16" height="16" align="middle">&nbsp;Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.zh-CN.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.zh-CN.md) | [Snap Store](https://snapcraft.io/helloface) |
+| <img src="https://raw.githubusercontent.com/devicons/devicon/v2.18.0/icons/windows11/windows11-original.svg" alt="" width="16" height="16" align="middle">&nbsp;Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.zh-CN.md) · [SDK API](platforms/Windows/sdk/README.zh-CN.md) | [Microsoft Store](https://apps.microsoft.com/detail/9N6PRPJRV309) |
+| 🌐&nbsp;Web 人脸录入 | 浏览器 | [在线体验](https://hiface-mdp.pages.dev/face/) | — |
 
 **更多平台（计划）：** 将支持微信小程序、ChromeOS、uni-app、Flutter 插件、React Native（RN）插件等。
 
