@@ -60,7 +60,7 @@ android {
 
 保留 consumer R8 规则，动态申请 `CAMERA`；网络导入需 `INTERNET`。
 
-配套保留同一 AAR 中的 `libhiface_core.so` 和 `libhiface_opencv.so`，不要单独改名、删除或混用版本。后者是私有 NCNN 运行库，其文件名不表示增加 OpenCV 依赖或接口。
+配套保留同一 AAR 中的 `libhiface_core.so` 和 `libhiface_opencv.so`，不要单独改名、删除或混用版本。
 
 相机示例：[CameraPreviewFragment](demo/src/main/java/com/hiface/sdk/demo/camera/CameraPreviewFragment.java)。帧与生命周期要求见 SDK 指南。
 

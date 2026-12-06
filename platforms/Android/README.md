@@ -62,7 +62,7 @@ android {
 
 Retain the AAR consumer R8 rules. Request `CAMERA` at runtime; online image import needs `INTERNET`.
 
-Keep `libhiface_core.so` and `libhiface_opencv.so` from the same AAR together. Do not rename, remove, or mix individual native libraries. The latter is the private NCNN runtime; its name does not add an OpenCV dependency or API.
+Keep `libhiface_core.so` and `libhiface_opencv.so` from the same AAR together. Do not rename, remove, or mix individual native libraries.
 
 Camera example: [CameraPreviewFragment](demo/src/main/java/com/hiface/sdk/demo/camera/CameraPreviewFragment.java). See the SDK guide for frame ownership and lifecycle.
 
