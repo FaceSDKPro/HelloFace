@@ -54,14 +54,14 @@
 
 ## 平台接入
 
-| 平台 | 环境 | 接入说明 |
-|---|---|---|
-| Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.zh-CN.md) · [SDK API](platforms/Android/docs/SDK.zh-CN.md) |
-| iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.zh-CN.md) · [SDK API](platforms/iOS/SDK/API.zh-CN.md) |
-| Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.zh-CN.md) · [SDK API](platforms/Harmony/SDK.zh-CN.md) |
-| Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.zh-CN.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.zh-CN.md) |
-| Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.zh-CN.md) · [SDK API](platforms/Windows/sdk/README.zh-CN.md) |
-| Web 人脸录入 | 浏览器 | [在线体验](https://hiface-mdp.pages.dev/face/) |
+| 平台 | 环境 | 接入说明 | 应用 |
+|---|---|---|---|
+| Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.zh-CN.md) · [SDK API](platforms/Android/docs/SDK.zh-CN.md) | [蒲公英](https://www.pgyer.com/HelloFace) |
+| iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.zh-CN.md) · [SDK API](platforms/iOS/SDK/API.zh-CN.md) | — |
+| Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.zh-CN.md) · [SDK API](platforms/Harmony/SDK.zh-CN.md) | [华为应用市场](https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug) |
+| Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.zh-CN.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.zh-CN.md) | [Snap Store](https://snapcraft.io/helloface) |
+| Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.zh-CN.md) · [SDK API](platforms/Windows/sdk/README.zh-CN.md) | [Microsoft Store](https://apps.microsoft.com/detail/9N6PRPJRV309) |
+| Web 人脸录入 | 浏览器 | [在线体验](https://hiface-mdp.pages.dev/face/) | — |
 
 **更多平台（计划）：** 将支持微信小程序、ChromeOS、uni-app、Flutter 插件、React Native（RN）插件等。
 

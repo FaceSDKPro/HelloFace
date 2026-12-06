@@ -55,13 +55,13 @@
 ## Platforms
 
 | Platform | Requirements | Integration | Application |
-|---|---|---|
-| Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.md) · [SDK API](platforms/Android/docs/SDK.md) |?|
-| iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.md) · [SDK API](platforms/iOS/SDK/API.md) |?|
-| Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.md) · [SDK API](platforms/Harmony/SDK.md) |?|
-| Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.md) |?|
-| Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.md) · [SDK API](platforms/Windows/sdk/README.md) |?|
-| Web | Browser,Need access camera  | [Try online](https://hiface-mdp.pages.dev/face/) |?|
+|---|---|---|---|
+| Android | Android 6.0+ · ARM64/ARMv7 · JDK 11 | [Demo](platforms/Android/README.md) · [SDK API](platforms/Android/docs/SDK.md) | [Google Play](https://play.google.com/store/apps/details?id=com.hiface.sdk.debug) |
+| iOS | iOS 15+ · Swift 6 · Xcode | [Demo](platforms/iOS/README.md) · [SDK API](platforms/iOS/SDK/API.md) | — |
+| Harmony | HarmonyOS API 20+ · ARM64 · DevEco Studio 26 | [Demo](platforms/Harmony/README.md) · [SDK API](platforms/Harmony/SDK.md) | [AppGallery](https://appgallery.huawei.com/app/detail?id=com.hiface.sdk.debug) |
+| Linux | Ubuntu 22.04+ · x86_64/ARM64 · X11/XWayland | [Demo](platforms/Linux/README.md) · [SDK API](platforms/Linux/runtimes/x86_64/sdk/README.md) | [Snap Store](https://snapcraft.io/helloface) |
+| Windows | Windows 10/11 x64 · CPU | [Demo](platforms/Windows/README.md) · [SDK API](platforms/Windows/sdk/README.md) | [Microsoft Store](https://apps.microsoft.com/detail/9N6PRPJRV309) |
+| Web | Browser,Need access camera  | [Try online](https://hiface-mdp.pages.dev/face/) | — |
 
 **More platforms (planned):** WeChat Mini Programs, ChromeOS, uni-app, Flutter plugins, React Native (RN) plugins, and more.
 
