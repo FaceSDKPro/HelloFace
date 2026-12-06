@@ -21,30 +21,34 @@
 <br>
 
 <table>
-  <tr>
-    <th align="left" nowrap>Keupayaan</th>
-    <th align="left">Penerangan</th>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🔒 <strong>Luar Talian &amp; Privasi</strong></td>
-    <td align="left">Memproses data wajah secara setempat tanpa memuat naik imej atau ciri wajah ke awan. <a href="../privacy/DATA_PROCESSING_AND_PRIVACY.ms.md"><strong>Ketahui lanjut</strong></a></td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🎯 <strong>Alat Wajah</strong></td>
-    <td align="left">Pengesanan wajah, pengekstrakan ciri, pengesanan liveness, pengesahan 1:1 dan carian 1:N/M:N.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🌍 <strong>Sokongan Pelbagai Platform</strong></td>
-    <td align="left">Menyokong Android · iOS · HarmonyOS · Windows · Linux. Lebih banyak platform dirancang; anda juga boleh <a href="https://github.com/FaceSDKPro/HelloFace/issues">membuka isu</a> untuk menerangkan keperluan anda.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🧩 <strong>Integrasi Mudah</strong></td>
-    <td align="left">Mulakan dengan API SDK, panduan integrasi dan demo yang boleh disesuaikan.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>⚡ <strong>Pemprosesan Masa Nyata</strong></td>
-    <td align="left">Pengesanan, pengesahan dan carian wajah dalam masa nyata pada skala milisaat.</td>
-  </tr>
+  <thead>
+    <tr height="44">
+      <th scope="col" align="left" nowrap>Keupayaan</th>
+      <th scope="col" align="left">Penerangan</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🔒&ensp;Luar Talian &amp; Privasi</th>
+      <td align="left">Memproses data wajah secara setempat tanpa memuat naik imej atau ciri wajah ke awan. <a href="../privacy/DATA_PROCESSING_AND_PRIVACY.ms.md"><strong>Ketahui lanjut</strong></a></td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🎯&ensp;Alat Wajah</th>
+      <td align="left">Pengesanan wajah, pengekstrakan ciri, pengesanan liveness, pengesahan 1:1 dan carian 1:N/M:N.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🌍&ensp;Sokongan Pelbagai Platform</th>
+      <td align="left">Menyokong Android · iOS · HarmonyOS · Windows · Linux. Lebih banyak platform dirancang; anda juga boleh <a href="https://github.com/FaceSDKPro/HelloFace/issues">membuka isu</a> untuk menerangkan keperluan anda.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🧩&ensp;Integrasi Mudah</th>
+      <td align="left">Mulakan dengan API SDK, panduan integrasi dan demo yang boleh disesuaikan.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>⚡&ensp;Pemprosesan Masa Nyata</th>
+      <td align="left">Pengesanan, pengesahan dan carian wajah dalam masa nyata pada skala milisaat.</td>
+    </tr>
+  </tbody>
 </table>
 
 <details>

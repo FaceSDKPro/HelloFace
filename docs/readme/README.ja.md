@@ -21,30 +21,34 @@
 <br>
 
 <table>
-  <tr>
-    <th align="left" nowrap>機能</th>
-    <th align="left">説明</th>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🔒 <strong>オフラインとプライバシー</strong></td>
-    <td align="left">顔データを端末内で処理し、画像や顔特徴量をクラウドにアップロードしません。 <a href="../privacy/DATA_PROCESSING_AND_PRIVACY.ja.md"><strong>詳細</strong></a></td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🎯 <strong>顔処理ツールキット</strong></td>
-    <td align="left">顔検出、特徴量抽出、ライブネス検出、1:1 照合、1:N/M:N 検索に対応しています。</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🌍 <strong>クロスプラットフォーム対応</strong></td>
-    <td align="left">Android · iOS · HarmonyOS · Windows · Linux に対応しています。今後の対応プラットフォームにご期待ください。ご要望は <a href="https://github.com/FaceSDKPro/HelloFace/issues">Issue</a> からお知らせいただけます。</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🧩 <strong>簡単な組み込み</strong></td>
-    <td align="left">SDK API、導入ガイド、カスタマイズ可能なデモを使って開発を始められます。</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>⚡ <strong>リアルタイム処理</strong></td>
-    <td align="left">ミリ秒単位でリアルタイムの顔検出・照合・検索を行います。</td>
-  </tr>
+  <thead>
+    <tr height="44">
+      <th scope="col" align="left" nowrap>機能</th>
+      <th scope="col" align="left">説明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🔒&ensp;オフラインとプライバシー</th>
+      <td align="left">顔データを端末内で処理し、画像や顔特徴量をクラウドにアップロードしません。 <a href="../privacy/DATA_PROCESSING_AND_PRIVACY.ja.md"><strong>詳細</strong></a></td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🎯&ensp;顔処理ツールキット</th>
+      <td align="left">顔検出、特徴量抽出、ライブネス検出、1:1 照合、1:N/M:N 検索に対応しています。</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🌍&ensp;クロスプラットフォーム対応</th>
+      <td align="left">Android · iOS · HarmonyOS · Windows · Linux に対応しています。今後の対応プラットフォームにご期待ください。ご要望は <a href="https://github.com/FaceSDKPro/HelloFace/issues">Issue</a> からお知らせいただけます。</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🧩&ensp;簡単な組み込み</th>
+      <td align="left">SDK API、導入ガイド、カスタマイズ可能なデモを使って開発を始められます。</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>⚡&ensp;リアルタイム処理</th>
+      <td align="left">ミリ秒単位でリアルタイムの顔検出・照合・検索を行います。</td>
+    </tr>
+  </tbody>
 </table>
 
 <details>

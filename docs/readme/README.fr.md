@@ -21,30 +21,34 @@
 <br>
 
 <table>
-  <tr>
-    <th align="left" nowrap>Fonctionnalité</th>
-    <th align="left">Description</th>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🔒 <strong>Hors ligne et confidentialité</strong></td>
-    <td align="left">Traitez les données faciales localement, sans envoyer d’images ni de caractéristiques faciales dans le cloud. <a href="../privacy/DATA_PROCESSING_AND_PRIVACY.fr.md"><strong>En savoir plus</strong></a></td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🎯 <strong>Outils de traitement facial</strong></td>
-    <td align="left">Détection de visages, extraction de caractéristiques, détection du vivant, vérification 1:1 et recherche 1:N/M:N.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🌍 <strong>Prise en charge multiplateforme</strong></td>
-    <td align="left">Android · iOS · HarmonyOS · Windows · Linux sont déjà pris en charge. D’autres plateformes sont prévues ; vous pouvez aussi <a href="https://github.com/FaceSDKPro/HelloFace/issues">ouvrir une issue</a> pour décrire vos besoins.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🧩 <strong>Intégration facile</strong></td>
-    <td align="left">Démarrez avec les API du SDK, les guides d’intégration et les démos personnalisables.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>⚡ <strong>Traitement en temps réel</strong></td>
-    <td align="left">Détection, vérification et recherche de visages en temps réel, à l’échelle de la milliseconde.</td>
-  </tr>
+  <thead>
+    <tr height="44">
+      <th scope="col" align="left" nowrap>Fonctionnalité</th>
+      <th scope="col" align="left">Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🔒&ensp;Hors ligne et confidentialité</th>
+      <td align="left">Traitez les données faciales localement, sans envoyer d’images ni de caractéristiques faciales dans le cloud. <a href="../privacy/DATA_PROCESSING_AND_PRIVACY.fr.md"><strong>En savoir plus</strong></a></td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🎯&ensp;Outils de traitement facial</th>
+      <td align="left">Détection de visages, extraction de caractéristiques, détection du vivant, vérification 1:1 et recherche 1:N/M:N.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🌍&ensp;Prise en charge multiplateforme</th>
+      <td align="left">Android · iOS · HarmonyOS · Windows · Linux sont déjà pris en charge. D’autres plateformes sont prévues ; vous pouvez aussi <a href="https://github.com/FaceSDKPro/HelloFace/issues">ouvrir une issue</a> pour décrire vos besoins.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🧩&ensp;Intégration facile</th>
+      <td align="left">Démarrez avec les API du SDK, les guides d’intégration et les démos personnalisables.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>⚡&ensp;Traitement en temps réel</th>
+      <td align="left">Détection, vérification et recherche de visages en temps réel, à l’échelle de la milliseconde.</td>
+    </tr>
+  </tbody>
 </table>
 
 <details>

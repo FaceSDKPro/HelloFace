@@ -21,30 +21,34 @@
 <br>
 
 <table>
-  <tr>
-    <th align="left" nowrap>기능</th>
-    <th align="left">설명</th>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🔒 <strong>오프라인 및 개인정보 보호</strong></td>
-    <td align="left">이미지나 얼굴 특징값을 클라우드에 업로드하지 않고 얼굴 데이터를 기기에서 처리합니다. <a href="../privacy/DATA_PROCESSING_AND_PRIVACY.ko.md"><strong>자세히</strong></a></td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🎯 <strong>얼굴 처리 도구</strong></td>
-    <td align="left">얼굴 검출, 특징 추출, 라이브니스 검출, 1:1 검증 및 1:N/M:N 검색을 지원합니다.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🌍 <strong>크로스 플랫폼 지원</strong></td>
-    <td align="left">Android · iOS · HarmonyOS · Windows · Linux를 지원합니다. 추가 플랫폼 지원을 기대해 주세요. 필요한 플랫폼은 <a href="https://github.com/FaceSDKPro/HelloFace/issues">이슈</a>에 요청 사항을 남겨 주세요.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🧩 <strong>간편한 연동</strong></td>
-    <td align="left">SDK API, 연동 가이드, 맞춤 설정이 가능한 데모로 개발을 시작할 수 있습니다.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>⚡ <strong>실시간 처리</strong></td>
-    <td align="left">밀리초 단위로 실시간 얼굴 검출, 검증 및 검색을 수행합니다.</td>
-  </tr>
+  <thead>
+    <tr height="44">
+      <th scope="col" align="left" nowrap>기능</th>
+      <th scope="col" align="left">설명</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🔒&ensp;오프라인 및 개인정보 보호</th>
+      <td align="left">이미지나 얼굴 특징값을 클라우드에 업로드하지 않고 얼굴 데이터를 기기에서 처리합니다. <a href="../privacy/DATA_PROCESSING_AND_PRIVACY.ko.md"><strong>자세히</strong></a></td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🎯&ensp;얼굴 처리 도구</th>
+      <td align="left">얼굴 검출, 특징 추출, 라이브니스 검출, 1:1 검증 및 1:N/M:N 검색을 지원합니다.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🌍&ensp;크로스 플랫폼 지원</th>
+      <td align="left">Android · iOS · HarmonyOS · Windows · Linux를 지원합니다. 추가 플랫폼 지원을 기대해 주세요. 필요한 플랫폼은 <a href="https://github.com/FaceSDKPro/HelloFace/issues">이슈</a>에 요청 사항을 남겨 주세요.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🧩&ensp;간편한 연동</th>
+      <td align="left">SDK API, 연동 가이드, 맞춤 설정이 가능한 데모로 개발을 시작할 수 있습니다.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>⚡&ensp;실시간 처리</th>
+      <td align="left">밀리초 단위로 실시간 얼굴 검출, 검증 및 검색을 수행합니다.</td>
+    </tr>
+  </tbody>
 </table>
 
 <details>

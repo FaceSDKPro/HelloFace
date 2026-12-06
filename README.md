@@ -21,30 +21,34 @@
 <br>
 
 <table>
-  <tr>
-    <th align="left" nowrap>Capability</th>
-    <th align="left">Description</th>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🔒 <strong>Offline &amp; Private</strong></td>
-    <td align="left">Process face data locally, without uploading images or face features to the cloud. <a href="docs/privacy/DATA_PROCESSING_AND_PRIVACY.md"><strong>More</strong></a></td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🎯 <strong>Face Toolkit</strong></td>
-    <td align="left">Face detection, feature extraction, liveness detection, 1:1 verification, and 1:N/M:N search.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🌍 <strong>Cross-Platform Support</strong></td>
-    <td align="left">Supports Android · iOS · HarmonyOS · Windows · Linux. Stay tuned for more platforms, or <a href="https://github.com/FaceSDKPro/HelloFace/issues">open an issue</a> to describe your needs.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🧩 <strong>Easy Integration</strong></td>
-    <td align="left">Get started with SDK APIs, integration guides, and customizable demos.</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>⚡ <strong>Real-Time Processing</strong></td>
-    <td align="left">Real-time face detection, verification, and search in milliseconds.</td>
-  </tr>
+  <thead>
+    <tr height="44">
+      <th scope="col" align="left" nowrap>Capability</th>
+      <th scope="col" align="left">Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🔒&ensp;Offline &amp; Private</th>
+      <td align="left">Process face data locally, without uploading images or face features to the cloud. <a href="docs/privacy/DATA_PROCESSING_AND_PRIVACY.md"><strong>More</strong></a></td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🎯&ensp;Face Toolkit</th>
+      <td align="left">Face detection, feature extraction, liveness detection, 1:1 verification, and 1:N/M:N search.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🌍&ensp;Cross-Platform Support</th>
+      <td align="left">Supports Android · iOS · HarmonyOS · Windows · Linux. Stay tuned for more platforms, or <a href="https://github.com/FaceSDKPro/HelloFace/issues">open an issue</a> to describe your needs.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🧩&ensp;Easy Integration</th>
+      <td align="left">Get started with SDK APIs, integration guides, and customizable demos.</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>⚡&ensp;Real-Time Processing</th>
+      <td align="left">Real-time face detection, verification, and search in milliseconds.</td>
+    </tr>
+  </tbody>
 </table>
 
 <details>

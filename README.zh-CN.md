@@ -21,30 +21,34 @@
 <br>
 
 <table>
-  <tr>
-    <th align="left" nowrap>功能</th>
-    <th align="left">说明</th>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🔒 <strong>离线与隐私</strong></td>
-    <td align="left">在本地处理人脸数据，无需将图像或人脸特征上传至云端。 <a href="docs/privacy/DATA_PROCESSING_AND_PRIVACY.zh-CN.md"><strong>更多</strong></a></td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🎯 <strong>人脸能力</strong></td>
-    <td align="left">支持人脸检测、特征提取、活体检测、1:1 验证及 1:N/M:N 搜索。</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🌍 <strong>跨平台支持</strong></td>
-    <td align="left">已经支持 Android · iOS · HarmonyOS · Windows · Linux；更多平台请期待或提 <a href="https://github.com/FaceSDKPro/HelloFace/issues">issues</a> 描述需求。</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>🧩 <strong>便捷接入</strong></td>
-    <td align="left">通过 SDK API、接入指南和可自定义的 Demo 快速开始开发。</td>
-  </tr>
-  <tr>
-    <td align="left" nowrap>⚡ <strong>实时处理</strong></td>
-    <td align="left">毫秒级别实时人脸检测、验证与搜索。</td>
-  </tr>
+  <thead>
+    <tr height="44">
+      <th scope="col" align="left" nowrap>功能</th>
+      <th scope="col" align="left">说明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🔒&ensp;离线与隐私</th>
+      <td align="left">在本地处理人脸数据，无需将图像或人脸特征上传至云端。 <a href="docs/privacy/DATA_PROCESSING_AND_PRIVACY.zh-CN.md"><strong>更多</strong></a></td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🎯&ensp;人脸能力</th>
+      <td align="left">支持人脸检测、特征提取、活体检测、1:1 验证及 1:N/M:N 搜索。</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🌍&ensp;跨平台支持</th>
+      <td align="left">已经支持 Android · iOS · HarmonyOS · Windows · Linux；更多平台请期待或提 <a href="https://github.com/FaceSDKPro/HelloFace/issues">issues</a> 描述需求。</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>🧩&ensp;便捷接入</th>
+      <td align="left">通过 SDK API、接入指南和可自定义的 Demo 快速开始开发。</td>
+    </tr>
+    <tr height="44">
+      <th scope="row" align="left" nowrap>⚡&ensp;实时处理</th>
+      <td align="left">毫秒级别实时人脸检测、验证与搜索。</td>
+    </tr>
+  </tbody>
 </table>
 
 <details>
