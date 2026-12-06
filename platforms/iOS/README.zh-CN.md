@@ -10,8 +10,10 @@ SDK：**0.8.20**
 
 ## 运行
 
+将 `SDK/` 作为本地 Swift 包添加到工程，选择 `HiFace` 产品即可集成两个 XCFramework，无需导入 SDK 签名证书或描述文件。
+
 1. 用 Xcode 打开 `HiFaceDemo.xcodeproj`，选择 `HiFaceDemo`。
-2. 在 Signing & Capabilities 配置自己的 Team 和 Bundle ID。
+2. 在真机运行时，在 Signing & Capabilities 为宿主 App 设置自己的 Team 和 Bundle ID。
 3. 在 iOS 15+ 的 iPhone 或 iPadOS 15+ 的 iPad 上运行，并允许访问相机。
 
 同一个 App 在 iPhone 上使用竖屏，在 iPad 上支持竖屏和左右横屏。模拟器和 My Mac 可用于构建和界面检查，iPad 模拟器可验证旋转。相机采集、人脸识别和性能需在真机验证。
