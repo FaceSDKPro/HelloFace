@@ -19,7 +19,8 @@ std::optional<ImageSearchResult> resolveImageFaces(const Gallery& database,
             if (!capture.capture) throw std::runtime_error("Successful image face has no feature");
             face.preview = std::move(capture.capture->preview);
             try {
-                auto matches = database.search(capture.capture->text); // Android default config / 沿用 Android 默认配置。
+                // The default query returns the best match in the entire library if its score is at least 0.80.
+                auto matches = database.search(capture.capture->text);
                 if (matches.empty()) face.label = uiText(u8"未匹配");
                 else {
                     face.match = std::move(matches.front()); ++result.matched;

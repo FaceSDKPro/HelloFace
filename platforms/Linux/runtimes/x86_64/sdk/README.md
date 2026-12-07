@@ -177,7 +177,7 @@ Count query/read results with `hiface_search_results_count_v1`, then call `hifac
 | `HIFACE_STATUS_DATABASE_ERROR` | Check the database path, permissions and storage; preserve the data rather than deleting it automatically. |
 | `HIFACE_STATUS_INTERNAL_ERROR` | Stop this request and contact support with the SDK version and error code. |
 | `HIFACE_STATUS_MODEL_LOAD_FAILED` | Check the model load report and initialization of the required capability. |
-| `HIFACE_STATUS_LICENSE_EXPIRED` | Check the validity dates and contact SDK support if needed. |
+| `HIFACE_ERROR_DEVICE_CLOCK_INVALID` (1608) | Check and correct the device clock. |
 
 Serialize calls to each session on a worker thread and wait for active calls before closing it. Copy data you need to retain before destroying the result. Use the matching SDK functions to destroy search results, batches and sessions, and to close the database.
 

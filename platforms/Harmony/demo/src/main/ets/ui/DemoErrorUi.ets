@@ -33,9 +33,8 @@ export class DemoErrorUi {
   }
 
   static isAccessError(error: HiFaceError): boolean {
-    return error.code === HiFaceErrorCode.LICENSE_MISSING || error.code === HiFaceErrorCode.LICENSE_INVALID ||
-      error.code === HiFaceErrorCode.LICENSE_NOT_YET_VALID || error.code === HiFaceErrorCode.LICENSE_EXPIRED ||
-      error.code === HiFaceErrorCode.LICENSE_FEATURE_DENIED || error.code === HiFaceErrorCode.LICENSE_CLOCK_INVALID;
+    return error.code === HiFaceErrorCode.LICENSE_UNAVAILABLE || error.code === HiFaceErrorCode.LICENSE_EXPIRED ||
+      error.code === HiFaceErrorCode.DEVICE_CLOCK_INVALID;
   }
 
   /**

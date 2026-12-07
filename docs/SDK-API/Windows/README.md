@@ -1,6 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# HiFace Windows SDK · 0.8.20
+# HiFace Windows SDK · 0.8.21
 
 
 ## Quick start
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](example.html) loads the built-in CPU models and runs detection on a blank image. It prints `Built-in CPU models and blank RGBA detection passed without external model files` on success. The example build copies the DLLs next to the executable.
 
-For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.20 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
+For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.21 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
 
 ## API reference
 
@@ -145,6 +145,8 @@ Count query/read results with `hiface_search_results_count_v1`, then call `hifac
 
 ## Errors and cleanup
 
+C++ callers can read the original `HiFaceStatus` from `hiface::Error::status`.
+
 | Status | What to do |
 |---|---|
 | `HIFACE_STATUS_OK` | The call succeeded. Check `outcome` or `end_reason` for the business result. |
@@ -155,7 +157,7 @@ Count query/read results with `hiface_search_results_count_v1`, then call `hifac
 | `HIFACE_STATUS_DATABASE_ERROR` | Check the database path, permissions and storage; preserve the data rather than deleting it automatically. |
 | `HIFACE_STATUS_INTERNAL_ERROR` | Stop this request and contact support with the SDK version and error code. |
 | `HIFACE_STATUS_MODEL_LOAD_FAILED` | Check the model load report and initialization of the required capability. |
-| `HIFACE_STATUS_LICENSE_EXPIRED` | Check the validity dates and contact SDK support if needed. |
+| `HIFACE_ERROR_DEVICE_CLOCK_INVALID` (1608) | Check and correct the device clock. |
 
 Serialize calls to each session on a worker thread and wait for active calls before closing it. Copy data you need to retain before destroying the result. Use the matching SDK functions to destroy search results, batches and sessions, and to close the database. For a missing DLL or `0xc000007b`, check the architecture and deploy the complete x64 DLL set.
 

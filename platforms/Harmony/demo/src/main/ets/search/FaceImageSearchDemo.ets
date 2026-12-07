@@ -199,6 +199,7 @@ export struct FaceImageSearchDemo {
         else {
           const capture = face.capture.requireValue();
           if (!emptyLibrary) {
+            // The default query returns the best match in the entire library if its score is at least 0.80.
             const found: HiFaceResult<ReadonlyArray<FaceSearchMatch>> = await database.search(
               capture.feature, FaceSearchConfig.defaultConfig());
             if (!this.current(token)) return;

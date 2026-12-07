@@ -37,6 +37,7 @@ int wmain(int argc, wchar_t** argv) {
         SetConsoleOutputCP(CP_UTF8); ComApartment com; initializeLog("cli");
         if (command == L"self-test" && argc == 2) { testWindowsImageDecoder(); runSelfTest(); return 0; }
         if (command == L"compare-features" && argc == 4) {
+            // Report the similarity only. A caller making a match decision can use 0.80 as the suggested inclusive cutoff.
             const auto score = compareFeatureText(readFeatureFile(argv[2]), readFeatureFile(argv[3]));
             std::cout << "similarity=" << score << '\n'; return 0;
         }
@@ -113,12 +114,14 @@ int wmain(int argc, wchar_t** argv) {
             const auto a = sdk.capture(readImage(argv[2]));
             const auto b = sdk.capture(readImage(argv[3]));
             float score = 0;
+            // Report the similarity only. A caller making a match decision can use 0.80 as the suggested inclusive cutoff.
             check(hiface_feature_compare_v1(a.data(), b.data(), a.size(), &score), "compare photos");
             std::cout << "similarity=" << score << '\n';
         } else {
             const auto feature = sdk.capture(readImage(argv[command == L"search" ? 3 : 4]));
             if (command == L"search") {
                 if (argc == 6) { SearchOptions options; options.group = utf8(argv[4]); options.tag = utf8(argv[5]); sdk.configureSearch(options); }
+                // Optional group/tag filters leave the default minimum similarity of 0.80 in effect.
                 const auto matches = sdk.query(decodeFeature(encodeFeature(feature)));
                 for (const auto& match : matches) std::cout << "id=" << match.first << " score=" << match.second << '\n';
                 std::cout << "matches=" << matches.size() << '\n';

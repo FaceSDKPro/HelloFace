@@ -1,6 +1,6 @@
 [English](API.md) | **简体中文**
 
-# HiFace iOS 0.8.20 SDK API 指南
+# HiFace iOS 0.8.21 SDK API 指南
 
 ## 快速开始
 
@@ -152,7 +152,7 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。当前 RGB 静默
 | `.notReady` | 模型初始化、运行时正忙或相机跳帧时，丢弃当前帧，继续送入最新帧。 |
 | `.busy` | 等静态任务完成，或先结束当前相机流程。 |
 | `.invalidArgument` | 检查参数、帧格式与缓冲区。 |
-| `.licenseExpired` | 核对授权有效期，必要时联系 SDK 支持。 |
+| `.deviceClockInvalid` (1608) | 核对并校准设备时间。 |
 | `.closed` | 停止向此实例继续提交任务。 |
 | `.resourceExhausted` | 减少并发任务并检查内存、磁盘和容量，处理后再重试。 |
 | `.databaseError` | 检查人脸库路径、权限及存储状态；保留原数据，避免自动删库。 |

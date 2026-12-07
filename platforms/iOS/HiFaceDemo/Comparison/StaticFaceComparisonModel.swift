@@ -126,9 +126,10 @@ final class StaticFaceComparisonModel: ObservableObject {
         let version = comparisonVersion
         isComparing = true
         comparisonTask = Task { [weak self, sdk] in
-            // Reuse the two HF1 features. compare returns a similarity score in 0...1.
+            // Reuse the two HF1 features. This API only returns a similarity score in 0...1.
+            // For a match decision, the suggested cutoff is 0.80 (inclusive).
             //
-            // 直接比对两份 HF1 特征，返回 0～1 的相似度。
+            // 直接比对两份 HF1 特征，仅返回 0～1 的相似度。需要判定是否匹配时，建议以 0.80（含）为阈值。
             let result = await sdk.compare(feature: leftFeature, with: rightFeature)
             guard let self, !Task.isCancelled, comparisonVersion == version else { return }
             defer {

@@ -483,9 +483,10 @@ final class CameraDemoModel: ObservableObject {
             )
             actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
             detail = FaceFlowPresentation.verificationSummary(configuration)
-            // Compare live frames with the enrolled HF1. With silent liveness enabled, both checks must pass.
+            // Compare live frames with the enrolled HF1 using the SDK default threshold of 0.80.
+            // The score must meet that threshold, and silent liveness must also pass when enabled.
             //
-            // 用实时画面与已录入的 HF1 特征比对。启用静默活体时，身份比对和活体检测均通过才算验证成功。
+            // 用实时画面与已录入的 HF1 特征比对，相似度须达到 SDK 默认阈值 0.80。启用静默活体时，活体也须通过。
             request = sdk.startCameraVerification(
                 configuration: configuration,
                 callbacks: flowCallbacks()
@@ -666,8 +667,10 @@ final class CameraDemoModel: ObservableObject {
             phase = .running
             status = DemoL10n.text("正在准备")
             detail = DemoL10n.text("准备完成后自动开始")
+            // Camera search requires the identity score to meet the configured threshold (0.80 by default).
             // onFrame supplies live boxes. In onResult, endReason gives the verdict and frame.frameID identifies the sample.
             //
+            // 相机搜索的相似度须达到配置阈值才算身份匹配，默认 0.80。
             // onFrame 用于画框。每轮搜索的结论取自 onResult 的 endReason，frame.frameID 标识对应的采样帧。
             searchSession = sdk.startCameraSearch(
                 configuration: searchConfiguration,

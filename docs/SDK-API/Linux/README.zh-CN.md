@@ -177,7 +177,7 @@ IR 使用真实、正向未镜像的 GRAY8 像素及实际 `row_stride`；宽高
 | `HIFACE_STATUS_DATABASE_ERROR` | 检查人脸库路径、权限及存储状态；保留原数据，避免自动删库。 |
 | `HIFACE_STATUS_INTERNAL_ERROR` | 停止本次请求，记录 SDK 版本及错误码并联系支持。 |
 | `HIFACE_STATUS_MODEL_LOAD_FAILED` | 检查模型加载报告及所需能力的初始化结果。 |
-| `HIFACE_STATUS_LICENSE_EXPIRED` | 核对授权有效期，必要时联系 SDK 支持。 |
+| `HIFACE_ERROR_DEVICE_CLOCK_INVALID` (1608) | 核对并校准设备时间。 |
 
 在工作线程串行调用同一个会话。关闭前等待在途调用结束，并在结果销毁前复制需要保留的数据。用对应的 SDK 函数销毁搜索结果、批次和会话，关闭数据库。
 

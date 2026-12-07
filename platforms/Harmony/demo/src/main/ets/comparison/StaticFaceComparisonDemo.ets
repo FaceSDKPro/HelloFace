@@ -346,6 +346,7 @@ export struct StaticFaceComparisonDemo {
     if (left === undefined || right === undefined) {
       return;
     }
+    // This API only returns a similarity score. For a match decision, the suggested cutoff is 0.80 (inclusive).
     const result: HiFaceResult<number> = this.sdk.verification().compare(left, right);
     if (result.isFailure()) {
       this.comparisonFailed = true;

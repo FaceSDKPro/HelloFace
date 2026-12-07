@@ -29,6 +29,7 @@ export class FaceVerificationFlow {
   }
 
   static config(referenceFeature: string, actions: ReadonlyArray<FaceAction>, silent: boolean = true): FaceVerificationConfig {
+    // Use the SDK default of 0.80 for the 1:1 identity check. Scores at or above it meet the similarity requirement.
     return new FaceVerificationConfig(referenceFeature,
       FaceVerificationConfig.DEFAULT_THRESHOLD, silent, actions, 3000, 10000, true);
   }

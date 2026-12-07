@@ -10,6 +10,7 @@ SearchSession::SearchSession(Database& database, const RgbIrSettings& settings) 
     HiFaceModelLoadReportV1 report{};
     report.struct_size = sizeof(report);
     check(hiface_linux_load_infrared_model_v1(session.handle, &report), "load infrared model");
+    // The identity score must meet its threshold (0.80 by default), and the IR liveness check must pass.
     HiFaceSearchCameraConfigV1 config{sizeof(config), 0, 0, 1, settings.similarity,
         settings.interval_ms, settings.timeout_ms, settings.group.c_str(), nullptr};
     // The board starts with identity alignment in normalized coordinates.

@@ -129,6 +129,7 @@ public final class FaceComparisonActivity extends AppCompatActivity {
         if (faceFeature1 == null || faceFeature2 == null) {
             return;
         }
+        // This API only returns a similarity score. For a match decision, the suggested cutoff is 0.80 (inclusive).
         HiFaceResult<Float> result = hiFaceSdk.verification().compare(faceFeature1, faceFeature2);
         similarityValue.setVisibility(View.VISIBLE);
         similarityValue.setTextColor(ContextCompat.getColor(this,

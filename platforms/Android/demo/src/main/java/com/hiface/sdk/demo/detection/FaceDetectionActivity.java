@@ -1,7 +1,6 @@
 package com.hiface.sdk.demo.detection;
 
 import android.os.Bundle;
-import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.hiface.sdk.HiFaceSdk;
@@ -62,17 +61,16 @@ public final class FaceDetectionActivity extends CameraBrightnessActivity {
             if (result.isFailure()) {
                 if (DemoErrorUi.isAccessError(result.requireError())
                         && licenseFailurePosted.compareAndSet(false, true)) {
-                    // Stop analysis and clear stale overlays; display the error only once.
+                    // Stop analysis and clear stale overlays when the SDK reports an access error.
                     //
-                    // 停止分析并清除旧框，只提示一次错误。
+                    // 收到授权错误时停止分析并清除旧框。
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) {
                             return;
                         }
                         cameraPreview.pauseAnalysis();
                         clearOverlayUpdates();
-                        Toast.makeText(this, DemoErrorUi.messageFor(this, result.requireError()),
-                                Toast.LENGTH_LONG).show();
+                        detectionOverlay.setContentDescription(DemoErrorUi.messageFor(this, result.requireError()));
                     });
                 }
                 return;

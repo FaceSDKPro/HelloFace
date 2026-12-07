@@ -7,6 +7,10 @@ class Error : public std::runtime_error {
 public:
     HiFaceStatus status;
     Error(HiFaceStatus value, const std::string& operation);
+    /** 跨平台授权错误码，其他错误返回 0。status 保留原始诊断值。 */
+    HiFaceAccessErrorCode accessErrorCode() const noexcept {
+        return hiface_access_error_code_v1(status);
+    }
 };
 void check(HiFaceStatus status, const char* operation);
 // Process-wide C ABI callback; caller owns context and callback lifetime.

@@ -11,24 +11,8 @@ using hiface::Person; using Gallery = hiface::Database; using SdkError = hiface:
 using hiface::check; using hiface::flowConfig;
 using hiface::encodeFeature; using hiface::decodeFeature; using hiface::compareFeatureText;
 
-inline int accessErrorCode(HiFaceStatus status) {
-    switch (status) {
-        case HIFACE_STATUS_LICENSE_MISSING: return 1602;
-        case HIFACE_STATUS_LICENSE_INVALID: return 1603;
-        case HIFACE_STATUS_LICENSE_NOT_YET_VALID: return 1604;
-        case HIFACE_STATUS_LICENSE_EXPIRED: return 1605;
-        case HIFACE_STATUS_LICENSE_FEATURE_DENIED: return 1606;
-        case HIFACE_STATUS_LICENSE_CLOCK_INVALID: return 1608;
-        default: return 0;
-    }
-}
-
-inline bool isAccessError(HiFaceStatus status) {
-    return accessErrorCode(status) != 0;
-}
-
 inline std::string accessMessage(HiFaceStatus status) {
-    const int code = accessErrorCode(status);
+    const auto code = hiface_access_error_code_v1(status);
     if (!code) return {};
     return uiText(u8"功能不可用（错误码 ") + std::to_string(code) + uiText(u8"）");
 }

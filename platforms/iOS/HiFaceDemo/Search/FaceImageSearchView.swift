@@ -80,9 +80,9 @@ private final class ImageSearchModel: ObservableObject {
                         case .success(let capture):
                             crop = capture.alignedFace?.makeCGImage()
                             do {
-                                // The default query returns the best match across all groups and tags, or none if every score falls below the threshold.
+                                // The default query returns the best match in the entire library if its score is at least 0.80.
                                 //
-                                // 照片查询默认搜索所有分组和标签，只返回达到 SDK 阈值的最佳匹配，空数组表示未匹配。
+                                // 照片查询默认搜索全库，只返回相似度达到 0.80 的最佳匹配。
                                 if count > 0, let match = try await database.search(feature: capture.feature).first {
                                     label = match.entry.faceID + "," + String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), match.score)
                                     matched = true

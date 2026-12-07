@@ -35,7 +35,8 @@ int main(int argc, char** argv) {
                 state.system_error = errno;
                 state.status = "Cannot start Demo executable";
             } else state.status = "SDK could not be loaded";
-            DesktopWindow window;
+            // The recovery window also runs when the SDK shared library cannot be loaded.
+            DesktopWindow window(nullptr, {});
             bool retry = false;
             while (window.open() && !interrupted) {
                 for (const auto& command : window.events(state)) if (command.type == "restart") retry = true;

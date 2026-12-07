@@ -23,6 +23,7 @@ public enum HiFaceAccessMode : Swift.UInt32, Swift.Sendable {
 }
 public struct HiFaceAccessInfo : Swift.Sendable, Swift.Equatable {
   public let errorCode: HiFace.HiFaceErrorCode?
+  public let nativeStatus: Swift.Int
   public let generation: Swift.String
   public let revision: Swift.String
   public let effectiveTimeSeconds: Swift.Int64
@@ -82,11 +83,12 @@ public struct FaceImageCapture : Swift.Sendable {
 public struct HiFaceError : Swift.Error, Swift.Sendable, Swift.Equatable, Swift.CustomStringConvertible {
   public let code: HiFace.HiFaceErrorCode
   public let message: Swift.String
+  public let nativeStatus: Swift.Int
   public init(code: HiFace.HiFaceErrorCode, message: Swift.String)
+  public static func == (lhs: HiFace.HiFaceError, rhs: HiFace.HiFaceError) -> Swift.Bool
   public var description: Swift.String {
     get
   }
-  public static func == (a: HiFace.HiFaceError, b: HiFace.HiFaceError) -> Swift.Bool
 }
 public enum HiFaceErrorCode : Swift.Int, Swift.Sendable, Swift.CaseIterable {
   case notReady
@@ -102,12 +104,9 @@ public enum HiFaceErrorCode : Swift.Int, Swift.Sendable, Swift.CaseIterable {
   case databaseError
   case resourceExhausted
   case alreadyExists
-  case licenseMissing
-  case licenseInvalid
-  case licenseNotYetValid
+  case licenseUnavailable
   case licenseExpired
-  case licenseFeatureDenied
-  case licenseClockInvalid
+  case deviceClockInvalid
   case internalError
   public init?(rawValue: Swift.Int)
   public typealias AllCases = [HiFace.HiFaceErrorCode]

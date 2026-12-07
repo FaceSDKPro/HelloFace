@@ -44,6 +44,7 @@ void enroll(Database& database, const char* id, const Feature& feature) {
 
 uint32_t search(Database& database, const Feature& feature, bool expect_self = false) {
     HiFaceSearchResultsHandle raw = nullptr;
+    // Pass 0.80 explicitly. The C API includes matches whose score equals the threshold.
     check(hiface_search_query_v1(database.handle, feature.data(), feature.size(), nullptr, nullptr,
             5, .8f, &raw), "search faces");
     std::unique_ptr<HiFaceSearchResultsOpaque, decltype(&hiface_search_results_destroy_v1)>
@@ -247,6 +248,7 @@ int main(int argc, char** argv) {
             const auto first = capture(session, readImage(argv[3]));
             const auto second = capture(session, readImage(argv[4]));
             float score = 0;
+            // Report the similarity only. A caller making a match decision can use 0.80 as the suggested inclusive cutoff.
             check(hiface_feature_compare_v1(first.data(), second.data(), first.size(), &score), "compare faces");
             std::cout << "similarity=" << score << '\n';
         } else {

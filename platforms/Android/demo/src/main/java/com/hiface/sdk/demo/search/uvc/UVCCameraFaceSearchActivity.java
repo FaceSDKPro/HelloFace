@@ -419,7 +419,8 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
         stats.start(epoch, SystemClock.elapsedRealtimeNanos());
         statusUi.clear();
         try {
-            // Require explicit IR liveness for this sample; disabling RGB liveness cannot grant a pass.
+            // The identity score must meet its threshold (0.80 by default).
+            // IR liveness is required independently of the RGB liveness setting.
             search = sdk.search().startCameraSearch(
                     UvcSearchSettingsDialog.withInfrared(searchOptions, capture.infrared), searchListener(epoch));
             Surface rgbSurface = surfaces.open(preview);

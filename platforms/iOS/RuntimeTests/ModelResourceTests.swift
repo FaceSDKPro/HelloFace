@@ -34,8 +34,7 @@ final class ModelResourceTests: XCTestCase {
 
     func testAccessPromptsEndWithTheStableCodeExactlyOnce() {
         let numbers: [HiFaceErrorCode: Int] = [
-            .licenseMissing: 1602, .licenseInvalid: 1603, .licenseNotYetValid: 1604,
-            .licenseExpired: 1605, .licenseFeatureDenied: 1606, .licenseClockInvalid: 1608
+            .licenseUnavailable: 1609, .licenseExpired: 1605, .deviceClockInvalid: 1608
         ]
         for code in HiFaceErrorCode.allCases {
             let prompt = DemoErrorPresentation.accessMessage(for: code)

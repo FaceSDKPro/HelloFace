@@ -1,5 +1,6 @@
 #pragma once
 #include "app.h"
+#include <hiface/hiface_linux.h>
 #include <memory>
 #include <cstdlib>
 #include <utility>
@@ -84,13 +85,21 @@ bool tryOptionalX11Request(DisplayType* display, typename OptionalX11Request<Dis
     return sent && accepted;
 }
 
+struct WindowNoticeApi {
+    decltype(&hiface_linux_set_access_notice_presenter_v1) setPresenter;
+    decltype(&hiface_access_notice_current_v1) current;
+    decltype(&hiface_access_notice_finish_v1) finish;
+};
+
 // UI-thread native window/event/painting adapter composing DemoUi with published DesktopApp snapshots.
 // Its private implementation owns X11 resources, not SDK sessions.
 //
 // UI 线程原生窗口/事件/绘图适配器，组合 DemoUi 与 DesktopApp 发布快照；私有实现持有 X11 资源，不持有 SDK 会话。
 class DesktopWindow {
 public:
-    DesktopWindow();
+    explicit DesktopWindow(AccessErrorMapper mapper = hiface_access_error_code_v1,
+                           WindowNoticeApi notices = {hiface_linux_set_access_notice_presenter_v1,
+                                                      hiface_access_notice_current_v1, hiface_access_notice_finish_v1});
     ~DesktopWindow();
     // Translate native window/input events into owned Demo commands using the current published
     // snapshot. Dispatch those commands to DesktopApp outside this UI adapter.

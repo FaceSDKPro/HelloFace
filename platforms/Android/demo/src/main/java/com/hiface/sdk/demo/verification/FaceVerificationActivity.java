@@ -54,6 +54,7 @@ public final class FaceVerificationActivity extends BaseFaceFlowActivity {
             completeError(getString(R.string.verification_feature_missing));
             return 0;
         }
+        // Use the SDK default of 0.80 for the 1:1 identity check. Scores at or above it meet the similarity requirement.
         config = FaceVerificationConfig.builder().referenceFeature(feature)
                 .threshold(FaceVerificationConfig.DEFAULT_THRESHOLD)
                 .actions(FaceFlowContract.actions(getIntent()))

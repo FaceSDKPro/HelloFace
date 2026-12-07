@@ -134,6 +134,17 @@ enum {
     HIFACE_STATUS_LICENSE_CLOCK_INVALID = 19
 };
 
+/* 五平台共用的授权业务错误码。原始诊断状态见 HiFaceStatus。 */
+typedef int32_t HiFaceAccessErrorCode;
+enum {
+    /** 当前操作权限缺失、无效、尚未生效或未涵盖所需功能。 */
+    HIFACE_ERROR_LICENSE_UNAVAILABLE = 1609,
+    /** SDK过期了，需要重新升级 */
+    HIFACE_ERROR_LICENSE_EXPIRED = 1605,
+    /** 设备时钟异常 */
+    HIFACE_ERROR_DEVICE_CLOCK_INVALID = 1608
+};
+
 /* HiFaceLicenseInfoV1.feature_mask 的六项有效能力位；SEARCH 同时包含搜索与人脸库新增/更新。 */
 typedef int32_t HiFaceLicenseFeatureV1;
 enum {

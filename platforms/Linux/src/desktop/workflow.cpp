@@ -290,6 +290,7 @@ void FaceWorkflow::startFlow(char mode) {
     else if (liveness) config.mode = HIFACE_FLOW_ACTION_LIVENESS;
     config.frontal_hold_ms = guided_capture ? HIFACE_CAPTURE_FRONTAL_HOLD_MS : HIFACE_LIVENESS_FRONTAL_HOLD_MS;
     config.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
+    // Pass the default threshold of 0.80 explicitly. A 1:1 score at or above it meets the similarity requirement.
     config.verification_threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
     config.multiple_faces_allowed = false;
     if (verification || liveness) {
@@ -331,6 +332,7 @@ void FaceWorkflow::action(char key) {
     config.max_faces = settings_.search_faces;
     config.multi_face = settings_.search_multi;
     config.need_liveness = passive_liveness;
+    // Camera search requires the identity score to meet the configured threshold (0.80 by default).
     config.threshold = settings_.search_threshold;
     config.timeout_ms = settings_.search_timeout;
     config.interval_ms = settings_.search_interval;
@@ -507,6 +509,7 @@ void FaceWorkflow::imageOperation(const std::string& operation, const std::strin
         if (comparison_second_path != second || !comparison_second_ready) previewComparisonPhoto(false, second);
         require(comparison_first_ready && comparison_second_ready, "Choose two photos with valid face features before comparing");
         float similarity = 0;
+        // This API only returns a similarity score. For a match decision, the suggested cutoff is 0.80 (inclusive).
         check(hiface_feature_compare_v1(comparison_first_feature_.data(), comparison_second_feature_.data(), comparison_first_feature_.size(), &similarity), "compare photos");
         comparison_similarity = similarity;
         std::ostringstream percent; percent << std::fixed << std::setprecision(2) << similarity * 100;
@@ -536,6 +539,7 @@ void FaceWorkflow::imageOperation(const std::string& operation, const std::strin
     aligned_preview = std::make_shared<Image>(Image{HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, std::move(preview)});
     if (operation == "search") {
         HiFaceSearchResultsHandle raw = nullptr;
+        // This query returns only scores at or above the configured threshold (0.80 by default).
         check(hiface_search_query_v1(database_.handle, feature.data(), feature.size(), settings_.group.c_str(), settings_.tag.c_str(), 5, settings_.search_threshold, &raw), "search photo");
         SearchResults owned(raw, hiface_search_results_destroy_v1); image_matches = readResults(raw);
         status = "Photo Top-5 matches: " + std::to_string(image_matches.size());

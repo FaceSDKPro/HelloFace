@@ -1,5 +1,6 @@
 #include "window.h"
 #include "app_icon.h"
+#include <atomic>
 #include "ui.h"
 #include "desktop_layout.h"
 #include <X11/Xlib.h>
@@ -75,6 +76,40 @@ struct DesktopWindow::Impl {
     int pointer_x = -1, pointer_y = -1;
     bool software_cursor = false, pointer_inside = false;
     bool redraw = true;
+    std::atomic<bool> foreground{false};
+    std::atomic<bool> canPresentNotice{true};
+    std::atomic<uint64_t> incomingNotice{0}, noticeReceipt{0}, closedDialog{0};
+    uint64_t paintingNotice = 0;
+    uint64_t visibleDialog = 0;
+    std::chrono::steady_clock::time_point accessToastUntil{};
+
+    WindowNoticeApi notices;
+    void finishNotice() {
+        if (const auto receipt = noticeReceipt.exchange(0))
+            notices.finish(receipt >> 2, receipt & 3);
+        if (const auto ticket = closedDialog.exchange(0))
+            notices.finish(ticket, 1);
+    }
+    void receiveNotice() {
+        if (visibleDialog && ui.canShowAccessNotice()) {
+            closedDialog = visibleDialog;
+            visibleDialog = 0;
+        }
+        if (accessToastUntil != std::chrono::steady_clock::time_point{} &&
+            std::chrono::steady_clock::now() >= accessToastUntil) {
+            ui.clearAccessToast();
+            accessToastUntil = {};
+            redraw = true;
+        }
+        const auto ticket = incomingNotice.exchange(0);
+        if (!ticket) return;
+        if (foreground && notices.current(ticket) && ui.showAccessNotice(ticket & 0xffff)) {
+            paintingNotice = ticket;
+            redraw = true;
+            if ((ticket & 0xffff) == HIFACE_ACCESS_NOTICE_UPGRADE)
+                accessToastUntil = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        } else noticeReceipt = ticket << 2;
+    }
     uint64_t painted_revision = 0, painted_preview = 0;
     const CameraFrame* painted_frame = nullptr;
     std::shared_ptr<const std::vector<Box>> painted_camera_boxes;
@@ -111,7 +146,9 @@ struct DesktopWindow::Impl {
     Bool (*XShmDetach_fn)(Display*, SharedMemorySegmentInfo*) = nullptr;
     Bool (*XShmPutImage_fn)(Display*, Drawable, GC, XImage*, int, int, int, int, unsigned, unsigned, Bool) = nullptr;
     int (*lookup)(XKeyEvent*, char*, int, KeySym*, void*) = nullptr;
-    DemoUi ui{[this](const std::string& text, Font font) { return measure(text, font); }};
+    Impl(AccessErrorMapper mapper, WindowNoticeApi noticeApi)
+        : notices(noticeApi), ui([this](const std::string& text, Font font) { return measure(text, font); }, mapper) {}
+    DemoUi ui;
     void initialize() {
         std::setlocale(LC_CTYPE, ""); library = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL); require(library, "X11 runtime missing: install libx11-6");
 #define LOAD(name) name##_fn = reinterpret_cast<decltype(name##_fn)>(dlsym(library, #name)); require(name##_fn, "Missing X11 function: " #name)
@@ -524,6 +561,15 @@ struct DesktopWindow::Impl {
         painted_revision = state.visual_revision; painted_preview = state.preview_sequence;
         painted_camera_boxes = state.camera_boxes;
         painted_frame = state.frame.get(); redraw = false;
+        if (paintingNotice) {
+            if ((paintingNotice & 0xffff) == HIFACE_ACCESS_NOTICE_UPGRADE)
+                noticeReceipt = (paintingNotice << 2) | 1;
+            else {
+                visibleDialog = paintingNotice;
+                noticeReceipt = (paintingNotice << 2) | HIFACE_ACCESS_NOTICE_DIALOG_VISIBLE;
+            }
+            paintingNotice = 0;
+        }
     }
     void key(XKeyEvent& event, const ViewState& state) {
         char buffer[256]{}; KeySym symbol = 0; Status status = 0;
@@ -558,10 +604,28 @@ struct DesktopWindow::Impl {
         return ScaledDisplayTransform{{rotation,width,height},scale}.logicalPoint(x,y);
     }
 };
-DesktopWindow::DesktopWindow() : impl_(new Impl) { impl_->initialize(); }
-DesktopWindow::~DesktopWindow() = default;
+DesktopWindow::DesktopWindow(AccessErrorMapper mapper, WindowNoticeApi notices) : impl_(new Impl(mapper, notices)) {
+    impl_->initialize();
+    if (!notices.setPresenter) return;
+    notices.setPresenter([](void* data) -> int32_t {
+        auto* window = static_cast<Impl*>(data);
+        window->finishNotice();
+        return window->foreground.load() && window->canPresentNotice.load();
+    }, [](void* data, uint64_t ticket) {
+        static_cast<Impl*>(data)->incomingNotice.store(ticket);
+    }, impl_.get());
+}
+DesktopWindow::~DesktopWindow() {
+    if (!impl_->notices.setPresenter) return;
+    impl_->finishNotice();
+    impl_->notices.setPresenter(nullptr, nullptr, nullptr);
+}
 bool DesktopWindow::open() const { return impl_->window && impl_->ui.open(); }
-void DesktopWindow::paint(const ViewState& state) { impl_->paint(state); }
+void DesktopWindow::paint(const ViewState& state) {
+    impl_->receiveNotice();
+    impl_->paint(state);
+    impl_->canPresentNotice = impl_->ui.canShowAccessNotice();
+}
 void DesktopWindow::smokePage(unsigned index) { impl_->ui.pageForSmoke(index); impl_->redraw = true; }
 std::vector<Command> DesktopWindow::events(const ViewState& state) {
     auto& ui = *impl_;
@@ -590,6 +654,12 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
         ui.redraw = true;
         if (event.type == ClientMessage && static_cast<Atom>(event.xclient.data.l[0]) == ui.delete_window) ui.ui.requestClose(state);
         if (event.type == DestroyNotify) { ui.window = 0; break; }
+        if (event.type == FocusIn || (event.type == MapNotify && ui.embedded)) ui.foreground = true;
+        if (event.type == FocusOut || event.type == UnmapNotify) {
+            ui.foreground = false;
+            ui.ui.clearAccessNotice();
+            ui.accessToastUntil = {};
+        }
         if (event.type == FocusIn && ui.input_context) ui.XSetICFocus_fn(ui.input_context);
         if (event.type == FocusOut) {
             if (ui.input_context) ui.XUnsetICFocus_fn(ui.input_context);

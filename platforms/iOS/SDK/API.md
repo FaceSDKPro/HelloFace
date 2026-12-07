@@ -1,6 +1,6 @@
 **English** | [简体中文](API.zh-CN.md)
 
-# HiFace iOS 0.8.20 SDK API Guide
+# HiFace iOS 0.8.21 SDK API Guide
 
 ## Quick start
 
@@ -152,7 +152,7 @@ Static and frame APIs return Swift `Result`; configuration initializers and data
 | `.notReady` | While models initialize, the runtime is busy, or a camera frame is skipped, drop the old frame and keep submitting the latest one. |
 | `.busy` | Wait for static jobs to finish or end the current camera flow. |
 | `.invalidArgument` | Check the parameters, frame format, and buffers. |
-| `.licenseExpired` | Check the validity dates and contact SDK support if needed. |
+| `.deviceClockInvalid` (1608) | Check and correct the device clock. |
 | `.closed` | Stop sending work to this instance. |
 | `.resourceExhausted` | Reduce concurrency and check memory, disk space and capacity before retrying. |
 | `.databaseError` | Check the database path, permissions and storage; preserve the data rather than deleting it automatically. |

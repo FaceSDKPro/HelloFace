@@ -53,6 +53,21 @@ extern "C" {
 #  pragma pack(push, 8)
 #endif
 
+/** 将调用返回值或授权快照中的 status 转成跨平台授权错误码。
+ * 返回 0 表示没有对应的授权错误；调用是否成功仍以原始 HiFaceStatus 为准。
+ */
+HIFACE_API HiFaceAccessErrorCode HIFACE_CALL hiface_access_error_code_v1(HiFaceStatus status);
+
+/* 界面适配器协议。仅在前台从工作线程领取，首次进入前台传 1，其余传 0。
+ * 返回 0 表示无提示。票据低 16 位为 1（升级 Toast）或三个授权错误码（Dialog）。
+ * 展示前复核票据。Dialog 显示时回报 DIALOG_VISIBLE，关闭时回报 1。Toast 显示后回报 1。
+ * 未能展示时立即回报 0。上述回报均在工作线程执行。票据仅在当前进程有效。 */
+#define HIFACE_ACCESS_NOTICE_UPGRADE 1
+#define HIFACE_ACCESS_NOTICE_DIALOG_VISIBLE 2
+HIFACE_API uint64_t HIFACE_CALL hiface_access_notice_next_v1(int32_t foreground_entry);
+HIFACE_API int32_t HIFACE_CALL hiface_access_notice_current_v1(uint64_t ticket);
+HIFACE_API void HIFACE_CALL hiface_access_notice_finish_v1(uint64_t ticket, int32_t event);
+
 /* 0.8.0 起冻结的平台 SDK 授权集成 ABI；普通客户应使用各平台托管 API。
  * 平台适配器由 SDK 实现，宿主应用不得注入身份或存储回调。回调同步、无异常、
  * 不可重入；配置后存活至进程结束。
@@ -939,12 +954,32 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_search_copy_jpeg_v1(
         HiFaceSearchJpegSinkV1 sink, void* context);
 HIFACE_API void HIFACE_CALL hiface_search_batch_destroy_v1(HiFaceSearchBatchHandle batch);
 
-#if defined(_MSC_VER) || defined(__clang__) || defined(__GNUC__)
-#  pragma pack(pop)
+#ifdef __cplusplus
+} /* extern "C" */
+
+/** 与移动端 HiFaceAccess.getStatus 对应的同步查询。可能读取本机存储，图形应用宜在工作线程调用。 */
+class HiFaceAccess {
+public:
+    struct Result {
+        /** 查询本身的返回状态。调用成功时，info.status 表示当前授权状态。 */
+        HiFaceStatus callStatus;
+        HiFaceLicenseInfoV1 info;
+    };
+
+    static Result getStatus() {
+        Result result = {};
+        result.info.struct_size = sizeof(result.info);
+        result.callStatus = hiface_license_get_status_v1(&result.info);
+        return result;
+    }
+
+private:
+    HiFaceAccess();
+};
 #endif
 
-#ifdef __cplusplus
-}
+#if defined(_MSC_VER) || defined(__clang__) || defined(__GNUC__)
+#  pragma pack(pop)
 #endif
 
 #endif /* HIFACE_C_API_H */

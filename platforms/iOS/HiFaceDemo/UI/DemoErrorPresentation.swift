@@ -32,8 +32,7 @@ enum DemoErrorPresentation {
 
     static func isAccessError(_ code: HiFaceErrorCode) -> Bool {
         switch code {
-        case .licenseMissing, .licenseInvalid, .licenseNotYetValid, .licenseExpired,
-             .licenseFeatureDenied, .licenseClockInvalid: true
+        case .licenseUnavailable, .licenseExpired, .deviceClockInvalid: true
         default: false
         }
     }

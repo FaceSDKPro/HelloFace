@@ -1,3 +1,7 @@
+hiface_access_error_code_v1
+hiface_access_notice_next_v1
+hiface_access_notice_current_v1
+hiface_access_notice_finish_v1
 hiface_feature_compare_v1
 hiface_feature_decode_text_v1
 hiface_feature_encode_text_v1

@@ -189,6 +189,7 @@ void App::run() {
             if (sdk) try {
                 sdk->cancelFlow();
                 if (settings.parameters_valid) {
+                    // Camera search requires the identity score to meet the configured threshold (0.80 by default).
                     if (settings.page == Page::Search) sdk->configureSearch(settings.search);
                     if (usesCamera(settings.page) && settings.page != Page::CameraSettings)
                         sdk->configureDetection(settings.detection_max, settings.detailed && settings.page == Page::Detection);
@@ -423,6 +424,7 @@ void App::run() {
                         flow_generation = task.generation;
                         auto options = task.settings.flow;
                         options.reference = reference;
+                        // For 1:1 verification, the score must meet the configured threshold (0.80 by default).
                         ensure().startFlow(options);
                         state.flow_active = true;
                         state.update.message = uiText(u8"流程已开始，请正对摄像头");
@@ -625,6 +627,7 @@ void App::run() {
                             const auto& [a, b] = comparison_features;
                             if (!a || !b) throw std::runtime_error(uiText(u8"请先等待两张照片的特征提取完成"));
                             float score = 0;
+                            // This API only returns a similarity score. For a match decision, the suggested cutoff is 0.80 (inclusive).
                             check(hiface_feature_compare_v1(a->data(), b->data(), a->size(), &score), "compare photos");
                             if (!current()) break;
                             state.comparison_similarity = score;

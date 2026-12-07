@@ -9,12 +9,12 @@
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.20.har"
+    "hiface": "file:../libs/hiface-0.8.21.har"
   }
 }
 ```
 
-在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.20`，或把依赖改为 `"hiface": "0.8.20"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
+在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.21`，或把依赖改为 `"hiface": "0.8.21"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -182,7 +182,7 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。当前 RGB 静默
 | `NOT_READY` | 模型初始化、运行时正忙或相机跳帧时，丢弃当前帧，继续送入最新帧。 |
 | `BUSY` | 等静态任务完成，或先结束当前相机流程。 |
 | `INVALID_ARGUMENT` | 检查参数、帧格式与缓冲区。 |
-| `LICENSE_EXPIRED` | 核对授权有效期，必要时联系 SDK 支持。 |
+| `DEVICE_CLOCK_INVALID` (1608) | 核对并校准设备时间。 |
 | `CLOSED` | 停止向此实例继续提交任务。 |
 | `RESOURCE_EXHAUSTED` | 减少并发任务并检查内存、磁盘和容量，处理后再重试。 |
 | `DATABASE_ERROR` | 检查人脸库路径、权限及存储状态；保留原数据，避免自动删库。 |

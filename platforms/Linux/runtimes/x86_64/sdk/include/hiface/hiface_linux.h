@@ -10,6 +10,19 @@
 extern "C" {
 #endif
 
+/** 图形宿主启动时登记一次。SDK 在专用工作线程查询前台状态，再投递票据。
+ * 两个回调均须快速返回。present 将票据交给界面线程，在展示时选择当前前台窗口，
+ * 并调用 hiface_access_notice_current_v1 复核。在工作线程调用 hiface_access_notice_finish_v1。
+ * Dialog 显示时传 HIFACE_ACCESS_NOTICE_DIALOG_VISIBLE，关闭时传 1。
+ * Toast 显示后传 1，未能展示时立即传 0。
+ * 传入两个 NULL 注销并等待正在执行的回调退出，再释放 context。回调内注册或注销返回 BUSY。
+ * 命令行和无窗口应用无需注册。
+ */
+typedef int32_t (HIFACE_CALL *HiFaceNoticeForegroundV1)(void* context);
+typedef void (HIFACE_CALL *HiFaceNoticePresentV1)(void* context, uint64_t ticket);
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_linux_set_access_notice_presenter_v1(
+        HiFaceNoticeForegroundV1 foreground, HiFaceNoticePresentV1 present, void* context);
+
 /** Load and prepare the SDK's protected built-in CPU models for this Session.
  * Create the Session with enable_feature=1 and enable_landmark=1.
  * Synchronous; serialize with other Session calls. No model files are required.

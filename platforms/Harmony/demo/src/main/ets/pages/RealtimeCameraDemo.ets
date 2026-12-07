@@ -1012,6 +1012,7 @@ export struct RealtimeCameraDemo {
     this.guideState = DemoL10n.text("正在准备");
     this.resultState = DemoL10n.text("准备完成后自动开始");
     try {
+      // Camera search requires the identity score to meet the configured threshold (0.80 by default).
       const config: FaceSearchSessionConfig = this.searchConfig(mode);
       const started: HiFaceResult<FaceSearchSession> | undefined = await CameraFlowStartQueue.run(
         () => this.sdk.search().startCameraSearch(config, this.createSearchListener(generation)),

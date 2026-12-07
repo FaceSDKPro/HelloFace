@@ -138,17 +138,18 @@ bool chineseLabels() {
     return false;
 }
 const char* albumLabel() { return chineseLabels() ? u8"相册添加" : "Add from Album"; }
-std::string friendly(const std::string& text) {
+}
+std::string DemoUi::friendly(const std::string& text) const {
     if (text.find("LICENSE_") != std::string::npos) {
-        if (auto message = accessMessage(statusInDiagnostic(text)); !message.empty()) return message;
+        if (auto message = accessMessage(statusInDiagnostic(text), access_error_mapper_); !message.empty()) return message;
     }
     if (text.find("IMAGE_NO_FACE") != std::string::npos) return "No face found. Choose a clear photo with a visible face.";
     if (text.find("IMAGE_FACE_TOO_SMALL") != std::string::npos) return "The face is too small. Choose a photo with a face at least 100 pixels wide and high.";
     if (text.find("ALREADY_EXISTS") != std::string::npos) return "This face ID already exists. Choose another ID or edit its entry in Face library.";
     return text;
 }
-}
-DemoUi::DemoUi(Measure measure) : measure_(std::move(measure)) {
+DemoUi::DemoUi(Measure measure, AccessErrorMapper mapper)
+    : measure_(std::move(measure)), access_error_mapper_(mapper) {
     if (!measure_) measure_ = [](const std::string& value, Font font) {
         const bool large = font == Font::Large || font == Font::LargeBold;
         int width = 0; for (unsigned char c : value) if ((c & 0xc0) != 0x80) width += c < 128 ? (font == Font::Result ? 15 : font == Font::Title ? 12 : large ? 10 : font == Font::Caption ? 9 : font == Font::Small || font == Font::Tiny ? 6 : 7) : (font == Font::Result ? 30 : font == Font::Title ? 22 : large ? 18 : font == Font::Caption ? 15 : font == Font::Tiny ? 12 : 14); return width;
@@ -706,7 +707,8 @@ void DemoUi::supportFooter(const ViewState& state, bool version_link) {
 ErrorPresentation DemoUi::errorPresentation(const ViewState& state) const {
     if (!state.runtime.sdk_loaded) return {"SDK not loaded.", "Restore the complete SDK package, then retry.", "SDK_NOT_LOADED"};
     return presentError(state.failed || notice_.empty() ? state.status : notice_, state.initialization_status, state.system_error,
-                        state.ready && cameraPage(page_) && state.initialization_status == HIFACE_STATUS_OK);
+                        state.ready && cameraPage(page_) && state.initialization_status == HIFACE_STATUS_OK,
+                        access_error_mapper_);
 }
 void DemoUi::startupFailure(const ViewState& state) {
     // The same compact view serves startup and runtime errors; support metadata
@@ -720,7 +722,9 @@ void DemoUi::startupFailure(const ViewState& state) {
     const int h = std::min(370, scene_.height - 210), y = std::max(header + 18, (scene_.height - 110 - h) / 2);
     card({x, y, w, h});
     wrap(x + 24, y + 40, error.summary, danger, w - 48, 2, Font::Large);
-    text(x + 24, y + 102, isAccessError(error.sdk_status) ? statusName(error.sdk_status) : error.code, danger, w - 48);
+    if (!access_error_mapper_ || !access_error_mapper_(error.sdk_status)) {
+        text(x + 24, y + 102, error.code, danger, w - 48);
+    }
     wrap(x + 24, y + 144, error.advice, ink, w - 48, 2);
     if (error.clock) {
         text(x + 24, y + 208, deviceTime(), muted, w - 48, Font::Small);
@@ -1881,6 +1885,7 @@ void DemoUi::drawSearchResults(Rect panel, const char* mode, std::string summary
     text(panel.x + 18, panel.y + 65, summary, red ? error_on_dark : text_on_dark, width, result_font);
 }
 void DemoUi::scroll(int steps, int x, int y, const ViewState& state) {
+    if (access_notice_code_ > 1) return;
     if (soft_keyboard_open_) return;
     if (settingsPage(page_) && !confirming_ && settings_viewport_.contains(x, y)) {
         const int stride = page_ == "settings" && settings_tab_ == "search" ? 72 : 48;
@@ -1900,6 +1905,7 @@ void DemoUi::scroll(int steps, int x, int y, const ViewState& state) {
     }
 }
 void DemoUi::drag(int x, int y, const ViewState& state) {
+    if (access_notice_code_ > 1) return;
     if (page_ == "camera-settings" && sdk_settings_drag_y_ >= 0) {
         settings_scroll_ = std::clamp(settings_scroll_ + sdk_settings_drag_y_ - y, 0, settings_max_scroll_);
         sdk_settings_drag_y_ = y;
@@ -2478,11 +2484,16 @@ void DemoUi::edit(const std::string& text_value, const std::string& field) {
     const auto position = focused_ == field ? std::min(cursor_, value.size()) : value.size(); value.insert(position, clean); if (focused_ == field) cursor_ = position + clean.size(); invalid_field_.clear(); notice_.clear();
 }
 void DemoUi::paste(const std::string& text_value, const std::string& field) {
+    if (access_notice_code_ > 1) return;
     if (field != focused_) return;
     for (const auto& control : controls_) if (control.field == field && control.enabled) { edit(text_value, field); return; }
 }
 std::string DemoUi::selectedText() const { const auto it = values_.find(focused_); return select_all_ && it != values_.end() ? it->second : ""; }
 void DemoUi::click(int x, int y, const ViewState& state) {
+    if (access_notice_code_ > 1) {
+        if (access_notice_ok_.contains(x, y)) access_notice_code_ = 0;
+        return;
+    }
     pointer(x, y);
     library_drag_active_=false;
     sdk_settings_drag_y_ = -1;
@@ -2522,6 +2533,7 @@ void DemoUi::click(int x, int y, const ViewState& state) {
     catch (const std::exception& error) { notice_ = error.what(); }
 }
 bool DemoUi::defersClick(int x, int y) const {
+    if (access_notice_code_ > 1) return false;
     for (auto it = controls_.rbegin(); it != controls_.rend(); ++it) {
         if (it->enabled && it->bounds.contains(x, y)) {
             return it->action.rfind("recognition-verify:", 0) == 0;
@@ -2539,6 +2551,7 @@ const Control* DemoUi::navigationControlAt(int x, int y) const {
     return nullptr;
 }
 bool DemoUi::beginNavigationPress(int x, int y) {
+    if (access_notice_code_ > 1) return false;
     cancelNavigationPress();
     const auto* control = navigationControlAt(x, y);
     if (!control) return false;
@@ -2559,6 +2572,7 @@ void DemoUi::beginDeferredClick(int x) {
     reference_drag_origin_scroll_ = reference_scroll_;
 }
 void DemoUi::longPress(int x, int y, const ViewState& state) {
+    if (access_notice_code_ > 1) return;
     for (auto it = controls_.rbegin(); it != controls_.rend(); ++it) {
         if (!it->enabled || !it->bounds.contains(x, y) ||
             it->action.rfind("recognition-verify:", 0) != 0) continue;
@@ -2583,6 +2597,10 @@ std::string DemoUi::resultText(const ViewState& state) const {
     return {};
 }
 void DemoUi::key(Key key_value, const std::string& value, bool shift, const ViewState& state) {
+    if (access_notice_code_ > 1) {
+        if (key_value == Key::Enter || key_value == Key::Escape) access_notice_code_ = 0;
+        return;
+    }
     if(page_=="recognition"&&!confirming_&&!browsing_&&!soft_keyboard_open_){
         if(key_value==Key::PreviousPage||key_value==Key::NextPage||key_value==Key::Home||key_value==Key::End){
             recognition_scroll_=key_value==Key::Home?0:key_value==Key::End?recognition_max_scroll_:
@@ -2836,6 +2854,38 @@ void DemoUi::softKeyboard() {
     button({left+4*step,y+310,key_w*2+gap,42},"Space","soft:space",0);
     for(int i=0;i<4;++i) character(left+(6+i)*step,y+310,std::string("-_.@")[i]);
 }
+bool DemoUi::showAccessNotice(int code) {
+    if (access_notice_code_ > 1) return false;
+    if (code != 1 && code != 1605 && code != 1608 && code != 1609) return false;
+    cancelNavigationPress();
+    access_notice_code_ = code;
+    return true;
+}
+void DemoUi::drawAccessNotice() {
+    if (!access_notice_code_) return;
+    const char* locale = std::setlocale(LC_CTYPE, nullptr);
+    const bool zh = locale && std::string_view(locale).rfind("zh", 0) == 0;
+    const int w = scene_.width, h = scene_.height;
+    if (access_notice_code_ == 1) {
+        const char* message = zh ? "SDK版本需要升级" : "The SDK needs an update.";
+        const int width = std::min(w - 16, measure_(message, Font::Body) + 32);
+        const int x = (w - width) / 2;
+        scene_.box({x, h - 76, width, 40}, dark, 8);
+        text(x + 16, h - 50, message, 0xffffff, width - 24, Font::Body);
+        return;
+    }
+    controls_.clear();
+    const int width = std::min(w - 32, 480), x = (w - width) / 2, y = (h - 152) / 2;
+    card({x, y, width, 152});
+    const char* message = access_notice_code_ == 1605
+        ? (zh ? "SDK 已到期，请联系HelloFace SDK（1605）" : "The SDK has expired. Please contact HelloFace SDK. (1605)")
+        : access_notice_code_ == 1608
+        ? (zh ? "设备时间异常，请校准。如仍有问题，请联系HelloFace SDK（1608）" : "Correct the device time. If the issue persists, please contact HelloFace SDK. (1608)")
+        : (zh ? "当前操作不可用，请联系HelloFace SDK（1609）" : "This operation is unavailable. Please contact HelloFace SDK. (1609)");
+    wrap(x + 20, y + 45, message, ink, width - 40, 3, Font::Body);
+    access_notice_ok_ = {x + width - 120, y + 92, 100, 38};
+    button(access_notice_ok_, zh ? "确定" : "OK", "access-dismiss", 1, true);
+}
 void DemoUi::modal(const ViewState& state) {
     if (uvc_settings_open_) { uvcSettingsDialog(state); return; }
     if (browsing_) { browser(); return; }
@@ -2914,7 +2964,7 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
     library_area_ = {};
     settings_viewport_ = {};
     content_enabled_ = state.ready && !state.busy && !state.importing;
-    if ((!state.ready && state.failed && !startup_home_) || error_details_) { startupFailure(state); return scene_; }
+    if ((!state.ready && state.failed && !startup_home_) || error_details_) { startupFailure(state); drawAccessNotice(); return scene_; }
     if (state.ready && !initialized_) {
         initialized_ = true;
         values_["device"] = observed_device_ = state.device;
@@ -3020,6 +3070,7 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
     }
     modal(state);
     softKeyboard();
+    drawAccessNotice();
     return scene_;
 }
 void DemoUi::pageForSmoke(unsigned index) {

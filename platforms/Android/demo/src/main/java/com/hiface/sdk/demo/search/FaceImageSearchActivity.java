@@ -192,6 +192,7 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
                             ? getString(R.string.image_search_face_too_small)
                             : DemoErrorUi.messageFor(this, face.getCapture().requireError());
                 } else {
+                    // The default query returns the best match in the entire library if its score is at least 0.80.
                     HiFaceResult<List<FaceSearchMatch>> found = db.search(face.getCapture().requireValue().getFeature(),
                             FaceSearchConfig.defaultConfig());
                     if (found.isFailure()) {

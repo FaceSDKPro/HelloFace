@@ -31,13 +31,17 @@ enum class Key { Text, Escape, Enter, Backspace, Delete, Left, Right, Up, Down, 
 class DemoUi {
 public:
     using Measure = std::function<int(const std::string&, Font)>;
-    explicit DemoUi(Measure measure = {});
+    explicit DemoUi(Measure measure = {}, AccessErrorMapper mapper = hiface_access_error_code_v1);
     // Build the scene from a published worker/camera snapshot. The returned reference is replaced by the
     // next render; keep the snapshot and its image owners alive until the backend finishes consuming
     // borrowed draw pixels.
     //
     // 根据已发布的工作流/相机快照构建场景；返回引用会在下一次 render 时替换，后端消费借用像素完成前须保留快照及图像持有者。
     const Scene& render(const ViewState& state, int width, int height);
+    bool showAccessNotice(int code);
+    bool canShowAccessNotice() const { return access_notice_code_ <= 1; }
+    void clearAccessNotice() { access_notice_code_ = 0; }
+    void clearAccessToast() { if (access_notice_code_ == 1) access_notice_code_ = 0; }
     void click(int x, int y, const ViewState& state);
     bool beginNavigationPress(int x, int y);
     void finishNavigationPress(int x, int y, const ViewState& state);
@@ -141,6 +145,9 @@ private:
     void settingsScrollbar(int content_height);
     void settingsFooter(Rect bounds, const ViewState& state, const std::string& validation, bool can_restore_defaults = true);
     void modal(const ViewState& state);
+    void drawAccessNotice();
+    int access_notice_code_ = 0;
+    Rect access_notice_ok_{};
     void browser();
     void handle(const std::string& action, const ViewState& state);
     void emit(std::string type, std::vector<std::string> values = {});
@@ -171,7 +178,9 @@ private:
     void resetDraft(const DemoSettings& settings);
     void edit(const std::string& text, const std::string& field);
     Scene scene_;
+    std::string friendly(const std::string& text) const;
     Measure measure_;
+    AccessErrorMapper access_error_mapper_;
     std::vector<Control> controls_;
     std::vector<Command> commands_;
     std::map<std::string, std::string> values_;

@@ -97,6 +97,7 @@ public final class FaceSearchActivity extends AppCompatActivity {
         // 持续送入相机分析帧，准备和背压期间由 SDK 丢帧。
         camera.setFrameListener(hiFaceSdk::processFrame);
 
+        // Camera search requires the identity score to meet the configured threshold (0.80 by default).
         faceSearchSession = hiFaceSdk.search().startCameraSearch(config, new FaceSearchListener() {
             /**
              * Main-thread callback; an unscored detection frame does not mean matching failed.

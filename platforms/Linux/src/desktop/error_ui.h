@@ -57,7 +57,8 @@ inline HiFaceStatus statusInDiagnostic(const std::string& raw) {
 }
 
 inline ErrorPresentation presentError(const std::string& raw, HiFaceStatus status = HIFACE_STATUS_OK,
-                                      int system_error = 0, bool camera = false) {
+                                      int system_error = 0, bool camera = false,
+                                      AccessErrorMapper mapper = hiface_access_error_code_v1) {
     // Keep the original SDK code. Raw messages are classification inputs only;
     // diagnostics below never copy paths, identifiers or payloads from them.
     //
@@ -68,7 +69,7 @@ inline ErrorPresentation presentError(const std::string& raw, HiFaceStatus statu
     std::string lower = raw;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
     const auto has = [&](const char* value) { return lower.find(value) != std::string::npos; };
-    if (auto message = accessMessage(status); !message.empty()) {
+    if (auto message = accessMessage(status, mapper); !message.empty()) {
         result.summary = message;
         result.advice.clear();
         result.clock = status == HIFACE_STATUS_LICENSE_CLOCK_INVALID || status == HIFACE_STATUS_LICENSE_NOT_YET_VALID;

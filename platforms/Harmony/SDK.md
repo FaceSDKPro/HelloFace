@@ -9,12 +9,12 @@ Requires HarmonyOS API 20 or later and an ARM64 device. In a DevEco Studio ArkTS
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.20.har"
+    "hiface": "file:../libs/hiface-0.8.21.har"
   }
 }
 ```
 
-Run `ohpm install` from the project root; if this version is available in your registry, use `ohpm install hiface@0.8.20` instead of the file dependency, or set `"hiface": "0.8.20"` in the dependency list. Replace the entry page `pages/Index.ets` with the following and run the signed app on a device. Tap **Run HiFace**. The blank image should show `1201` (`IMAGE_NO_FACE`).
+Run `ohpm install` from the project root; if this version is available in your registry, use `ohpm install hiface@0.8.21` instead of the file dependency, or set `"hiface": "0.8.21"` in the dependency list. Replace the entry page `pages/Index.ets` with the following and run the signed app on a device. Tap **Run HiFace**. The blank image should show `1201` (`IMAGE_NO_FACE`).
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -182,7 +182,7 @@ Wait for `whenReady()` after creation. Check `HiFaceResult.isSuccess()` before r
 | `NOT_READY` | While models initialize, the runtime is busy, or a camera frame is skipped, drop the old frame and keep submitting the latest one. |
 | `BUSY` | Wait for static jobs to finish or end the current camera flow. |
 | `INVALID_ARGUMENT` | Check the parameters, frame format, and buffers. |
-| `LICENSE_EXPIRED` | Check the validity dates and contact SDK support if needed. |
+| `DEVICE_CLOCK_INVALID` (1608) | Check and correct the device clock. |
 | `CLOSED` | Stop sending work to this instance. |
 | `RESOURCE_EXHAUSTED` | Reduce concurrency and check memory, disk space and capacity before retrying. |
 | `DATABASE_ERROR` | Check the database path, permissions and storage; preserve the data rather than deleting it automatically. |

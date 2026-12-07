@@ -6,11 +6,11 @@
 
 使用 Android 6.0 / API 23 或更高版本的 ARM64 或 ARMv7 设备。
 
-当前接入示例版本为 `0.8.20`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
+当前接入示例版本为 `0.8.21`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.20")
+    implementation("io.github.facesdkpro:hiface-android:0.8.21")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -238,14 +238,12 @@ FaceSearchSessionConfig config = FaceSearchSessionConfig.builder()
 
 通过 `HiFaceResult.isSuccess()` 判断后，再读取 `requireValue()` 或 `requireError().getCode()`。构建器数值越界会抛出 `IllegalArgumentException`；1:1 配置未设置 `referenceFeature` 时，`build()` 抛出 `IllegalStateException`。SDK 回调异步投递到主线程。页面复用同一个 SDK，退出时调用 `close()`，也可在主线程通过 `builder(...).lifecycleOwner(owner)` 自动关闭。
 
-使用 `HiFaceErrorUi.isAccessError(error.getCode())` 判断是否为授权错误。`HiFaceErrorUi.messageFor(context, error)` 返回带稳定编号的本地化提示，例如授权到期显示“功能不可用（错误码 1605）”，具体原因可通过 `error.getCode()` 区分。Demo 的 `DemoErrorUi.accessMessage(code)` 对授权错误返回这条提示的资源 ID，对其他错误返回 `0`。
-
 | 情况 | 处理方式 |
 |---|---|
 | `NOT_READY` | 模型初始化、运行时正忙或相机跳帧时，丢弃当前帧，继续送入最新帧。 |
 | `BUSY` | 等静态任务完成，或先结束当前相机流程。 |
 | `INVALID_ARGUMENT` | 检查参数、帧格式与缓冲区。 |
-| `LICENSE_EXPIRED` | 核对授权有效期，必要时联系 SDK 支持。 |
+| `DEVICE_CLOCK_INVALID` (1608) | 核对并校准设备时间。 |
 | `CLOSED` | 停止向此实例继续提交任务。 |
 | `RESOURCE_EXHAUSTED` | 减少并发任务并检查内存、磁盘和容量，处理后再重试。 |
 | `DATABASE_ERROR` | 检查人脸库路径、权限及存储状态；保留原数据，避免自动删库。 |

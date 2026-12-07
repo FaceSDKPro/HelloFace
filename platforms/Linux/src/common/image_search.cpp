@@ -47,6 +47,7 @@ ImageSearchReport searchImage(Session& session, Database& database, const Image&
         result.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE,
             std::vector<uint8_t>(pixels, pixels + HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
         HiFaceSearchResultsHandle raw = nullptr;
+        // Pass 0.80 explicitly to return the best match in the entire library if it meets that threshold.
         result.search_status = hiface_search_query_v1(database.handle, features.data() + i * HIFACE_FACE_FEATURE_DIMENSION,
             HIFACE_FACE_FEATURE_DIMENSION, nullptr, nullptr, 1, HIFACE_DEFAULT_VERIFICATION_THRESHOLD, &raw);
         SearchResults results(raw, hiface_search_results_destroy_v1);
