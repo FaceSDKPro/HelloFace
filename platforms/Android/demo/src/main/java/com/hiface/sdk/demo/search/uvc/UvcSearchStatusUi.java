@@ -111,7 +111,8 @@ final class UvcSearchStatusUi {
         multipleFaces = progress.getDetectedCount() > 1;
         if (stage == FaceSearchProgress.Stage.EMPTY_GALLERY || multipleFaces
                 || progress.getDetectedCount() == 0
-                || stage == FaceSearchProgress.Stage.FACE_TOO_SMALL) {
+                || stage == FaceSearchProgress.Stage.FACE_TOO_SMALL
+                || stage == FaceSearchProgress.Stage.FACE_TOO_LARGE) {
             clearResult();
         }
         render();
@@ -136,8 +137,7 @@ final class UvcSearchStatusUi {
         if (match != null) {
             text = matchCaption(match, infrared);
             key = "match/" + match.getFaceId();
-        } else if (result.getEndReason() == FaceSearchResult.EndReason.SPOOF_DETECTED
-                || (infrared != null && infrared.getStatus() == InfraredSearchInfo.Status.REJECTED)) {
+        } else if (livenessRejected(result)) {
             text = context.getString(R.string.search_spoof);
             hint = R.string.uvc_search_ir_rejected_hint;
         } else if (infrared != null && infrared.isPassed()) {
@@ -178,7 +178,18 @@ final class UvcSearchStatusUi {
         return SearchUi.matchCaption(face.getFaceId(), face.getSimilarity(), infrared.getRealScore());
     }
 
+    private static boolean livenessRejected(FaceSearchResult result) {
+        InfraredSearchInfo ir = result.getFrame().getInfrared();
+        return result.getEndReason() == FaceSearchResult.EndReason.SPOOF_DETECTED
+                || (ir != null && ir.getStatus() == InfraredSearchInfo.Status.REJECTED);
+    }
+
     static String diagnosticCaption(FaceSearchResult result, String maxSimilarityLabel) {
+        InfraredSearchInfo ir = result.getFrame().getInfrared();
+        Float liveness = ir == null ? null : ir.getRealScore();
+        if (livenessRejected(result)) {
+            return liveness == null ? "" : SearchUi.scoreCaption(maxSimilarityLabel, null, liveness);
+        }
         FaceSearchFace best = null;
         for (FaceSearchFace face : result.getFrame().getFaces()) {
             if (face.getSimilarity() == null || Float.isNaN(face.getSimilarity()) || Float.isInfinite(
@@ -189,8 +200,6 @@ final class UvcSearchStatusUi {
                 best = face;
             }
         }
-        InfraredSearchInfo ir = result.getFrame().getInfrared();
-        Float liveness = ir == null ? null : ir.getRealScore();
         if (best == null && (liveness == null || Float.isNaN(liveness) || Float.isInfinite(liveness))) {
             return "";
         }
@@ -222,7 +231,7 @@ final class UvcSearchStatusUi {
         InfraredSearchInfo info = frame.getInfrared();
         // Keep low/zero scores and mark unavailable values with —; a rejected candidate is never a match.
         return title + "\n" + context.getString(R.string.search_ui_overlay_similarity) + " "
-                + detailScore(face == null ? null : face.getSimilarity()) + " · "
+                + detailScore(face == null || livenessRejected(result) ? null : face.getSimilarity()) + " · "
                 + context.getString(R.string.search_ui_overlay_liveness) + " "
                 + detailScore(info == null ? null : info.getRealScore())
                 + (hint == 0 ? "" : "\n" + context.getString(hint));
@@ -297,6 +306,9 @@ final class UvcSearchStatusUi {
         }
         if (multipleFaces) {
             return R.string.capture_status_multiple_faces;
+        }
+        if (stage == FaceSearchProgress.Stage.FACE_TOO_LARGE) {
+            return R.string.search_ui_move_back;
         }
         if (stage == FaceSearchProgress.Stage.FACE_TOO_SMALL) {
             return R.string.search_ui_move_closer;

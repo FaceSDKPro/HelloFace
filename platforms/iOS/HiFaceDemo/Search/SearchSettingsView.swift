@@ -15,6 +15,8 @@ struct SearchSettingsView: View {
     @State private var tag: String
     @State private var needsLiveness: Bool
     @State private var threshold: Float
+    @State private var rgbLivenessThreshold: Float
+    private let returnFrameJPEG: Bool
     @State private var intervalMilliseconds: Int
     @State private var timeoutMilliseconds: Int
     @State private var maxFaces: Int
@@ -36,6 +38,8 @@ struct SearchSettingsView: View {
         _tag = State(initialValue: configuration.tag ?? "")
         _needsLiveness = State(initialValue: configuration.needsLiveness)
         _threshold = State(initialValue: configuration.threshold)
+        _rgbLivenessThreshold = State(initialValue: configuration.rgbLivenessThreshold)
+        returnFrameJPEG = configuration.returnFrameJPEG
         _intervalMilliseconds = State(initialValue: configuration.searchIntervalMilliseconds)
         _timeoutMilliseconds = State(initialValue: configuration.searchTimeoutMilliseconds)
         _maxFaces = State(initialValue: configuration.maxFacesPerFrame)
@@ -86,6 +90,13 @@ struct SearchSettingsView: View {
                                 Text(String(format: DemoL10n.text("相似度阈值 %.2f"), threshold))
                                     .font(parameterTitleFont).monospacedDigit()
                                 Slider(value: $threshold, in: 0.75...0.85, step: 0.01)
+                            }
+                            if needsLiveness && mode == .singleFace {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(String(format: DemoL10n.text("RGB 活体检测阈值 %.2f"), rgbLivenessThreshold))
+                                        .font(parameterTitleFont).monospacedDigit()
+                                    Slider(value: $rgbLivenessThreshold, in: 0.80...0.99, step: 0.01)
+                                }
                             }
                             VStack(alignment: .leading, spacing: 6) {
                                 Stepper(
@@ -171,6 +182,7 @@ struct SearchSettingsView: View {
         tag = value.tag ?? ""
         needsLiveness = value.needsLiveness
         threshold = value.threshold
+        rgbLivenessThreshold = value.rgbLivenessThreshold
         intervalMilliseconds = value.searchIntervalMilliseconds
         timeoutMilliseconds = value.searchTimeoutMilliseconds
         maxFaces = value.maxFacesPerFrame
@@ -189,6 +201,8 @@ struct SearchSettingsView: View {
                 tag: normalized(tag),
                 needsLiveness: needsLiveness,
                 threshold: threshold,
+                rgbLivenessThreshold: rgbLivenessThreshold,
+                returnFrameJPEG: returnFrameJPEG,
                 searchIntervalMilliseconds: intervalMilliseconds,
                 searchTimeoutMilliseconds: timeoutMilliseconds,
                 maxFacesPerFrame: maxFaces

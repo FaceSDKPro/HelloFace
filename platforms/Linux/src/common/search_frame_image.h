@@ -1,5 +1,5 @@
 #pragma once
-#include "hiface/hiface_c_api.h"
+#include "sdk_helpers.h"
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -21,12 +21,14 @@ inline int32_t HIFACE_CALL receiveSearchFrameImage(const uint8_t* jpeg, size_t s
     catch (...) { output.jpeg.clear(); output.width = output.height = 0; return 0; }
 }
 inline std::shared_ptr<const SearchFrameImage> copySearchFrameImage(HiFaceSessionHandle session,
-        HiFaceSearchBatchHandle batch, uint64_t frame_id) noexcept {
-    try {
-        auto output = std::make_shared<SearchFrameImage>(); output->frame_id = frame_id;
-        if (hiface_session_search_copy_jpeg_v1(session, batch, receiveSearchFrameImage, output.get())
-                == HIFACE_STATUS_OK && !output->jpeg.empty()) return output;
-    } catch (...) { }
+        HiFaceSearchBatchHandle batch, uint64_t frame_id) {
+    std::shared_ptr<SearchFrameImage> output;
+    try { output = std::make_shared<SearchFrameImage>(); }
+    catch (const std::bad_alloc&) { return {}; }
+    output->frame_id = frame_id;
+    const auto status = hiface_session_search_copy_jpeg_v1(session, batch, receiveSearchFrameImage, output.get());
+    checkFrameAccess(status);
+    if (status == HIFACE_STATUS_OK && !output->jpeg.empty()) return output;
     return {};
 }
 }

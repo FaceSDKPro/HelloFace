@@ -2141,6 +2141,30 @@
       "value": "请重试，或在右上角菜单刷新。"
     },
     {
+      "name": "demo_ced6981fd2ae",
+      "value": "请后退一点"
+    },
+    {
+      "name": "demo_89d965684f1a",
+      "value": "人脸太大，请离摄像头远一点"
+    },
+    {
+      "name": "demo_dafc476f34a2",
+      "value": "RGB 活体检测阈值"
+    },
+    {
+      "name": "demo_a28ea28bbd30",
+      "value": "RGB 活体检测阈值 %.2f"
+    },
+    {
+      "name": "demo_6a20eb4c7f20",
+      "value": "0.80–0.99，默认 0.90。数值越高，活体要求越严格。"
+    },
+    {
+      "name": "demo_336a5eb780ec",
+      "value": "请输入 0.80–0.99 之间的数值"
+    },
+    {
       "name": "demo_3ef5363fb4d1",
       "value": "请靠近一点"
     },
@@ -2559,6 +2583,10 @@
     {
       "name": "demo_0085c3087dd7",
       "value": "人脸记录已存在"
+    },
+    {
+      "name": "demo_4219eb3231b8",
+      "value": "本次写入将超过人脸库 5 万条容量上限，整批未写入。"
     },
     {
       "name": "demo_a9a5e27b2667",

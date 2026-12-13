@@ -58,6 +58,7 @@ final class SearchSettingsDialog {
     private SearchUi.Input maxFaces;
     private SearchUi.Input group;
     private SearchUi.Input threshold;
+    private SearchUi.Input rgbThreshold;
     private SearchUi.Input interval;
     private SearchUi.Input timeout;
 
@@ -86,16 +87,17 @@ final class SearchSettingsDialog {
         addModeSettings(form);
         addScopeSettings(form);
         addSearchParameters(form);
-        for (SearchUi.Input parameter : new SearchUi.Input[]{maxFaces, group, threshold, interval, timeout}) {
+        for (SearchUi.Input parameter : new SearchUi.Input[]{maxFaces, group, threshold, rgbThreshold, interval, timeout}) {
             parameter.box.setExpandedHintEnabled(false);
             parameter.box.setHintTextAppearance(R.style.TextAppearance_HiFace_Search_ParameterTitle);
         }
-        for (View parameter : new View[]{live, maxFaces.box, group.box, threshold.box,
+        for (View parameter : new View[]{live, maxFaces.box, group.box, threshold.box, rgbThreshold.box,
                 interval.box, timeout.box}) {
             LinearLayout.LayoutParams layout = (LinearLayout.LayoutParams) parameter.getLayoutParams();
             layout.topMargin = SearchUi.dp(context, 24);
             parameter.setLayoutParams(layout);
         }
+        live.setOnCheckedChangeListener((button, enabled) -> updateRgbThreshold(enabled));
         modes.addOnButtonCheckedListener((buttons, id, checked) -> {
             if (checked) {
                 updateMode(id == multi.getId());
@@ -103,11 +105,12 @@ final class SearchSettingsDialog {
         });
         modes.check(current.getMode() == FaceSearchMode.MULTI_FACE ? multi.getId() : single.getId());
         live.setChecked(current.needsLiveness());
+        updateRgbThreshold(current.needsLiveness());
         maxFaces.set(String.valueOf(current.getMaxFacesPerFrame()));
 
         maxFaces.edit.setNextFocusForwardId(group.edit.getId());
         group.edit.setNextFocusForwardId(threshold.edit.getId());
-        threshold.edit.setNextFocusForwardId(interval.edit.getId());
+        rgbThreshold.edit.setNextFocusForwardId(interval.edit.getId());
         interval.edit.setNextFocusForwardId(timeout.edit.getId());
         timeout.edit.setImeOptions(EditorInfo.IME_ACTION_DONE);
         SearchUi.FormScrollView scroll = SearchUi.scroll(form);
@@ -187,6 +190,9 @@ final class SearchSettingsDialog {
         threshold = SearchUi.field(form, R.string.search_ui_threshold_label,
                 String.valueOf(current.getThreshold()), R.string.search_ui_threshold_help,
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        rgbThreshold = SearchUi.field(form, R.string.search_ui_rgb_label,
+                String.valueOf(current.getRgbLivenessThreshold()), R.string.search_ui_rgb_help,
+                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         interval = SearchUi.field(form, R.string.search_ui_interval_label,
                 String.valueOf(current.getSearchIntervalMillis()),
                 R.string.search_ui_interval_help, InputType.TYPE_CLASS_NUMBER);
@@ -195,6 +201,11 @@ final class SearchSettingsDialog {
                 R.string.search_ui_timeout_help, InputType.TYPE_CLASS_NUMBER);
         interval.box.setSuffixText(context.getString(R.string.search_ui_millis));
         timeout.box.setSuffixText(context.getString(R.string.search_ui_millis));
+    }
+
+    private void updateRgbThreshold(boolean enabled) {
+        rgbThreshold.box.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        threshold.edit.setNextFocusForwardId((enabled ? rgbThreshold : interval).edit.getId());
     }
 
     private void addSection(LinearLayout form, @StringRes int label) {
@@ -229,6 +240,8 @@ final class SearchSettingsDialog {
         live.setChecked(defaults.needsLiveness());
         group.set("");
         threshold.set(String.valueOf(defaults.getThreshold()));
+        rgbThreshold.set(String.valueOf(defaults.getRgbLivenessThreshold()));
+        rgbThreshold.box.setError(null);
         interval.set(String.valueOf(defaults.getSearchIntervalMillis()));
         timeout.set(String.valueOf(defaults.getSearchTimeoutMillis()));
         maxFaces.set(String.valueOf(defaults.getMaxFacesPerFrame()));
@@ -252,6 +265,19 @@ final class SearchSettingsDialog {
             return null;
         }
         threshold.box.setError(null);
+        float rgb = current.getRgbLivenessThreshold();
+        if (live.isChecked()) {
+            try {
+                rgb = Float.parseFloat(rgbThreshold.value());
+            } catch (NumberFormatException error) {
+                rgb = Float.NaN;
+            }
+            if (!(rgb >= .80f && rgb <= .99f)) {
+                rgbThreshold.error(R.string.search_ui_rgb_error);
+                return null;
+            }
+            rgbThreshold.box.setError(null);
+        }
         if (!interval.integerIn(0, 3000, R.string.search_ui_error_interval)
                 || !timeout.integerIn(1000, 3000, R.string.search_ui_error_timeout)) {
             return null;
@@ -276,6 +302,8 @@ final class SearchSettingsDialog {
                 .needLiveness(live.isChecked())
                 .group(group.value())
                 .threshold(score)
+                .rgbLivenessThreshold(rgb)
+                .returnFrameJpeg(current.returnsFrameJpeg())
                 .searchIntervalMillis(Integer.parseInt(interval.value()))
                 .searchTimeoutMillis(Integer.parseInt(timeout.value()))
                 .maxFacesPerFrame(limit)

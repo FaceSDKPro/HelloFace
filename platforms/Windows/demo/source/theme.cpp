@@ -13,6 +13,7 @@
 namespace hiface_demo {
 namespace {
 constexpr UINT_PTR kButtonTheme = 1, kFocusTheme = 2, kSurfaceTheme = 3, kTextTheme = 4;
+constexpr wchar_t kImeComposition[] = L"HiFaceImeComposition";
 // Keep GDI+ changes scoped so later native text and child printing retain their
 // original clipping, mapping and font state.
 struct DcState {
@@ -112,6 +113,9 @@ void hover(HWND window, UINT message) {
     }
 }
 LRESULT CALLBACK focusProcedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR) {
+    if (message == WM_IME_STARTCOMPOSITION) SetPropW(window,kImeComposition,reinterpret_cast<HANDLE>(1));
+    if (message == WM_IME_ENDCOMPOSITION || message == WM_KILLFOCUS || message == WM_NCDESTROY)
+        RemovePropW(window,kImeComposition);
     if (message == WM_LBUTTONDOWN)
         SendMessageW(GetAncestor(window,GA_ROOT),WM_CHANGEUISTATE,MAKEWPARAM(UIS_SET,UISF_HIDEFOCUS),0);
     if (message == WM_SETFOCUS) SendMessageW(GetParent(window),kRevealFocusedControl,0,reinterpret_cast<LPARAM>(window));
@@ -193,6 +197,11 @@ LRESULT CALLBACK surfaceProcedure(HWND window, UINT message, WPARAM wparam, LPAR
     }
     return DefSubclassProc(window,message,wparam,lparam);
 }
+}
+bool imeOwnsKey(const MSG& message) {
+    if (message.message != WM_KEYDOWN && message.message != WM_KEYUP) return false;
+    return message.wParam == VK_PROCESSKEY ||
+        ((message.wParam == VK_RETURN || message.wParam == VK_ESCAPE) && GetPropW(message.hwnd,kImeComposition));
 }
 void PaintBuffer::reset() {
     if (saved_) return;
@@ -325,17 +334,21 @@ void Theme::style(HWND control) {
     }
 }
 void Theme::toggle(HWND control) { SetPropW(control,L"HiFaceSwitch",reinterpret_cast<HANDLE>(1)); }
-// Keep shorter captions on one line and center longer captions when they fit on multiple lines.
-static void centeredCaption(HDC dc, const wchar_t* text, RECT area, HFONT font, COLORREF ink, UINT alignment) {
+SIZE wrappedCaptionSize(HDC dc, const wchar_t* text, int width, HFONT font, UINT format) {
     const auto previous=SelectObject(dc,font);
-    RECT lines=area;
-    const int height=DrawTextW(dc,text,-1,&lines,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+    RECT lines{0,0,std::max(1,width),0};
+    const int height=DrawTextW(dc,text,-1,&lines,format|DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
     SelectObject(dc,previous);
-    if (height>0 && height<=area.bottom-area.top && lines.right<=area.right) {
-        area.top+=(area.bottom-area.top-height)/2;
-        label(dc,text,area,font,ink,alignment|DT_WORDBREAK);
+    return {lines.right-lines.left,height};
+}
+// Keep shorter captions on one line and center longer captions when they fit on multiple lines.
+void centeredCaption(HDC dc, const wchar_t* text, RECT area, HFONT font, COLORREF ink, UINT format, SIZE measured) {
+    if (!measured.cy) measured=wrappedCaptionSize(dc,text,area.right-area.left,font,format);
+    if (measured.cy>0 && measured.cy<=area.bottom-area.top && measured.cx<=area.right-area.left) {
+        area.top+=(area.bottom-area.top-measured.cy)/2;
+        label(dc,text,area,font,ink,format|DT_WORDBREAK);
     } else {
-        label(dc,text,area,font,ink,alignment|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        label(dc,text,area,font,ink,format|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     }
 }
 void Theme::paintControl(HWND control, HDC dc) const {

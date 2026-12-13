@@ -58,6 +58,8 @@ public final class FaceFlowUi {
                 return showWaitingStatus(overlay, R.string.capture_status_no_face, action != null);
             case MULTIPLE_FACES:
                 return showWaitingStatus(overlay, R.string.capture_status_multiple_faces, action != null);
+            case FACE_TOO_LARGE:
+                return showWaitingStatus(overlay, R.string.search_ui_move_back, action != null);
             case FACE_TOO_SMALL:
                 return showWaitingStatus(overlay, R.string.capture_status_move_closer, action != null);
             case PERFORM_ACTION:

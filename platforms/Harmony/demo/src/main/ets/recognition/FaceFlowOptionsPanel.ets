@@ -10,7 +10,9 @@ import { DemoTheme } from '../ui/DemoTheme';
 export struct FaceFlowOptionsPanel {
   @Link silent: boolean;
   @Link actionsEnabled: boolean;
+  // Bit positions match the displayed titles and the SDK action order in Index.flowActions.
   @Link actionMask: number;
+  // Standalone liveness always runs the passive stage and hides its switch.
   standalone: boolean = false;
   private readonly titles: string[] = ['眨眼', '张嘴', '摇头', '点头'];
 

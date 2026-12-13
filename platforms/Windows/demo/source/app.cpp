@@ -472,7 +472,7 @@ void App::run() {
                         state.settings.camera_link = std::move(link);
                         state.camera_open = true; previous_captured = analyzed = 0;
                         metric_time = last_frame = std::chrono::steady_clock::now();
-                        state.update = {}; state.update.message = uiText(u8"摄像头已打开");
+                        state.update = {};
                         if (task.settings.page == Page::Reference) { clear_reference(); state.captured.reset(); }
                         if (isCapturePage(task.settings.page) || isFaceFlowPage(task.settings.page)) {
                             begin_flow();
@@ -910,7 +910,7 @@ void App::run() {
                     notice = update.message; notice_until = last_frame + std::chrono::seconds(6);
                     update.result.reset(); // UI needs the outcome message/preview, never the HF1 payload. / UI 只需要结果提示与预览，不需要 HF1 内容。
                 }
-                if (!state.flow_active && state.settings.page != Page::Search && last_frame < notice_until) update.message = notice;
+                if (!notice.empty() && !state.flow_active && state.settings.page != Page::Search && last_frame < notice_until) update.message = notice;
                 else state.error = false;
                 state.update = std::move(update);
                 if (state.pending_reference || state.pending_enrollment) {

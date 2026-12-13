@@ -21,6 +21,7 @@ export struct SearchSettingsDialog {
   @State private draftSearchLiveness: boolean = true;
   @State private draftMaxFacesText: string = '3';
   @State private draftThresholdText: string = '0.80';
+  @State private draftRgbThresholdText: string = '0.90';
   @State private draftIntervalText: string = `${DEMO_SUCCESS_INTERVAL_MILLIS}`;
   @State private draftTimeoutText: string = '3000';
   @State private searchSettingsError: string = '';
@@ -73,6 +74,11 @@ export struct SearchSettingsDialog {
             this.SearchField(DemoL10n.text("相似度阈值"), this.draftThresholdText,
               DemoL10n.text("0.75–0.85，数值越高，匹配要求越严格。"),
               (value: string): void => { this.draftThresholdText = value; }, InputType.NUMBER_DECIMAL)
+            if (this.draftSearchMode === FaceSearchMode.SINGLE_FACE && this.draftSearchLiveness) {
+              this.SearchField(DemoL10n.text("RGB 活体检测阈值"), this.draftRgbThresholdText,
+                DemoL10n.text("0.80–0.99，默认 0.90。数值越高，活体要求越严格。"),
+                (value: string): void => { this.draftRgbThresholdText = value; }, InputType.NUMBER_DECIMAL)
+            }
             this.SearchField(DemoL10n.text("成功后的间隔"), this.draftIntervalText,
               DemoL10n.text("0–3000 毫秒，默认 0；匹配成功后等待，不控制帧率。"),
               (value: string): void => { this.draftIntervalText = value; })
@@ -149,7 +155,9 @@ export struct SearchSettingsDialog {
         this.draftSearchGroup.trim(), this.draftSearchTag.trim(),
         this.draftSearchMode === FaceSearchMode.SINGLE_FACE && this.draftSearchLiveness,
         Number(this.draftThresholdText), Number(this.draftIntervalText),
-        Number(this.draftTimeoutText), Number(this.draftMaxFacesText));
+        Number(this.draftTimeoutText), Number(this.draftMaxFacesText),
+        this.draftSearchMode === FaceSearchMode.SINGLE_FACE && this.draftSearchLiveness ?
+          Number(this.draftRgbThresholdText) : this.initialConfig.rgbLivenessThreshold, this.initialConfig.returnFrameJpeg);
     } catch (error) {
       this.searchSettingsError = DemoL10n.text("搜索配置无效：{0}", [String(error)]);
       return;
@@ -167,6 +175,7 @@ export struct SearchSettingsDialog {
     this.draftSearchGroup = config.group;
     this.draftSearchTag = config.tag;
     this.draftSearchLiveness = config.needsLiveness;
+    this.draftRgbThresholdText = config.rgbLivenessThreshold.toFixed(2);
     this.draftThresholdText = (Math.round(config.threshold * 100) / 100).toFixed(2);
     this.draftIntervalText = `${config.searchIntervalMillis}`;
     this.draftTimeoutText = `${config.searchTimeoutMillis}`;

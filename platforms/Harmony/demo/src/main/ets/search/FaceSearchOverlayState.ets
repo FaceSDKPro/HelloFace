@@ -65,7 +65,7 @@ class HeldSearchScore {
   }
 
   private makeVisual(): FaceSearchOverlayVisual {
-    const matched: boolean = this.face.thresholdPassed && this.face.faceId !== undefined;
+    const matched: boolean = !this.spoofRejected && this.face.thresholdPassed && this.face.faceId !== undefined;
     const color: string = this.spoofRejected ? '#FF3C3C' : matched && !this.finalResult ?
       '#A4B4C9' : matched ? '#28DC64' : this.face.similarity === undefined ? '#A4B4C9' : '#FF3C3C';
     // Only an actual lookup score can establish mismatch; low scores remain in SDK results.
@@ -73,15 +73,14 @@ class HeldSearchScore {
     // 只有实际查库评分才能判定未匹配，低分仍保留在 SDK 结果中。
     const identity: string = matched ? this.face.faceId! :
       this.face.similarity !== undefined ? DemoL10n.text("未匹配") : '';
-    const label: string = this.spoofRejected ?
-      (identity.length === 0 ? DemoL10n.text("活体未通过") : DemoL10n.text("{0} · 活体未通过", [String(identity)])) : identity;
+    const label: string = this.spoofRejected ? DemoL10n.text("活体未通过") : identity;
     const similarity: string = matched && this.face.similarity !== undefined ?
       DemoL10n.text("相似度 {0}", [String(this.face.similarity.toFixed(3))]) : '';
     const liveness: string = this.livenessScore !== undefined ?
       DemoL10n.text("活体 {0}", [String(this.livenessScore.toFixed(3))]) : '';
     const details: string = similarity.length === 0 ? liveness : liveness.length === 0 ?
       similarity : `${similarity} · ${liveness}`;
-    let caption: string = matched && !this.spoofRejected && this.face.similarity !== undefined ?
+    let caption: string = matched && this.face.similarity !== undefined ?
       `${this.face.faceId!}=${this.face.similarity.toFixed(2)}` : '';
     if (caption.length > 0 && this.livenessScore !== undefined && Number.isFinite(this.livenessScore)) {
       caption += `, Liveness=${this.livenessScore.toFixed(2)}`;
@@ -154,6 +153,10 @@ export class FaceSearchOverlayState {
     if (matched.length > 0) return matched;
     let best: HeldSearchScore | undefined = undefined;
     for (const value of this.scores) {
+      if (value !== undefined && value.finalResult && value.spoofRejected) {
+        return includeLiveness && value.livenessScore !== undefined && Number.isFinite(value.livenessScore) ?
+          `${maxSimilarityLabel}=—, Liveness=${value.livenessScore.toFixed(2)}` : '';
+      }
       if (value === undefined || !value.finalResult || value.face.similarity === undefined ||
         !Number.isFinite(value.face.similarity)) continue;
       if (best === undefined || value.face.similarity > best.face.similarity!) best = value;

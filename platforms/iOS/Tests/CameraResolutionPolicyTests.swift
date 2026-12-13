@@ -111,15 +111,23 @@ struct CameraResolutionPolicyTests {
         precondition(CameraZoomPolicy.deviceFactor(displayMultiplier: 0.5, minimum: 2, maximum: 8) == 2)
         precondition(CameraZoomPolicy.deviceFactor(
             displayMultiplier: 0.5, minimum: 1, maximum: 8, requestedDisplayFactor: 2.5
-        ) == 5)
+        ) == 4)
         precondition(CameraZoomPolicy.deviceFactor(
             displayMultiplier: 1, minimum: 1, maximum: 2, requestedDisplayFactor: 2.5
         ) == 2)
-        let lenses = CameraZoomRanges(front: 1...3, back: 0.5...10)
-        precondition(lenses.combined == 0.5...10)
-        precondition(CameraZoomRanges(front: nil, back: 1...1).combined == 1...1)
-        precondition(CameraZoomRanges(front: nil, back: nil).combined == nil)
-        precondition(CameraZoomRanges.supported(7, in: lenses.front!) == 3)
+        precondition(CameraZoomPolicy.deviceFactor(
+            displayMultiplier: 0.25, minimum: 1, maximum: 10, requestedDisplayFactor: 0.1
+        ) == 2)
+        precondition(CameraZoomPolicy.deviceFactor(
+            displayMultiplier: 1, minimum: 0.8, maximum: 1.5, requestedDisplayFactor: 2
+        ) == 1.5)
+        let lenses = CameraZoomRanges(front: 0.8...1.5, back: 0.3...10)
+        precondition(lenses.range(prefersBackCamera: false) == 0.8...1.5)
+        precondition(lenses.range(prefersBackCamera: true) == 0.5...2)
+        precondition(CameraZoomRanges(front: nil, back: 1...1).range(prefersBackCamera: false) == 1...1)
+        precondition(CameraZoomRanges(front: nil, back: nil).range(prefersBackCamera: true) == nil)
+        precondition(CameraZoomRanges.supported(7, in: lenses.front!) == 1.5)
+        precondition(CameraZoomRanges.supported(0.5, in: lenses.front!) == 0.8)
         precondition(CameraZoomRanges.supported(0.8, in: lenses.back!) == 0.8)
         #if !HIFACE_PUBLIC_DEMO
         let zoomSuite = "HiFaceDemo.ZoomTest.\(UUID().uuidString)"
@@ -129,7 +137,9 @@ struct CameraResolutionPolicyTests {
         precondition(!DemoCameraSettings.load(defaults: zoomDefaults).prefersBackCamera)
         zoomDefaults.set(2.5, forKey: DemoCameraSettings.zoomRatioKey)
         zoomDefaults.set(true, forKey: DemoCameraSettings.prefersBackCameraKey)
-        precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 2.5)
+        precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 2)
+        zoomDefaults.set(0.2, forKey: DemoCameraSettings.zoomRatioKey)
+        precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 0.5)
         precondition(DemoCameraSettings.load(defaults: zoomDefaults).prefersBackCamera)
         #endif
 

@@ -56,7 +56,9 @@ public:
         for(size_t i=0;i<update.faces.size();++i) {
             const auto& face=update.faces[i];auto entry=neutral(face);
             if(face.has_similarity || update.end_reason==HIFACE_SEARCH_END_SPOOF_DETECTED) {
-                entry.sample.faces={face};entry.sample.matched=update.matched;
+                if (update.end_reason != HIFACE_SEARCH_END_SPOOF_DETECTED) {
+                    entry.sample.faces={face};entry.sample.matched=update.matched;
+                }
                 entry.sample.end_reason=update.end_reason;entry.sample.search_progress=update.search_progress;
                 entry.sample.has_liveness=update.has_liveness;entry.sample.liveness_score=update.liveness_score;
                 entry.deadline=now+1000;
@@ -85,6 +87,8 @@ public:
         for(const auto& entry:entries_) {
             if(!entry.deadline || entry.sample.faces.empty())continue;
             const auto& face=entry.sample.faces[0];
+            if (entry.sample.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED)
+                return bestSearchScoreCaption(entry.sample,include_liveness,chinese);
             if(searchFaceAccepted(entry.sample,face) && std::isfinite(face.similarity) &&
                 (!best || face.similarity>best->faces[0].similarity))best=&entry.sample;
         }

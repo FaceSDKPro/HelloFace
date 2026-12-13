@@ -42,11 +42,6 @@ struct CameraSettingsView: View {
 
             Section {
                 if zoomControlsEnabled {
-                    if let range = zoomRanges.combined {
-                        zoomControls(range: range)
-                    } else {
-                        Text(DemoL10n.text("无法读取镜头变焦范围")).foregroundStyle(.secondary)
-                    }
                 } else {
                     HStack {
                         Text(DemoL10n.text("目标倍率"))
@@ -97,8 +92,8 @@ struct CameraSettingsView: View {
             .accessibilityValue(zoomLabel(target))
             if let front = zoomRanges.front, let back = zoomRanges.back, front != back {
                 Text(DemoL10n.text("前摄 {0} · 后摄 {1}", [
-                    zoomLabel(CameraZoomRanges.supported(target, in: front)),
-                    zoomLabel(CameraZoomRanges.supported(target, in: back))
+                    zoomLabel(boundedZoom(in: front)),
+                    zoomLabel(boundedZoom(in: back))
                 ])).foregroundStyle(.secondary)
             }
             Button(DemoL10n.text("恢复默认倍率")) { zoomRatio = Double(CameraZoomPolicy.preferredDisplayFactor) }
@@ -107,7 +102,7 @@ struct CameraSettingsView: View {
     }
 
     private func boundedZoom(in range: ClosedRange<Double>) -> Double {
-        let requested = zoomRatio.isFinite && zoomRatio > 0 ? zoomRatio : Double(CameraZoomPolicy.preferredDisplayFactor)
+        let requested = CameraZoomPolicy.boundedDisplayFactor(zoomRatio)
         return CameraZoomRanges.supported(requested, in: range)
     }
 

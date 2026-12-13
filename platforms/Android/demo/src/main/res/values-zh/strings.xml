@@ -66,7 +66,7 @@
     <string name="camera_default_front">前置</string>
     <string name="camera_default_back">后置</string>
     <string name="camera_zoom_title">变焦倍率</string>
-    <string name="camera_zoom_ratio">%1$.1f×</string>
+    <string name="camera_zoom_ratio">%1$s×</string>
     <string name="capture_face_guide">平视正对摄像头</string>
     <string name="enroll_confirm_title">确认这张人脸照片？</string>
     <string name="enroll_confirm_helper">确认为清晰无遮挡正脸</string>
@@ -128,6 +128,11 @@
     <string name="search_ui_overlay_unmatched">未匹配</string>
     <string name="search_ui_options">%1$s · %2$s</string>
     <string name="search_ui_multi_options">M:N · 不检测姿态与活体</string>
+    <string name="search_ui_move_back">请后退一点</string>
+    <string name="search_ui_large_hint">人脸太大，请离摄像头远一点</string>
+    <string name="search_ui_rgb_label">RGB 活体检测阈值</string>
+    <string name="search_ui_rgb_help">0.80–0.99，默认 0.90。数值越高，活体要求越严格。</string>
+    <string name="search_ui_rgb_error">请输入 0.80–0.99 之间的数值</string>
     <string name="search_ui_move_closer">请靠近摄像头</string>
     <string name="search_ui_size_hint">人脸太小，请靠近一些</string>
     <string name="search_ui_single_short">1:N</string>

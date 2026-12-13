@@ -49,9 +49,9 @@ public final class FaceSearchOverlayStateTest {
         state.complete(new FaceSearchResult(FaceSearchResult.EndReason.SPOOF_DETECTED, .2f, spoof), 2100);
         assertFalse(state.resultText().contains(id));
         assertEquals("", state.bestMatchCaption(true));
-        assertEquals("MaxSim=0.98, Liveness=0.20", state.bestScoreCaption(true, "MaxSim"));
-        assertEquals("最相似=0.98, Liveness=0.20", state.bestScoreCaption(true, "最相似"));
-        assertEquals("MaxSim=0.98", state.bestScoreCaption(false, "MaxSim"));
+        assertEquals("MaxSim=—, Liveness=0.20", state.bestScoreCaption(true, "MaxSim"));
+        assertEquals("最相似=—, Liveness=0.20", state.bestScoreCaption(true, "最相似"));
+        assertEquals("", state.bestScoreCaption(false, "MaxSim"));
         state.expire(3100);
         assertEquals("", state.bestScoreCaption(true, "MaxSim"));
     }
@@ -163,8 +163,8 @@ public final class FaceSearchOverlayStateTest {
         FaceSearchResult rejected = new FaceSearchResult(FaceSearchResult.EndReason.SPOOF_DETECTED, .42f, frame);
         state.complete(rejected, 50);
         assertEquals(FaceSearchOverlayState.COLOR_UNMATCHED, state.color(0));
-        assertEquals("A · 活体未通过", state.label(0));
-        assertEquals("相似度 0.990 · 活体 0.420", state.details(0));
+        assertEquals("活体未通过", state.label(0));
+        assertEquals("活体 0.420", state.details(0));
         state.accept(frame, 60);
         state.complete(rejected, 900);
         assertEquals(FaceSearchOverlayState.COLOR_UNMATCHED, state.color(0));
@@ -184,6 +184,7 @@ public final class FaceSearchOverlayStateTest {
             assertEquals(FaceSearchOverlayState.COLOR_UNMATCHED, state.color(0));
             assertEquals("活体未通过", state.label(0));
             assertEquals(live == null ? "" : "活体 0.000", state.details(0));
+            assertEquals(live == null ? "" : "MaxSim=—, Liveness=0.00", state.bestScoreCaption(true, "MaxSim"));
             state.accept(frame(2, face(22, null, null)), 60);
             assertEquals(FaceSearchOverlayState.COLOR_UNMATCHED, state.color(0));
             assertEquals(1030, state.expiresAt());
@@ -193,13 +194,13 @@ public final class FaceSearchOverlayStateTest {
     }
 
     @Test
-    public void lowSimilarityAndLowLivenessShowBothFailuresButKeepScoreInSdkFace() {
+    public void livenessRejectionSuppressesStaleSimilarityWithoutMutatingTheInput() {
         FaceSearchOverlayState state = newState();
         FaceSearchFrame frame = frame(1, face(20, .7f, null));
         state.accept(frame, 0);
         state.complete(new FaceSearchResult(FaceSearchResult.EndReason.SPOOF_DETECTED, .42f, frame), 30);
         assertEquals(FaceSearchOverlayState.COLOR_UNMATCHED, state.color(0));
-        assertEquals("未匹配 · 活体未通过", state.label(0));
+        assertEquals("活体未通过", state.label(0));
         assertEquals("活体 0.420", state.details(0));
         assertEquals(.7f, state.score(0).getSimilarity(), 0f);
         assertNull(state.score(0).getFaceId());
@@ -230,7 +231,7 @@ public final class FaceSearchOverlayStateTest {
             assertSame(current, state.frame());
             assertEquals(rejected ? FaceSearchOverlayState.COLOR_UNMATCHED
                     : FaceSearchOverlayState.COLOR_MATCHED, state.color(0));
-            assertEquals(rejected ? "相似度 0.950 · 活体 0.500"
+            assertEquals(rejected ? "活体 0.500"
                     : "相似度 0.950 · 活体 0.950", state.details(0));
             assertEquals(1000, state.expiresAt());
         }

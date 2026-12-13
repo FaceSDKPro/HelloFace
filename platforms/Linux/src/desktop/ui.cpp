@@ -31,7 +31,7 @@ namespace home_colors {
     constexpr uint32_t secondary = 0xb6d0d0, inactive = 0x92b0b2, mint = 0x83efc8;
     constexpr uint32_t icon_surface = 0x20534f, arrow_surface = 0x234d52;
 }
-constexpr char websiteUrl[] = "https://helloface.pages.dev/";
+constexpr char websiteUrl[] = "https://helloface.dev/";
 
 void scanCorners(Scene& scene, int x, int y, uint32_t color) {
     for (int horizontal : {-1, 1}) {
@@ -145,6 +145,7 @@ std::string DemoUi::friendly(const std::string& text) const {
     }
     if (text.find("IMAGE_NO_FACE") != std::string::npos) return "No face found. Choose a clear photo with a visible face.";
     if (text.find("IMAGE_FACE_TOO_SMALL") != std::string::npos) return "The face is too small. Choose a photo with a face at least 100 pixels wide and high.";
+    if (text.find("GALLERY_FULL") != std::string::npos) return galleryFullMessage();
     if (text.find("ALREADY_EXISTS") != std::string::npos) return "This face ID already exists. Choose another ID or edit its entry in Face library.";
     return text;
 }
@@ -169,7 +170,7 @@ void DemoUi::text(int x, int y, std::string value, uint32_t color, int max_width
     if (centered) x += (max_width - measured) / 2;
     scene_.text(x, y, value, color, font, measured);
 }
-int DemoUi::wrap(int x, int y, const std::string& value, uint32_t color, int width, int max_lines, Font font) {
+int DemoUi::wrap(int x, int y, const std::string& value, uint32_t color, int width, int max_lines, Font font, bool bottom_center) {
     if (width <= 0 || max_lines <= 0) return 0;
     std::istringstream words(value); std::string word, line; std::vector<std::string> lines;
     while (words >> word) {
@@ -193,9 +194,11 @@ int DemoUi::wrap(int x, int y, const std::string& value, uint32_t color, int wid
     if (!line.empty()) lines.push_back(std::move(line));
     const bool truncated = int(lines.size()) > max_lines;
     const int step = font == Font::Large || font == Font::Title ? 26 : 19;
-    for (int i = 0; i < std::min(max_lines, int(lines.size())); ++i)
-        text(x, y + i * step, lines[i] + (truncated && i == max_lines - 1 ? "..." : ""), color, width, font);
-    return std::min(max_lines, int(lines.size())) * step;
+    const int count = std::min(max_lines, int(lines.size()));
+    if (bottom_center && count > 0) y -= (count - 1) * step;
+    for (int i = 0; i < count; ++i)
+        text(x, y + i * step, lines[i] + (truncated && i == max_lines - 1 ? "..." : ""), color, width, font, bottom_center);
+    return count * step;
 }
 void DemoUi::card(Rect r) {
     scene_.box({r.x, r.y + 2, r.w, r.h}, 0xe9ecf0, 12); scene_.box(r, border, 12); scene_.box({r.x + 1, r.y + 1, r.w - 2, r.h - 2}, surface, 11);
@@ -377,13 +380,14 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
     }
     scene_.clip = old_clip;
 }
-void DemoUi::recognition(const ViewState& s, Rect b) {
-    scene_.box(b, background);
+// Lay out the local option drafts and result alongside confirmed references from the worker snapshot.
+void DemoUi::recognition(const ViewState& state, Rect bounds) {
+    scene_.box(bounds, background);
     const bool enabled = content_enabled_;
     const bool touch = embeddedDisplay();
-    const int header = navigationHeader("Face Recognition", canNavigate(s), false);
+    const int header = navigationHeader("Face Recognition", canNavigate(state), false);
     constexpr int gap = 14, inset = 16;
-    const int width = std::min(b.w - 24, 1120), margin = (b.w - width) / 2;
+    const int width = std::min(bounds.w - 24, 1120), margin = (bounds.w - width) / 2;
     const bool wide = width >= 826;
     const int verify_width = wide ? (width - gap) * 58 / 100 : width;
     const int live_width = wide ? width - verify_width - gap : width;
@@ -399,11 +403,11 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
     constexpr int choices_y = 140, choice_step = 42;
     const int verify_options = choices_y + verify_rows * choice_step;
     const int live_options = choices_y + live_rows * choice_step + 6;
-    const bool has_references = !s.captured_faces.empty();
+    const bool has_references = !state.captured_faces.empty();
     const int strip_width = verify_width - 2 * inset;
-    const int hint_lines = has_references && !s.failed && measure_(reference_hint, hint_font) > strip_width ? 2 : 1;
+    const int hint_lines = has_references && !state.failed && measure_(reference_hint, hint_font) > strip_width ? 2 : 1;
     const int strip_height = has_references ? 96 : 20;
-    reference_max_scroll_ = std::max(0, int(s.captured_faces.size()) * reference_tile_step - strip_width);
+    reference_max_scroll_ = std::max(0, int(state.captured_faces.size()) * reference_tile_step - strip_width);
     const int pager_height = reference_max_scroll_ > 0 ? 32 : 0;
     const int strip_offset = verify_options + (has_references ? hint_lines * 19 + 16 : 32);
     const int verify_height = strip_offset + strip_height + (pager_height ? pager_height + 6 : 0) + 58;
@@ -431,13 +435,14 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
     const int result_height = recognition_result_ ? result_content_height + result_actions_height : 0;
     const int cards_offset = result_height ? result_height + result_gap : 0;
     const int bottom = notice_.empty() ? 12 : 40;
-    const Rect viewport{margin, header + 12, width, std::max(1, b.h - header - 12 - bottom)};
+    const Rect viewport{margin, header + 12, width, std::max(1, bounds.h - header - 12 - bottom)};
     recognition_viewport_ = viewport;
     const int total = cards_height + cards_offset;
-    recognition_max_scroll_=std::max(0,total-viewport.h);
-    recognition_scroll_=std::clamp(recognition_scroll_,0,recognition_max_scroll_);
-    const auto old_clip=scene_.clip;scene_.clip=viewport;
-    int top=viewport.y-recognition_scroll_;
+    recognition_max_scroll_ = std::max(0, total - viewport.h);
+    recognition_scroll_ = std::clamp(recognition_scroll_, 0, recognition_max_scroll_);
+    const auto old_clip = scene_.clip;
+    scene_.clip = viewport;
+    const int top = viewport.y - recognition_scroll_;
     const Rect verify{margin, top + cards_offset, verify_width, verify_height};
     const Rect live{wide ? margin + verify_width + gap : margin, wide ? verify.y : verify.y + verify_height + gap,
                     live_width, live_height};
@@ -467,7 +472,7 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
     text(verify.x + inset, verify.y + 34, chinese ? u8"1:1 人脸验证" : faceFlowTitle(true),
          ink, strip_width, Font::LargeBold);
     options(verify, true, verify_rows);
-    if (!s.failed && !has_references) {
+    if (!state.failed && !has_references) {
         scene_.box({verify.x + inset, verify.y + verify_options + 8, strip_width, 44}, 0xf0f3f4, 10);
         text(verify.x + inset + 12, verify.y + verify_options + 34, "No faces enrolled yet.", muted, strip_width - 24, Font::Body);
     }
@@ -479,13 +484,13 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
     const int first_tile = reference_scroll_ / reference_tile_step;
     const GalleryEntry* focused_reference = nullptr;
     const GalleryEntry* hovered_reference = nullptr;
-    for (int i = first_tile; i < int(s.captured_faces.size()); ++i) {
+    for (int i = first_tile; i < int(state.captured_faces.size()); ++i) {
         const int left = i * reference_tile_step - reference_scroll_;
         if (left >= strip_width) break;
         const Rect tile{recognition_reference_area_.x + left, portraits_y, reference_tile_width, 94};
         const auto target = tile.intersect(scene_.clip);
         if (!target.w || !target.h) continue;
-        const auto& row = s.captured_faces[i];
+        const auto& row = state.captured_faces[i];
         const std::string action = "recognition-verify:" + std::to_string(i);
         if (keyboard_focus_ == action) focused_reference = &row;
         if (target.contains(pointer_x_, pointer_y_)) hovered_reference = &row;
@@ -501,8 +506,8 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
         text(tile.x + 5, tile.y + 81, row.id, ink, 70, Font::Small, true);
     }
     scene_.clip = card_clip;
-    if (s.failed) {
-        wrap(verify.x + inset, verify.y + verify_options + 18, errorPresentation(s).summary, danger, strip_width, 2, hint_font);
+    if (state.failed) {
+        wrap(verify.x + inset, verify.y + verify_options + 18, errorPresentation(state).summary, danger, strip_width, 2, hint_font);
     } else if (has_references) {
         const auto* reference = hovered_reference ? hovered_reference : focused_reference;
         if (reference) text(verify.x + inset, verify.y + verify_options + 18, "Face ID: " + reference->id, accent, strip_width, hint_font);
@@ -513,7 +518,7 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
         button({verify.x + inset, pager_y, 48, pager_height}, "<", "recognition-prev", 0, enabled && reference_scroll_ > 0);
         button({verify.x + inset + 56, pager_y, 48, pager_height}, ">", "recognition-next", 0,
                enabled && reference_scroll_ < reference_max_scroll_);
-        text(verify.x + inset + 116, pager_y + 21, std::to_string(s.captured_faces.size()) + " enrolled",
+        text(verify.x + inset + 116, pager_y + 21, std::to_string(state.captured_faces.size()) + " enrolled",
              muted, strip_width - 116, Font::Small);
     }
     const int enroll_y = verify.y + verify.h - 48;
@@ -567,7 +572,7 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
         const int actions_y = result_top + result_content_height;
         scene_.box({margin + 16, actions_y, width - 32, 1}, border);
         button({margin + 16, actions_y + 9, 92, 38}, "Done", "recognition-result-dismiss", 0, enabled);
-        if (canRetryRecognition(s)) {
+        if (canRetryRecognition(state)) {
             button({card_right - 156, actions_y + 9, 140, 38},
                    result.outcome == DemoFlowOutcome::Passed ? "Check again" : "Try again", "recognition-result-retry", 1, enabled);
         }
@@ -579,7 +584,7 @@ void DemoUi::recognition(const ViewState& s, Rect b) {
         scene_.box({card_right + 5, viewport.y, 3, viewport.h}, border, 2);
         scene_.box({card_right + 5, viewport.y + offset, 3, thumb}, 0x789b99, 2);
     }
-    if (!notice_.empty()) text(margin + 12, b.h - 18, notice_, danger, width - 24, hint_font);
+    if (!notice_.empty()) text(margin + 12, bounds.h - 18, notice_, danger, width - 24, hint_font);
 }
 
 void DemoUi::home(const ViewState& s, Rect b) {
@@ -920,7 +925,7 @@ void DemoUi::cameraSearch(const ViewState& s, Rect b) {
     cameraOptions(s, header, false);
 }
 
-void DemoUi::cameraGuide(Rect preview, Rect guide, uint32_t color) {
+void DemoUi::cameraGuide(const ViewState& s, Rect preview, Rect guide, uint32_t color) {
     const auto previous = scene_.clip;
     scene_.clip = previous.intersect(preview);
     const int radius = guide.w / 2, cx = guide.x + radius, cy = guide.y + radius;
@@ -937,6 +942,23 @@ void DemoUi::cameraGuide(Rect preview, Rect guide, uint32_t color) {
         scene_.box({cx + extent - 2, y, 2, 2}, color);
     }
     scene_.clip = previous;
+    if (camera_menu_) return;
+
+    // Keep all live guidance centered above the opening. The reference ID belongs to the result.
+    const bool waiting = s.busy || !s.frame || !s.connected || s.camera_stalled;
+    const std::string prompt = s.failed ? errorPresentation(s).summary : s.busy ? "Preparing camera..." :
+        !s.connected || s.camera_stalled ? "Reconnect the camera to resume" :
+        !s.frame ? "Waiting for camera preview" : friendly(s.status);
+    const int width = std::min(600, preview.w - 24);
+    const int baseline = guide.y - 20;
+    const auto prompt_color = s.failed ? danger : waiting ? muted : accent;
+    if (measure_(prompt, Font::Title) <= width)
+        text(cx - width / 2, baseline, prompt, prompt_color, width, Font::Title, true);
+    else {
+        // Wrap upward from the last baseline and keep the header clear on short displays.
+        const int lines = guide.y - std::max(preview.y, 92) >= 104 ? 3 : 2;
+        wrap(cx - width / 2, baseline, prompt, prompt_color, width, lines, Font::Title, true);
+    }
 }
 void DemoUi::camera(const ViewState& s, Rect b) {
     if (page_ == "camera") { cameraSearch(s, b); return; }
@@ -946,22 +968,21 @@ void DemoUi::camera(const ViewState& s, Rect b) {
     const bool detection = page_ == "detection";
     const int cx = b.w / 2;
     const int radius = std::max(40, std::min(b.w * 40 / 100, (b.h - 240) / 2));
-    const int cy = b.h * 45 / 100;
+    // Leave room for a two-row header and two lines of guidance on compact screens.
+    const int cy = std::max(b.h * 45 / 100, 164 + radius);
     const Rect guide = detection ? Rect{} : Rect{cx - radius, cy - radius, 2 * radius, 2 * radius};
     static const std::vector<Box> no_boxes;
     if (!s.busy && s.image_first) picture(b, s.image_first.get(), nullptr, false, s.boxes);
     else if (s.frame && s.connected && !s.camera_stalled) picture(b, nullptr, s.frame.get(), s.settings.mirror,
         !s.busy && detection ? s.liveBoxes() : no_boxes, false, guide);
-    else empty(b, "Camera unavailable", "Use the camera menu to connect or choose a photo");
-    if (!detection) cameraGuide(b, guide, border);
+    else if (detection) empty(b, "Camera unavailable", "Use the camera menu to connect or choose a photo");
+    if (!detection) cameraGuide(s, b, guide, border);
     const int header = cameraFeatureHeader(s);
     if (camera_menu_) { cameraOptions(s, header, true); return; }
 
-    const auto status = s.failed ? errorPresentation(s).summary : friendly(s.status);
     const int retry_width = std::min(236, b.w - 32);
     const Rect retry{(b.w - retry_width) / 2, b.h - 64, retry_width, 46};
     if (!detection) {
-        wrap(28, guide.y + guide.h + 36, status, s.failed ? danger : accent, b.w - 56, b.h < 700 ? 2 : 3, Font::Large);
         if (!s.pending_enrollment) faceFlowRetry(s, retry);
         return;
     }
@@ -974,7 +995,7 @@ void DemoUi::camera(const ViewState& s, Rect b) {
     }
     const int action_width = (b.w - 44) / 2, y = b.h - 64;
     scene_.box({0, b.h - 130, b.w, 130}, dark);
-    wrap(16, b.h - 108, status, text_on_dark, b.w - 32, 2, Font::Body);
+    wrap(16, b.h - 108, s.failed ? errorPresentation(s).summary : friendly(s.status), text_on_dark, b.w - 32, 2, Font::Body);
     button({16, y, action_width, 46}, s.image_first ? "Use camera" : s.connected && !s.camera_stalled ? "Restart camera" : "Reconnect",
            "restart-camera", 1, content_enabled_, Font::Caption);
     button({28 + action_width, y, action_width, 46}, s.settings.mirror ? "Mirror on" : "Mirror off", "mirror",
@@ -989,13 +1010,10 @@ void DemoUi::faceFlowCameraPage(const ViewState& s, Rect b) {
     if (s.frame && s.connected && !s.camera_stalled)
         picture(preview, nullptr, s.frame.get(), s.settings.mirror, {}, false, guide);
     else scene_.box(guide, dark);
-    cameraGuide(preview, guide, accent);
+    cameraGuide(s, preview, guide, accent);
 
     if (s.failed) navigationHeader("", canNavigate(s), false, {{"Details", "error-details", 82, true}});
     else navigationHeader("", canNavigate(s), false);
-    const std::string id = page_ != "verification" ? "" : verification_face_id_.empty() ? s.reference : verification_face_id_;
-    const int width = std::min(520, b.w - 32), height = id.empty() ? 48 : 66;
-    faceFlowPrompt(s, {(b.w - width) / 2, guide.y - height - 12, width, height}, id);
     const int retry = std::min(236, b.w - 32);
     faceFlowRetry(s, {(b.w - retry) / 2, b.h - 64, retry, 46});
 }
@@ -1006,21 +1024,6 @@ void DemoUi::faceFlowRetry(const ViewState& s, Rect bounds) {
         (verification_face_id_.empty() || verification_face_id_ == s.reference));
     button(bounds, reconnect ? "Reconnect camera" : "Try again", reconnect ? "restart-camera" : "start-task",
            1, content_enabled_ && reference_ready);
-}
-void DemoUi::faceFlowPrompt(const ViewState& s, Rect b, const std::string& face_id) {
-    const bool waiting = s.busy || !s.frame || !s.connected || s.camera_stalled;
-    const std::string prompt = s.failed ? errorPresentation(s).summary : s.busy ? "Preparing camera..." :
-        !s.connected || s.camera_stalled ? "Reconnect the camera to resume" :
-        !s.frame ? "Waiting for camera preview" : friendly(s.status);
-    const auto color = s.failed ? danger : waiting ? muted : accent;
-    scene_.box(b, s.failed ? 0xe8beb8 : waiting ? border : 0xa9d9c8, 12);
-    scene_.box({b.x + 1, b.y + 1, b.w - 2, b.h - 2}, s.failed ? 0xffefed : waiting ? surface : tint, 11);
-    const int width = b.w - 24;
-    const auto font = measure_(prompt, Font::LargeBold) <= width ? Font::LargeBold : Font::Body;
-    if (!face_id.empty()) text(b.x + 12, b.y + 20, "Face ID: " + face_id, muted, width, Font::Small, true);
-    const int baseline = b.y + (face_id.empty() ? 30 : 48);
-    if (measure_(prompt, font) <= width) text(b.x + 12, baseline, prompt, color, width, font, true);
-    else wrap(b.x + 12, baseline - 8, prompt, color, width, 2, font);
 }
 // Reuse the existing workflow/confirmation state; only rearrange the desktop controls.
 //
@@ -1038,24 +1041,31 @@ void DemoUi::desktopCamera(const ViewState& s, Rect b) {
     const bool portrait = s.settings.camera_rotation % 180 != 0;
     const int frame_width = photo ? s.image_first->width : live ? s.frame->width : portrait ? 3 : 4;
     const int frame_height = photo ? s.image_first->height : live ? s.frame->height : portrait ? 4 : 3;
-    const Rect preview = fitImage({stage.x+10,stage.y+10,stage.w-20,stage.h-20},frame_width,frame_height).bounds;
+    const bool show_guide = guided && !s.image_first;
+    const int prompt_height = show_guide ? 48 : 0;
+    const Rect preview = fitImage({stage.x + 10, stage.y + 10 + prompt_height,
+                                   stage.w - 20, stage.h - 20 - prompt_height}, frame_width, frame_height).bounds;
     const int radius = std::max(32, std::min(preview.w, preview.h) / 2 - 24);
     const int cx = preview.x + preview.w / 2, cy = preview.y + preview.h / 2;
-    const Rect guide = guided && !s.image_first ? Rect{cx - radius, cy - radius, 2 * radius, 2 * radius} : Rect{};
-    card(stage);card(side);
+    const Rect guide = show_guide ? Rect{cx - radius, cy - radius, 2 * radius, 2 * radius} : Rect{};
+    if (!show_guide) card(stage);
+    card(side);
     scene_.box(preview,dark,8);
     static const std::vector<Box> no_boxes;
     if(!s.busy && s.image_first)picture(preview,s.image_first.get(),nullptr,false,s.boxes);
     else if(live)picture(preview,nullptr,s.frame.get(),s.settings.mirror,
         !s.busy && page_=="detection"?s.liveBoxes():no_boxes, false, guide);
-    else empty(preview, "Camera unavailable", "Open Menu");
-    if (guide.w && live) cameraGuide(preview, guide, border);
+    else if (!show_guide) empty(preview, "Camera unavailable", "Open Menu");
+    if (show_guide) cameraGuide(s, stage, guide, border);
     const int x=side.x+16,w=side.w-32;
     const auto panel_y=[&](int offset){return side.y+int(offset*std::min(1.0,side.h/462.0));};
     text(x, panel_y(30), photo ? "Photo result" : "Status", ink, w, Font::Large);
-    wrap(x, panel_y(63), s.failed ? errorPresentation(s).summary : friendly(s.status), s.failed ? danger : accent, w, 3, Font::Body);
+    if (!show_guide)
+        wrap(x, panel_y(63), s.failed ? errorPresentation(s).summary : friendly(s.status), s.failed ? danger : accent, w, 3, Font::Body);
+    else if (live)
+        text(x, panel_y(63), "Preview: " + number(s.fps) + " FPS", muted, w, Font::Small);
     if (!s.busy && !s.failed && (live || photo)) {
-        text(x, panel_y(152), "Analysis: " + number(s.milliseconds) + " ms", muted, w, Font::Small);
+        text(x, panel_y(show_guide ? 89 : 152), "Analysis: " + number(s.milliseconds) + " ms", muted, w, Font::Small);
         if (page_ == "detection")
             text(x, panel_y(180), "Faces: " + std::to_string(photo ? s.boxes.size() : s.liveBoxes().size()), ink, w, Font::Body);
     }
@@ -1502,6 +1512,8 @@ bool DemoUi::settingVisible(const std::string& key) const {
     if (settings_tab_ == "detection") return key == "detection_faces" || key == "detailed";
     if (settings_tab_ == "search") {
         if (key == "search_faces") return values_.at("setting:search_multi") == "1";
+        if (key == "rgb_liveness_threshold")
+            return values_.at("setting:search_multi") == "0" && values_.at("setting:search_liveness") == "1";
         return key.rfind("search_", 0) == 0 || key == "group" || key == "tag";
     }
     return false;
@@ -1636,7 +1648,8 @@ void DemoUi::searchSettings(const ViewState& s, Rect b) {
     const int column = wide ? (width - gap) / 2 : width;
     const Rect mode{left, top, column, multi ? 218 : 168};
     const Rect scope{left, mode.y + mode.h + gap, column, 146};
-    const Rect matching{wide ? left + column + gap : left, wide ? top : scope.y + scope.h + gap, column, 146};
+    const bool rgb = settingVisible("rgb_liveness_threshold");
+    const Rect matching{wide ? left + column + gap : left, wide ? top : scope.y + scope.h + gap, column, rgb ? 246 : 146};
     const Rect timing{matching.x, matching.y + matching.h + gap, column, split_timing ? 226 : 146};
     const int field_width = column - 2 * inset, half = (field_width - 12) / 2;
     const int time_width = split_timing ? field_width : half;
@@ -1647,6 +1660,8 @@ void DemoUi::searchSettings(const ViewState& s, Rect b) {
         {"tag", "Tag", "", {scope.x + inset + half + 12, scope.y + 68, half, field_height}},
         {"search_threshold", "Similarity threshold", "0.75–0.85. Higher values require a closer match.",
          {matching.x + inset, matching.y + 47, field_width, field_height}},
+        {"rgb_liveness_threshold", "RGB liveness threshold", "0.80–0.99. Default 0.90.",
+         {matching.x + inset, matching.y + 147, field_width, field_height}},
         {"search_interval", "Match interval", "0–3000 ms", {timing.x + inset, timing.y + 47, time_width, field_height}},
         {"search_timeout", "Round timeout", "1000–3000 ms",
          {timing.x + inset + (split_timing ? 0 : half + 12), timing.y + (split_timing ? 127 : 47), time_width, field_height}},
@@ -1687,6 +1702,7 @@ void DemoUi::searchSettings(const ViewState& s, Rect b) {
     std::string validation;
     for (const auto& input : inputs) {
         if (!multi && std::string_view(input.key) == "search_faces") continue;
+        if (!rgb && std::string_view(input.key) == "rgb_liveness_threshold") continue;
         auto bounds = input.bounds;
         bounds.y -= scroll;
         const std::string key = std::string("setting:") + input.key;
@@ -1848,7 +1864,7 @@ void DemoUi::searchResults(const ViewState& s, Rect panel) {
         }
     }
     if (scores.available()) {
-        const auto threshold = liveness_enabled ? std::optional<float>(HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD) : std::nullopt;
+        const auto threshold = liveness_enabled ? std::optional<float>(s.settings.rgb_liveness_threshold) : std::nullopt;
         drawSearchScores(panel, mode, std::move(scores), s.settings.search_threshold, threshold);
     } else {
         const auto summary = s.failed ? errorPresentation(s).summary : s.busy ? "Preparing search..." :
@@ -1965,6 +1981,7 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force, c
     std::vector<FormField> flow_fields;
     if (recognition_request || !face_id.empty()) flow_fields = settingsFields(state.settings);
     if (recognition_request) {
+        // Snapshot only the selected card's settings. Send an empty action list when its switch is off.
         const bool verification = next == "verification";
         const auto& keys = verification ? verification_fields : liveness_fields;
         const bool action_liveness = values_.at(recognitionKey(keys.action_liveness)) == "1";
@@ -2010,6 +2027,7 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force, c
     }
     if (cameraPage(next)) selected_task_ = std::string(1, demoPage(next)->camera_mode);
     if (recognition_request || !face_id.empty()) {
+        // The worker receives the accepted option snapshot and the selected reference ID in one command.
         Command command{"page", {page_}, std::move(flow_fields)};
         if (!face_id.empty()) command.values.push_back(face_id);
         commands_.push_back(std::move(command));
@@ -2046,6 +2064,7 @@ void DemoUi::back(const ViewState& state) {
     page(parent, state);
 }
 
+// Return to the recognition menu before publishing the result that belongs to this camera visit.
 bool DemoUi::showFaceFlowResult(const ViewState& state, FaceFlowInlineResult result) {
     result.verification = page_ == "verification";
     result.can_retry = state.flow_result_can_retry || result.outcome == DemoFlowOutcome::Canceled;
@@ -2057,12 +2076,14 @@ bool DemoUi::showFaceFlowResult(const ViewState& state, FaceFlowInlineResult res
     keyboard_focus_ = "recognition-result-dismiss";
     return true;
 }
+// Verification retries require the original reference to still be in the confirmed list.
 bool DemoUi::canRetryRecognition(const ViewState& state) const {
     if (!recognition_result_ || !recognition_result_->can_retry) return false;
     const auto& result = *recognition_result_;
     return !result.verification || std::any_of(state.captured_faces.begin(), state.captured_faces.end(),
         [&](const GalleryEntry& face) { return face.id == result.reference_id; });
 }
+// Convert the worker's terminal snapshot to an inline result without depending on an available image.
 DemoUi::FaceFlowInlineResult DemoUi::faceFlowResult(const ViewState& state) const {
     const bool chinese = chineseLabels();
     if (state.failed)

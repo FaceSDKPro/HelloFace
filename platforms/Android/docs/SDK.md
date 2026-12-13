@@ -6,11 +6,11 @@
 
 Requires Android 6.0 / API 23 or later and an ARM64 or ARMv7 device.
 
-Version `0.8.21` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
+Version `0.8.30` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.21")
+    implementation("io.github.facesdkpro:hiface-android:0.8.30")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -139,7 +139,7 @@ Start `liveness().startCameraLiveness(config, listener)` or `verification().star
 
 The recommended similarity range is 0.75–0.85, with 0.80 as the default configuration value. The 1:1 and feature-query APIs accept 0–1; camera search accepts only 0.75–0.85.
 
-The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. RGB passive liveness currently uses a fixed 0.90 with no public threshold setting. IR requires an explicit threshold and has no implicit default. The liveness and verification `onResult` callback carries both acceptance and rejection. Check `getOutcome()` first. Read similarity or liveness scores only when present. For standalone infrared liveness, call `liveness().evaluateInfrared(frame, threshold)` with a real GRAY8 infrared frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
+The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Standalone liveness and combined verification use 0.90. Camera search has its own RGB liveness threshold. IR requires an explicit threshold and has no implicit default. The liveness and verification `onResult` callback carries both acceptance and rejection. Check `getOutcome()` first. Read similarity or liveness scores only when present. For standalone infrared liveness, call `liveness().evaluateInfrared(frame, threshold)` with a real GRAY8 infrared frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
 
 Only `FaceFlowResult.isPassed()` indicates acceptance. `getSimilarity()` and `getLivenessScore()` are null when unavailable, not zero. Both `getAlignedFace()` and `getFrameJpeg()` are optional; an image does not indicate acceptance. `getFrameWidth()` and `getFrameHeight()` are JPEG pixel dimensions, or zero without a JPEG. Map face boxes from the original detection dimensions.
 
@@ -192,6 +192,8 @@ Use `search().startCameraSearch(config, listener)` for continuous search. It man
 |---|---|---|
 | `mode` | `SINGLE_FACE` / `MULTI_FACE`; default `SINGLE_FACE` | Single-face mode selects the largest face. Multi-face mode processes up to `maxFacesPerFrame` faces. |
 | `needLiveness` | `true` / `false`; default `true` in single-face mode and `false` in multi-face mode | Enables RGB passive liveness. Multi-face mode rejects `true`. Paired IR search disables RGB liveness. |
+| `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
+| `returnFrameJpeg` | Defaults to `false` | Set to `true` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
 | `threshold` | 0.75–0.85 inclusive, default 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
 | `searchIntervalMillis` | 0–3,000 ms, default 0 | Delay before the next attempt after a match. |
 | `searchTimeoutMillis` | 1,000–3,000 ms, default 3,000 ms | Time budget from the first selected face. |
@@ -199,7 +201,9 @@ Use `search().startCameraSearch(config, listener)` for continuous search. It man
 
 `startCameraSearch` immediately returns a `FaceSearchSession`; keep feeding fresh frames during preparation. `pause()` retains the session and camera-flow slot; `resume()` resumes it, and `setConfig()` replaces configuration and invalidates old results. Close the session before capture or verification. Use `onFrame` for display and `onResult` for business decisions. After an open/preparation error, fix the cause and call `resume()`; a session rejected because the SDK was closed or a flow conflicted must be recreated.
 
-Check `getEndReason()` first. A `SPOOF_DETECTED` outcome rejects a match even if similarity passes. `getFrameId()` identifies one camera sample. `getFrameJpeg()` is an optional full scene from the terminal sample. Use the original frame size to map its face boxes.
+With liveness enabled, search asks the user to move back if the face box exceeds 70% of the oriented frame width or height. Searches without liveness retain their existing size rules.
+
+Check `getEndReason()` first. `SPOOF_DETECTED` ends the round before feature extraction and lookup. The result retains the liveness score without an identity or similarity. `getFrameId()` identifies one camera sample. `getFrameJpeg()` is an optional full scene from the terminal sample. Use the original frame size to map its face boxes.
 
 ### RGB/IR camera search
 

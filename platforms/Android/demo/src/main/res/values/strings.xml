@@ -66,7 +66,7 @@
     <string name="camera_default_front">Front</string>
     <string name="camera_default_back">Rear</string>
     <string name="camera_zoom_title">Zoom ratio</string>
-    <string name="camera_zoom_ratio">%1$.1f×</string>
+    <string name="camera_zoom_ratio">%1$s×</string>
     <string name="capture_face_guide">Look straight at the camera</string>
     <string name="enroll_confirm_title">Use this face photo?</string>
     <string name="enroll_confirm_helper">Confirm the face is clear and unobstructed</string>
@@ -128,6 +128,11 @@
     <string name="search_ui_overlay_unmatched">No match</string>
     <string name="search_ui_options">%1$s · %2$s</string>
     <string name="search_ui_multi_options">M:N · No pose or liveness checks</string>
+    <string name="search_ui_move_back">Move back a little</string>
+    <string name="search_ui_large_hint">Face too large. Move farther from the camera.</string>
+    <string name="search_ui_rgb_label">RGB liveness threshold</string>
+    <string name="search_ui_rgb_help">0.80–0.99. Default 0.90. A higher value is stricter.</string>
+    <string name="search_ui_rgb_error">Enter a value from 0.80 to 0.99.</string>
     <string name="search_ui_move_closer">Move closer to the camera</string>
     <string name="search_ui_size_hint">Face too small. Move closer.</string>
     <string name="search_ui_single_short">1:N</string>

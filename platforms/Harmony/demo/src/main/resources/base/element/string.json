@@ -2141,6 +2141,30 @@
       "value": "Try again, or refresh from the top-right menu."
     },
     {
+      "name": "demo_ced6981fd2ae",
+      "value": "Move back a little"
+    },
+    {
+      "name": "demo_89d965684f1a",
+      "value": "Face too large. Move farther from the camera."
+    },
+    {
+      "name": "demo_dafc476f34a2",
+      "value": "RGB liveness threshold"
+    },
+    {
+      "name": "demo_a28ea28bbd30",
+      "value": "RGB liveness threshold %.2f"
+    },
+    {
+      "name": "demo_6a20eb4c7f20",
+      "value": "0.80–0.99. Default 0.90. A higher value is stricter."
+    },
+    {
+      "name": "demo_336a5eb780ec",
+      "value": "Enter a value from 0.80 to 0.99."
+    },
+    {
       "name": "demo_3ef5363fb4d1",
       "value": "Move closer"
     },
@@ -2559,6 +2583,10 @@
     {
       "name": "demo_0085c3087dd7",
       "value": "Face record already exists."
+    },
+    {
+      "name": "demo_4219eb3231b8",
+      "value": "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved."
     },
     {
       "name": "demo_a9a5e27b2667",

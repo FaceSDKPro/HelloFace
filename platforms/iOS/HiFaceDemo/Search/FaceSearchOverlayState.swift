@@ -49,14 +49,12 @@ struct FaceSearchOverlayState {
             self.finalResult = finalResult
             self.livenessRejected = livenessRejected
             self.livenessScore = livenessScore
-            let faceID = face.thresholdPassed ? face.faceID : nil
+            let faceID = !livenessRejected && face.thresholdPassed ? face.faceID : nil
             // Only an actual lookup score can establish mismatch; low scores remain in SDK results.
             //
             // 只有实际查库评分才能判定未匹配，低分仍保留在 SDK 结果中。
             let identity = faceID ?? (face.similarity != nil ? DemoL10n.text("未匹配") : "")
-            let title = livenessRejected
-                ? (identity.isEmpty ? "" : "\(identity) · ") + DemoL10n.text("活体未通过")
-                : identity
+            let title = livenessRejected ? DemoL10n.text("活体未通过") : identity
             var details: [String] = []
             if faceID != nil, let similarity = face.similarity {
                 details.append(String(format: DemoL10n.text("相似度 %.3f"), similarity))
@@ -72,7 +70,7 @@ struct FaceSearchOverlayState {
             //
             // 评分生命周期内复用文案，不在每次 Canvas 绘制时重复格式化浮点数。
             box = Box(color: color, title: title, details: details.joined(separator: " · "),
-                      caption: faceID != nil && !livenessRejected
+                      caption: faceID != nil
                         ? FaceSearchOverlayState.matchCaption(face: face, liveness: livenessScore) : nil)
         }
     }
@@ -131,6 +129,10 @@ struct FaceSearchOverlayState {
     func bestScoreCaption(includeLiveness: Bool,
                           maxSimilarityLabel: String = DemoL10n.text("最相似")) -> String? {
         if let matched = bestMatchCaption(includeLiveness: includeLiveness) { return matched }
+        if let rejected = scores.compactMap({ $0 }).first(where: { $0.finalResult && $0.livenessRejected }) {
+            guard includeLiveness, let live = rejected.livenessScore, live.isFinite else { return nil }
+            return maxSimilarityLabel + String(format: "=—, Liveness=%.2f", locale: Locale(identifier: "en_US_POSIX"), live)
+        }
         let best = scores.compactMap { $0 }.filter {
             $0.finalResult && $0.face.similarity?.isFinite == true
         }.max { $0.face.similarity! < $1.face.similarity! }

@@ -137,6 +137,9 @@ final class FaceSearchStatusUi {
             case WAITING_FOR_FACE:
                 showProgress(R.string.search_waiting, R.string.search_ui_waiting_hint);
                 break;
+            case FACE_TOO_LARGE:
+                showProgress(R.string.search_ui_move_back, R.string.search_ui_large_hint);
+                break;
             case FACE_TOO_SMALL:
                 showProgress(R.string.search_ui_move_closer, R.string.search_ui_size_hint);
                 break;

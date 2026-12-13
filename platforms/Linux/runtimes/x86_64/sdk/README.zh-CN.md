@@ -35,7 +35,7 @@ cmake --build build --target hiface_sdk_image_search
 | `HiFaceConfigV1.eye_closed_ear_threshold` | 0.05–0.45，推荐 0.18 | 眨眼判定门槛，关闭关键点能力时忽略。 |
 | `HiFaceConfigV1.mouth_open_mar_threshold` | 0.05–0.80，推荐 0.22 | 张嘴判定门槛，关闭关键点能力时忽略。 |
 
-`hiface_linux_load_builtin_models_v1` 要求 `enable_feature=1` 和 `enable_landmark=1`，加载检测、特征、关键点及 RGB 活体并完成准备；它不加载 IR 模型。`hiface_linux_load_base_models_v1` 只准备检测与关键点，需 `enable_landmark=1`。独立 IR 可只调用 `hiface_linux_load_infrared_model_v1`；双目搜索则先加载内置 RGB 模型，再额外加载 IR。各入口都检查返回状态，报告指针非空时先填 `struct_size`。
+`hiface_linux_load_builtin_models_v1(session, additional_models, &report)` 始终加载检测器，附加模型用按位或组合。普通搜索用 `HIFACE_LINUX_LOAD_FEATURE`，单人 RGB 静默活体搜索再加 `HIFACE_LINUX_LOAD_RGB_LIVENESS`。双目搜索只选特征，再调用 `hiface_linux_load_infrared_model_v1`。详细检测或相机动作流程需要 `HIFACE_LINUX_LOAD_LANDMARKS`。全部 RGB 模型可选 `HIFACE_LINUX_LOAD_ALL_RGB`。会话启用相应能力，RGB 活体要求 `enable_feature=1` 和 `enable_landmark=1`。各入口都检查返回状态，报告非空时先填 `struct_size`。
 
 ### 人脸检测
 
@@ -104,13 +104,13 @@ HiFaceStatus status = hiface_session_face_flow_start_v1(session, &config, now_ms
 
 相似度建议范围为 0.75–0.85，默认配置值为 0.80；1:1 验证和按特征查库的 API 实际允许 0–1，相机连续搜索仅允许 0.75–0.85。C API 没有隐式默认值，配置项须显式填写。
 
-RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。当前 RGB 静默活体固定使用 0.90，未开放门槛设置；IR 门槛须显式传入，没有隐式默认值。流程结束时用 `hiface_session_face_flow_copy_result_v1` 读取 `outcome`，按 `flags` 检查分数或附带结果是否有效。独立红外活体先通过 `hiface_linux_load_infrared_model_v1` 加载红外模型，再调用 `hiface_session_evaluate_infrared_liveness_v1`。传入真实 GRAY8 红外帧、图中人脸框及按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
+RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和组合验证的 RGB 门槛固定为 0.90，相机搜索可单独设置。IR 门槛须显式传入，没有隐式默认值。流程结束时用 `hiface_session_face_flow_copy_result_v1` 读取 `outcome`，按 `flags` 检查分数或附带结果是否有效。独立红外活体先通过 `hiface_linux_load_infrared_model_v1` 加载红外模型，再调用 `hiface_session_evaluate_infrared_liveness_v1`。传入真实 GRAY8 红外帧、图中人脸框及按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
 
 ### 人脸库与搜索
 
 `hiface_search_open_v1` 打开数据库，`hiface_search_upsert_v1` 保存记录。相同 Face ID 会更新该记录，单批最多 1,000 条。
 
-单库最多 50,000 条。upsert 同一批全部提交或全部回滚，同 ID 以最后一条为准。分页 `offset` 从 0 开始，`limit` 为 1–1,000；普通/特征列表按 ID 排序，recent 列表按更新时间倒序。`update_time_ms` 为 Unix 毫秒，0 使用当前时间，负数无效；更新元数据时 `NULL` 保留原字段，空串清空。
+新增后单库超过 50,000 条时返回 `HIFACE_STATUS_GALLERY_FULL`，整批回滚。已有超量库仍可搜索并更新已有 ID，另受正式授权中明确指定的配额约束。upsert 同一批全部提交或全部回滚，同 ID 以最后一条为准。分页 `offset` 从 0 开始，`limit` 为 1–1,000；普通/特征列表按 ID 排序，recent 列表按更新时间倒序。`update_time_ms` 为 Unix 毫秒，0 使用当前时间，负数无效；更新元数据时 `NULL` 保留原字段，空串清空。
 
 C 采集输出浮点特征，存库前用 `hiface_feature_encode_text_v1` 转成 SDK 文本；文本缓冲容量用 `HIFACE_FEATURE_TEXT_BUFFER_SIZE`，存储时保留原文本。查库使用浮点数组；已有文本时先用 `hiface_feature_decode_text_v1`，数组长度用 `HIFACE_FACE_FEATURE_DIMENSION`。写入记录的 `feature_space_id` 使用 `HIFACE_FEATURE_SPACE_ID`，不自行拼写其内容。
 
@@ -137,6 +137,8 @@ C 采集输出浮点特征，存库前用 `hiface_feature_encode_text_v1` 转成
 |---|---|---|
 | `multi_face` | 0 或 1，推荐 0 | 0 为单人搜索，只处理最大人脸；1 为多人搜索，按 `max_faces` 限制处理人数。 |
 | `need_liveness` | 0 或 1，单人推荐 1 | 1 开启 RGB 静默活体，0 关闭；多人搜索必须为 0。 |
+| `rgb_liveness_threshold` | 0.80–0.99，0 表示默认 0.90 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
+| `return_frame_jpeg` | 默认 `0` | 设为 `1` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
 | `threshold` | 必填，0.75–0.85（含端点），推荐 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
 | `max_faces` | 1–5，多人可从 3 开始 | 多人模式每帧处理上限。单人仅处理最大脸。 |
 | `interval_ms` | 0–3,000 ms，推荐 0 | 匹配成功后到下一轮搜索的等待间隔。 |
@@ -144,7 +146,9 @@ C 采集输出浮点特征，存库前用 `hiface_feature_encode_text_v1` 转成
 
 prepare 成功且返回非空 batch 后，才继续 resolve、complete、read；任一步失败仍销毁已创建的 batch。`end_reason == HIFACE_SEARCH_END_NONE` 表示本轮未结束，不能凭当前分数放行。`image_width` / `image_height` 是检测图尺寸，JPEG 回调中的宽高是输出图片尺寸，绘框时须换算。
 
-先读 `end_reason`，再按 `has_similarity` 和 `has_liveness_score` 读取分数。活体拒绝时，即使相似度达标也不能放行。需要结束帧整图时，在释放批次或送入下一帧前调用 `hiface_session_search_copy_jpeg_v1`，在回调内复制图像数据。
+开启活体后，人脸框宽或高超过旋转后画面对应边长的 70% 时提示后退，等待新帧。关闭活体的 1:N 和 M:N 搜索沿用原尺寸规则。
+
+先读 `end_reason`，再按 `has_similarity` 和 `has_liveness_score` 读取分数。活体拒绝直接结束本轮，保留活体分数，不提取特征、不查库、不返回身份或相似度。设置 `return_frame_jpeg=1` 后，在释放批次或送入下一帧前调用 `hiface_session_search_copy_jpeg_v1`，在回调内复制图像数据。
 
 RGB/IR 双路搜索见 `hiface_rgbir.h`。以 `multi_face=0`、`need_liveness=0` 调用 `hiface_session_search_start_rgbir_v1`，然后用 `hiface_session_search_prepare_rgbir_v1` 创建 batch，再执行同一套 resolve / complete / read / destroy。
 
@@ -163,7 +167,9 @@ IR 使用真实、正向未镜像的 GRAY8 像素及实际 `row_stride`；宽高
 
 人脸特征应原样保存。更换不兼容的模型时，从原照片重新提取特征并导入。应用负责取得用户同意，以及保护和删除照片与特征。
 
-查询/读取结果用 `hiface_search_results_count_v1` 计数，再调用 `hiface_search_results_get_v1`；先填 `out_entry.struct_size`。其中字符串和特征指针只借用到结果销毁，需保留时先复制；只有 query 的 `score` 有相似度含义。`get` 缺失返回 `NOT_FOUND`，无匹配 query 返回 `OK` 加空结果；`contains` 和 `delete` 用输出值表示是否存在/实际删除。
+从索引 0 开始顺序调用 `hiface_search_results_get_v1`，每次先填 `out_entry.struct_size`。读到末尾时返回 `NOT_FOUND`，空结果在索引 0 就返回该状态。遇到其他错误时丢弃本批已读条目，并保留原始错误码。`hiface_search_results_count_v1` 在读取被拒绝时也返回 0，单凭数量无法区分无匹配和授权失败。
+
+结果中的字符串和特征指针只借用到结果销毁，需保留时先复制；只有 query 的 `score` 有相似度含义。`get` 缺失返回 `NOT_FOUND`，无匹配 query 返回 `OK` 加空结果；`contains` 和 `delete` 用输出值表示是否存在/实际删除。
 
 ## 错误处理与资源释放
 

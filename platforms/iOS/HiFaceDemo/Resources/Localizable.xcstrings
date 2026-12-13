@@ -8994,6 +8994,108 @@
         }
       }
     },
+    "请后退一点": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move back a little"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请后退一点"
+          }
+        }
+      }
+    },
+    "人脸太大，请离摄像头远一点": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face too large. Move farther from the camera."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "人脸太大，请离摄像头远一点"
+          }
+        }
+      }
+    },
+    "RGB 活体检测阈值": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RGB liveness threshold"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RGB 活体检测阈值"
+          }
+        }
+      }
+    },
+    "RGB 活体检测阈值 %.2f": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RGB liveness threshold %.2f"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RGB 活体检测阈值 %.2f"
+          }
+        }
+      }
+    },
+    "0.80–0.99，默认 0.90。数值越高，活体要求越严格。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0.80–0.99. Default 0.90. A higher value is stricter."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0.80–0.99，默认 0.90。数值越高，活体要求越严格。"
+          }
+        }
+      }
+    },
+    "请输入 0.80–0.99 之间的数值": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a value from 0.80 to 0.99."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入 0.80–0.99 之间的数值"
+          }
+        }
+      }
+    },
     "请靠近一点": {
       "extractionState": "manual",
       "localizations": {
@@ -10775,6 +10877,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "人脸记录已存在"
+          }
+        }
+      }
+    },
+    "本次写入将超过人脸库 5 万条容量上限，整批未写入。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次写入将超过人脸库 5 万条容量上限，整批未写入。"
           }
         }
       }

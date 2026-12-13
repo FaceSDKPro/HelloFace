@@ -23,13 +23,17 @@ typedef void (HIFACE_CALL *HiFaceNoticePresentV1)(void* context, uint64_t ticket
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_linux_set_access_notice_presenter_v1(
         HiFaceNoticeForegroundV1 foreground, HiFaceNoticePresentV1 present, void* context);
 
-/** Load and prepare the SDK's protected built-in CPU models for this Session.
- * Create the Session with enable_feature=1 and enable_landmark=1.
- * Synchronous; serialize with other Session calls. No model files are required.
- * out_report may be NULL; otherwise set its struct_size before calling.
- */
+/** 检测模型总会加载，附加模型按位组合。RGB 活体同时加载 S 和 M。 */
+#define HIFACE_LINUX_LOAD_FEATURE 1u
+#define HIFACE_LINUX_LOAD_LANDMARKS 2u
+#define HIFACE_LINUX_LOAD_RGB_LIVENESS 4u
+#define HIFACE_LINUX_LOAD_ALL_RGB 7u
+
+/** 按需准备内置 CPU 模型，已加载模型随会话复用。普通搜索只需 FEATURE，
+ * 单人 RGB 活体搜索另加 RGB_LIVENESS，双目搜索另调 IR 加载接口。
+ * 与其他会话操作串行调用。报告可为空，非空时先设置 struct_size。 */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_linux_load_builtin_models_v1(
-        HiFaceSessionHandle session, HiFaceModelLoadReportV1* out_report);
+        HiFaceSessionHandle session, uint32_t additional_models, HiFaceModelLoadReportV1* out_report);
 
 /** Load only protected FLIR. No detector, feature or landmarks are needed.
  * Then call hiface_session_evaluate_infrared_liveness_v1. Does not start a flow. */

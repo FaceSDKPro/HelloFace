@@ -52,12 +52,13 @@ public final class CaptureStatusUi {
                 return R.string.capture_status_no_face;
             case MULTIPLE_FACES:
                 return R.string.capture_status_multiple_faces;
+            case FACE_TOO_LARGE:
+                return R.string.search_ui_move_back;
             case FACE_TOO_SMALL:
                 return R.string.capture_status_move_closer;
             case FACE_NOT_FRONTAL:
                 return R.string.capture_status_not_frontal;
             case HOLD_STILL:
-                return R.string.capture_status_hold_still;
             case FACE_UNSTABLE:
                 return R.string.capture_status_hold_still;
             default:

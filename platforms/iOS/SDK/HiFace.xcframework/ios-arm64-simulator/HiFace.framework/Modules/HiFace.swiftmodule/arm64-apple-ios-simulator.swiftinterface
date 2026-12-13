@@ -104,6 +104,7 @@ public enum HiFaceErrorCode : Swift.Int, Swift.Sendable, Swift.CaseIterable {
   case databaseError
   case resourceExhausted
   case alreadyExists
+  case galleryFull
   case licenseUnavailable
   case licenseExpired
   case deviceClockInvalid
@@ -237,6 +238,7 @@ public enum FaceFlowStage : Swift.Sendable, Swift.Equatable {
   case holdStill
   case faceForward
   case faceUnstable
+  case faceTooLarge
   public static func == (a: HiFace.FaceFlowStage, b: HiFace.FaceFlowStage) -> Swift.Bool
   public func hash(into hasher: inout Swift.Hasher)
   public var hashValue: Swift.Int {
@@ -546,10 +548,12 @@ public struct FaceSearchSessionConfiguration : Swift.Sendable, Swift.Equatable {
   public let tag: Swift.String?
   public let needsLiveness: Swift.Bool
   public let threshold: Swift.Float
+  public let rgbLivenessThreshold: Swift.Float
+  public let returnFrameJPEG: Swift.Bool
   public let searchIntervalMilliseconds: Swift.Int
   public let searchTimeoutMilliseconds: Swift.Int
   public let maxFacesPerFrame: Swift.Int
-  public init(mode: HiFace.FaceSearchMode = .singleFace, group: Swift.String? = nil, tag: Swift.String? = nil, needsLiveness: Swift.Bool? = nil, threshold: Swift.Float = 0.80, searchIntervalMilliseconds: Swift.Int = 0, searchTimeoutMilliseconds: Swift.Int = 3_000, maxFacesPerFrame: Swift.Int = 3) throws
+  public init(mode: HiFace.FaceSearchMode = .singleFace, group: Swift.String? = nil, tag: Swift.String? = nil, needsLiveness: Swift.Bool? = nil, threshold: Swift.Float = 0.80, rgbLivenessThreshold: Swift.Float = 0.90, returnFrameJPEG: Swift.Bool = false, searchIntervalMilliseconds: Swift.Int = 0, searchTimeoutMilliseconds: Swift.Int = 3_000, maxFacesPerFrame: Swift.Int = 3) throws
   public static let `default`: HiFace.FaceSearchSessionConfiguration
   public static func == (a: HiFace.FaceSearchSessionConfiguration, b: HiFace.FaceSearchSessionConfiguration) -> Swift.Bool
 }
@@ -559,6 +563,7 @@ public enum FaceSearchStage : Swift.Sendable, Swift.Equatable {
   case searching
   case emptyGallery
   case successInterval
+  case faceTooLarge
   public static func == (a: HiFace.FaceSearchStage, b: HiFace.FaceSearchStage) -> Swift.Bool
   public func hash(into hasher: inout Swift.Hasher)
   public var hashValue: Swift.Int {

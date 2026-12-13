@@ -177,6 +177,7 @@ private:
     void saveReference(const Feature& feature, const std::string& id);
     void recount();
     Session session_;
+    bool detailed_detection_ready_ = false;
     Database database_;
     // Separate store for 1:1 captured references. database_ serves the search library.
     std::unique_ptr<Database> captured_database_;

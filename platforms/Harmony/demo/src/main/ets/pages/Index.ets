@@ -34,7 +34,7 @@ enum DemoPage {
   IMAGE_SEARCH, COMPARISON, CAMERA_SETTINGS, SEARCH_LIBRARY, SEARCH_ENROLLMENT, RECOGNITION
 }
 
-const WEBSITE_URL: string = 'https://helloface.pages.dev/';
+const WEBSITE_URL: string = 'https://helloface.dev/';
 
 /**
  * Root Demo owner for the shared SDK, feature navigation, and confirmed 1:1 references. Child pages call
@@ -68,6 +68,7 @@ struct Index {
   @State private activePage: DemoPage = DemoPage.HOME;
   // Changes on navigation. Recreates the camera page and identifies album work from earlier visits.
   @State private cameraPageKey: number = 0;
+  // Keep verification and standalone liveness drafts independent of the camera page.
   @State private verificationSilent: boolean = true;
   @State private verificationActionsEnabled: boolean = true;
   // Bits select blink, mouth open, head shake, and head nod in that order. 9 preselects blink and nod.
@@ -76,6 +77,7 @@ struct Index {
   @State private livenessActionsEnabled: boolean = true;
   // Keep a separate action mask for standalone liveness, with the same bit order as verification.
   @State private livenessActionMask: number = 9;
+  // Text and verdict can be displayed before the optional terminal image finishes decoding.
   @State private recognitionMessage: string = '';
   @State private recognitionOutcome: DemoFlowOutcome = DemoFlowOutcome.CANCELED;
   @State private recognitionFrame: image.PixelMap | undefined = undefined;
@@ -89,6 +91,7 @@ struct Index {
   // Track the page key of the pending picker/extraction. -1 means idle.
   @State private pickingAlbumForPage: number = -1;
   @State private albumError: string = '';
+  // Snapshot the confirmed Face ID and HF1 feature when launching 1:1 verification.
   @State private selectedFaceId: string = '';
   @State private selectedFeature: string = '';
   @State private searchConfig: FaceSearchSessionConfig = createDemoFaceSearchConfig();
@@ -288,6 +291,7 @@ struct Index {
     }
   }
 
+  /** Release the current preview and invalidate pending decode and scroll callbacks. */
   private clearRecognitionResult(): void {
     ++this.recognitionGeneration;
     const previous: image.PixelMap | undefined = this.recognitionFrame;
@@ -349,6 +353,7 @@ struct Index {
     }
   }
 
+  /** Wait for layout, then reveal the newest result card if this menu visit is still current. */
   private scrollToRecognitionResult(token: number): void {
     setTimeout((): void => {
       if (token === this.recognitionGeneration && this.activePage === DemoPage.RECOGNITION) {
@@ -490,13 +495,19 @@ struct Index {
     }.width('100%').height('100%').scrollBar(BarState.Off)
   }
 
+  /** Convert the selected card's bit mask to SDK prompt order. Disabled actions yield an empty list. */
   private flowActions(verification: boolean): FaceAction[] {
     const enabled: boolean = verification ? this.verificationActionsEnabled : this.livenessActionsEnabled;
+    if (!enabled) {
+      return [];
+    }
     const mask: number = verification ? this.verificationActionMask : this.livenessActionMask;
     const order: FaceAction[] = [FaceAction.BLINK, FaceAction.MOUTH_OPEN, FaceAction.SHAKE_HEAD, FaceAction.NOD_HEAD];
     const actions: FaceAction[] = [];
-    if (enabled) for (let index: number = 0; index < order.length; ++index) {
-      if ((mask & (1 << index)) !== 0) actions.push(order[index]);
+    for (let index: number = 0; index < order.length; ++index) {
+      if ((mask & (1 << index)) !== 0) {
+        actions.push(order[index]);
+      }
     }
     return actions;
   }
@@ -529,6 +540,7 @@ struct Index {
     this.navigate(verification ? DemoPage.VERIFICATION : DemoPage.LIVENESS);
   }
 
+  /** Bind confirmation to this Face ID and the current menu visit. */
   private confirmDeleteReference(faceId: string): void {
     const token: number = this.referenceStoreToken;
     const page: number = this.cameraPageKey;
@@ -548,6 +560,7 @@ struct Index {
     });
   }
 
+  /** Update the confirmed reference store, then remove the associated display thumbnail. */
   private async deleteReference(faceId: string): Promise<void> {
     const token: number = this.referenceStoreToken;
     const page: number = this.cameraPageKey;
@@ -575,7 +588,7 @@ struct Index {
     }
   }
 
-  // Keep the system picker on the recognition page; discard results from a previous visit.
+  /** Pick and stage an album reference. The page key and SDK identity guard each asynchronous step. */
   private async pickReferencePhoto(): Promise<void> {
     const sdk = this.sdk;
     if (sdk === undefined) { this.showToast(this.sdkState); return; }
@@ -597,6 +610,7 @@ struct Index {
     }
   }
 
+  /** Release the staged album sample and optionally display a confirmation error on the menu. */
   private closeAlbumConfirmation(message: string = ''): void {
     this.cameraLifecycle.leave();
     this.albumCandidate = undefined;
@@ -610,6 +624,7 @@ struct Index {
       .onClick(action)
   }
 
+  /** Render the two option cards, confirmed references, and the latest inline outcome. */
   @Builder
   private RecognitionPage() {
     Column() {

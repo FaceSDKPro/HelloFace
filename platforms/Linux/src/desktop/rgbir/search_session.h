@@ -41,6 +41,7 @@ public:
     bool detectInfraredPresence(CameraFrame& ir);
 private:
     Database& database_;
+    bool return_frame_jpeg_ = false;
     Session session;
 };
 

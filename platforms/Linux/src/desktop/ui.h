@@ -79,7 +79,7 @@ private:
     static constexpr uint32_t text_on_dark = 0xffffff, secondary_on_dark = 0xc5c8cc;
     static constexpr uint32_t error_on_dark = 0xff7777;
     void text(int x, int y, std::string value, uint32_t color, int max_width, Font font = Font::Body, bool centered = false);
-    int wrap(int x, int y, const std::string& value, uint32_t color, int width, int max_lines = 2, Font font = Font::Body);
+    int wrap(int x, int y, const std::string& value, uint32_t color, int width, int max_lines = 2, Font font = Font::Body, bool bottom_center = false);
     void card(Rect rect);
     void button(Rect rect, const std::string& label, const std::string& action, int style = 0, bool enabled = true, Font font = Font::Body);
     void field(Rect rect, const std::string& key, const std::string& label, const std::string& initial = "", bool enabled = true, Font font = Font::Body);
@@ -93,7 +93,7 @@ private:
     void picture(Rect rect, const Image* image, const CameraFrame* camera, bool mirror, const std::vector<Box>& boxes, bool fill = false, Rect guide = {});
     void empty(Rect rect, const std::string& title, const std::string& hint);
     void home(const ViewState& state, Rect body);
-    void recognition(const ViewState& state, Rect body);
+    void recognition(const ViewState& state, Rect bounds);
     // Shared liveness/verification presentation status, including technical errors and user cancellation.
     //
     // 活体/验证共用的展示状态，包含技术错误及用户取消。
@@ -122,10 +122,9 @@ private:
     void cameraSearch(const ViewState& state, Rect bounds);
     int cameraFeatureHeader(const ViewState& state);
     void cameraOptions(const ViewState& state, int header, bool show_photo);
-    void cameraGuide(Rect preview, Rect guide, uint32_t color);
+    void cameraGuide(const ViewState& state, Rect preview, Rect guide, uint32_t color);
     void faceFlowCameraPage(const ViewState& state, Rect bounds);
     void faceFlowRetry(const ViewState& state, Rect bounds);
-    void faceFlowPrompt(const ViewState& state, Rect bounds, const std::string& face_id);
     static constexpr int search_result_height = 78, search_control_gap = 12,
         search_button_height = 46, search_bottom_padding = 14;
     void searchPlaceholder(Rect bounds, const char* title);
@@ -190,9 +189,11 @@ private:
     std::string focused_, keyboard_focus_, notice_, invalid_field_;
     std::string navigation_press_;
     int home_scroll_ = 0, home_max_scroll_ = 0;
-    // The recognition page scrolls vertically. Its enrolled-reference strip scrolls horizontally.
-    int recognition_scroll_ = 0, recognition_max_scroll_ = 0, reference_scroll_ = 0, reference_max_scroll_ = 0;
+    // The result and option cards scroll vertically. Only the confirmed-reference strip scrolls horizontally.
+    int recognition_scroll_ = 0, recognition_max_scroll_ = 0;
+    int reference_scroll_ = 0, reference_max_scroll_ = 0;
     Rect recognition_viewport_, recognition_reference_area_;
+    // Keep the inline result and the launched Face ID separate from the worker's live preview.
     std::optional<FaceFlowInlineResult> recognition_result_;
     std::string verification_face_id_;
     std::string home_focus_;

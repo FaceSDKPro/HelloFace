@@ -6,11 +6,11 @@
 
 使用 Android 6.0 / API 23 或更高版本的 ARM64 或 ARMv7 设备。
 
-当前接入示例版本为 `0.8.21`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
+当前接入示例版本为 `0.8.30`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.21")
+    implementation("io.github.facesdkpro:hiface-android:0.8.30")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -139,7 +139,7 @@ FaceRequest request = sdk.capture().startCameraCapture(new FaceCaptureListener()
 
 相似度建议范围为 0.75–0.85，默认配置值为 0.80；1:1 验证和按特征查库的 API 实际允许 0–1，相机连续搜索仅允许 0.75–0.85。
 
-RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。当前 RGB 静默活体固定使用 0.90，未开放门槛设置；IR 门槛须显式传入，没有隐式默认值。活体和验证的 `onResult` 会交付通过或拒绝的结果，先读 `getOutcome()`。只有本轮执行了对应步骤才会返回相似度或活体分数。独立近红外活体使用 `liveness().evaluateInfrared(frame, threshold)`，传入真实 GRAY8 红外帧、图中人脸框和按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
+RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和组合验证的 RGB 门槛固定为 0.90，相机搜索可单独设置。IR 门槛须显式传入，没有隐式默认值。活体和验证的 `onResult` 会交付通过或拒绝的结果，先读 `getOutcome()`。只有本轮执行了对应步骤才会返回相似度或活体分数。独立近红外活体使用 `liveness().evaluateInfrared(frame, threshold)`，传入真实 GRAY8 红外帧、图中人脸框和按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
 
 `FaceFlowResult.isPassed()` 才表示通过；`getSimilarity()`、`getLivenessScore()` 未产生时为 `null`，不能当作 0。`getAlignedFace()` 与 `getFrameJpeg()` 都可能为空，图片存在不代表通过。`getFrameWidth()` / `getFrameHeight()` 是 JPEG 的像素尺寸，无图时为 0；画框仍需按原检测图尺寸换算。
 
@@ -192,6 +192,8 @@ sdk.liveness().startCameraLiveness(FaceLivenessConfig.builder().build(), listene
 |---|---|---|
 | `mode` | `SINGLE_FACE` / `MULTI_FACE`，默认 `SINGLE_FACE` | 单人模式只处理最大人脸；多人模式按 `maxFacesPerFrame` 限制处理人数。 |
 | `needLiveness` | `true` / `false`；单人默认 `true`，多人默认 `false` | 是否开启 RGB 静默活体；多人模式不能设为 `true`。双目 IR 搜索自动关闭 RGB 活体。 |
+| `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
+| `returnFrameJpeg` | 默认 `false` | 设为 `true` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
 | `threshold` | 0.75–0.85（含端点），默认 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
 | `searchIntervalMillis` | 0–3,000 ms，默认 0 | 匹配成功后到下一轮的间隔。 |
 | `searchTimeoutMillis` | 1,000–3,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。 |
@@ -199,7 +201,9 @@ sdk.liveness().startCameraLiveness(FaceLivenessConfig.builder().build(), listene
 
 `startCameraSearch` 立即返回 `FaceSearchSession`，准备期间继续送新帧。`pause()` 保留会话及相机流程占用，`resume()` 恢复，`setConfig()` 替换配置并使旧结果失效；切换采集或验证前需 `close()` 搜索会话。`onFrame` 用于显示，业务读取 `onResult`。开库或准备失败修复后可 `resume()`；因 SDK 关闭或流程冲突而被拒绝的会话须重新创建。
 
-先看 `getEndReason()`。即使达到相似度门槛，`SPOOF_DETECTED` 也表示拒绝。`getFrameId()` 标识同一次采样。`getFrameJpeg()` 是可选的结束帧整图，绘制人脸框时按原始帧尺寸换算。
+开启活体后，人脸框宽或高超过旋转后画面对应边长的 70% 时提示后退，等待新帧。关闭活体的 1:N 和 M:N 搜索沿用原尺寸规则。
+
+先看 `getEndReason()`。`SPOOF_DETECTED` 表示活体未通过。本轮直接结束，保留活体分数，不提取特征、不查库，也不返回身份或相似度。`getFrameId()` 标识同一次采样。`getFrameJpeg()` 是可选的结束帧整图，绘制人脸框时按原始帧尺寸换算。
 
 ### RGB/IR 双目搜索
 

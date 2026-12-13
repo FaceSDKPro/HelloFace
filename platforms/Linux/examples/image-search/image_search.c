@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
     config.mouth_open_mar_threshold = HIFACE_DEFAULT_MOUTH_OPEN_MAR_THRESHOLD;
     if (!check(hiface_session_create_v1(&config, &session), "create session")) goto done;
     report.struct_size = sizeof(report);
-    if (!check(hiface_linux_load_builtin_models_v1(session, &report), "initialize SDK models") ||
+    if (!check(hiface_linux_load_builtin_models_v1(session, HIFACE_LINUX_LOAD_FEATURE, &report), "initialize SDK models") ||
             !check(hiface_search_open_v1(argv[2], &database), "open database") ||
             !check(hiface_session_capture_faces_rgba_v1(session, rgba, expected, width, height,
                 faces, statuses, features, HIFACE_MAX_FACES, &count, NULL, 0), "capture faces")) goto done;
@@ -89,11 +89,12 @@ int main(int argc, char **argv) {
         if (!check(hiface_search_query_v1(database, features + i * HIFACE_FACE_FEATURE_DIMENSION,
                 HIFACE_FACE_FEATURE_DIMENSION, NULL, NULL, 1, HIFACE_DEFAULT_VERIFICATION_THRESHOLD,
                 &results), "query database")) goto done;
-        if (hiface_search_results_count_v1(results)) {
-            HiFaceSearchEntryV1 entry = {0};
-            float score = 0;
-            entry.struct_size = sizeof(entry);
-            if (!check(hiface_search_results_get_v1(results, 0, &entry, &score), "read result")) goto done;
+        HiFaceSearchEntryV1 entry = {0};
+        float score = 0;
+        entry.struct_size = sizeof(entry);
+        const HiFaceStatus read_status = hiface_search_results_get_v1(results, 0, &entry, &score);
+        if (read_status != HIFACE_STATUS_NOT_FOUND) {
+            if (!check(read_status, "read result")) goto done;
             printf("  id=%s similarity=%.6f\n", entry.face_id, (double)score);
             /*
              * Copy entry strings/feature before destroying results if the application retains them.

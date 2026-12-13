@@ -1,6 +1,7 @@
 package com.hiface.sdk.demo.camera;
 
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -10,9 +11,17 @@ import android.widget.Spinner;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.camera.core.CameraInfo;
+import androidx.camera.core.ZoomState;
+import androidx.camera.lifecycle.ProcessCameraProvider;
+import androidx.core.content.ContextCompat;
+import com.google.common.util.concurrent.ListenableFuture;
 import com.hiface.sdk.demo.BuildConfig;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.ui.DemoWindowInsets;
+import java.text.DecimalFormat;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
 
 /**
  * Device settings shared by Demo camera screens; changes save automatically.

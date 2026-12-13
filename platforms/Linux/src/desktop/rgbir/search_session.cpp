@@ -6,13 +6,14 @@
 
 namespace hiface_linux_demo::rgbir {
 SearchSession::SearchSession(Database& database, const RgbIrSettings& settings) : database_(database) {
-    loadModels(session, "", false);
+    loadModels(session, HIFACE_LINUX_LOAD_FEATURE);
     HiFaceModelLoadReportV1 report{};
     report.struct_size = sizeof(report);
     check(hiface_linux_load_infrared_model_v1(session.handle, &report), "load infrared model");
     // The identity score must meet its threshold (0.80 by default), and the IR liveness check must pass.
     HiFaceSearchCameraConfigV1 config{sizeof(config), 0, 0, 1, settings.similarity,
-        settings.interval_ms, settings.timeout_ms, settings.group.c_str(), nullptr};
+        settings.interval_ms, settings.timeout_ms, settings.group.c_str(), nullptr, 0, settings.return_frame_jpeg};
+    return_frame_jpeg_ = settings.return_frame_jpeg;
     // The board starts with identity alignment in normalized coordinates.
     // Rigs with different fields of view may need their own calibration.
     HiFaceSearchInfraredConfigV1 infrared{sizeof(infrared), settings.ir_threshold, max_skew_ms, max_age_ms,
@@ -40,7 +41,7 @@ std::optional<Sample> SearchSession::process(const CameraFrame& rgb_frame, const
     sample.infrared.struct_size = sizeof(sample.infrared);
     check(hiface_search_batch_read_v1(raw, &sample.search), "read identity result");
     check(hiface_search_batch_read_infrared_v1(raw, &sample.infrared), "read infrared result");
-    if (sample.search.end_reason != HIFACE_SEARCH_END_NONE)
+    if (return_frame_jpeg_ && sample.search.end_reason != HIFACE_SEARCH_END_NONE)
         sample.frame_image = copySearchFrameImage(session.handle, raw, sample.search.frame_id);
     require(sample.infrared.source_id == source_id && sample.infrared.pair_id == pair.id,
         "Core returned an IR result for a different frame pair");
@@ -63,11 +64,11 @@ CameraSearchScores searchScores(const Sample& sample) {
     const auto& ir = sample.infrared;
     CameraSearchScores scores;
     if (ir.has_score && std::isfinite(ir.real_score)) scores.liveness = ir.real_score;
-    if (result.face_count != 1) return scores;
+    if (result.face_count != 1 || ir.input_status == HIFACE_SEARCH_IR_REJECTED ||
+            result.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED) return scores;
     const auto& face = result.faces[0];
     if (face.has_similarity && std::isfinite(face.similarity)) scores.similarity = face.similarity;
-    // Core may return a candidate for diagnostics on rejection. Display an ID
-    // only when this same batch has both a confirmed match and a valid IR pass.
+    // The identity and IR pass must come from the same batch.
     if (result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND && ir.input_status == HIFACE_SEARCH_IR_PASSED &&
             face.threshold_passed && scores.similarity && scores.liveness)
         scores.face_id.assign(face.face_id, strnlen(face.face_id, sizeof(face.face_id)));

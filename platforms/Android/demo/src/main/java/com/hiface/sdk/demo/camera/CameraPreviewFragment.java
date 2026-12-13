@@ -46,7 +46,6 @@ import androidx.camera.view.transform.CoordinateTransform;
 import androidx.camera.view.transform.ImageProxyTransformFactory;
 import androidx.camera.view.transform.OutputTransform;
 import androidx.core.content.ContextCompat;
-import androidx.core.math.MathUtils;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.Observer;
@@ -449,7 +448,7 @@ public final class CameraPreviewFragment extends Fragment {
         Binding next = null;
         try {
             if (selectedCamera == null) {
-                selectedCamera = chooseCamera();
+                selectedCamera = chooseCamera(provider.getAvailableCameraInfos());
                 if (selectedCamera == null) {
                     Log.w(TAG, "No available camera");
                     fail(R.string.camera_start_failed);
@@ -564,9 +563,8 @@ public final class CameraPreviewFragment extends Fragment {
     }
 
     @Nullable
-    private CameraInfo chooseCamera() {
+    static CameraInfo chooseCamera(List<CameraInfo> cameras) {
         int preferred = CameraSelector.LENS_FACING_FRONT;
-        List<CameraInfo> cameras = provider.getAvailableCameraInfos();
         CameraInfo camera = findCamera(cameras, preferred);
         if (camera == null) {
             int alternate = preferred == CameraSelector.LENS_FACING_FRONT

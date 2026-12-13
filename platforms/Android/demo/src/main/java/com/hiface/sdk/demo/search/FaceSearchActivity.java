@@ -319,6 +319,7 @@ public final class FaceSearchActivity extends AppCompatActivity {
         state.putBoolean("live", config.needsLiveness());
         state.putString("group", config.getGroup());
         state.putFloat("threshold", config.getThreshold());
+        state.putFloat("rgbThreshold", config.getRgbLivenessThreshold());
         state.putInt("interval", config.getSearchIntervalMillis());
         state.putInt("timeout", config.getSearchTimeoutMillis());
         state.putInt("max", config.getMaxFacesPerFrame());
@@ -342,6 +343,7 @@ public final class FaceSearchActivity extends AppCompatActivity {
                         state.getBoolean("live", !multi)) // 仅单人搜索允许开启活体 / Only single-face search allows liveness.
                 .group(state.getString("group", config.getGroup())) // 人脸库分组过滤 / Face-library group filter.
                 .threshold(state.getFloat("threshold", config.getThreshold()))
+                .rgbLivenessThreshold(state.getFloat("rgbThreshold", config.getRgbLivenessThreshold()))
                 .searchIntervalMillis(state.getInt(
                         "interval", config.getSearchIntervalMillis()))
                 .searchTimeoutMillis(state.getInt("timeout", config.getSearchTimeoutMillis()))

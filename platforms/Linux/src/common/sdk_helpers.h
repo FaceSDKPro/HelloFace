@@ -53,6 +53,7 @@ inline const char* statusName(HiFaceStatus status) {
         case HIFACE_STATUS_DATABASE_ERROR: return "DATABASE_ERROR";
         case HIFACE_STATUS_NOT_FOUND: return "NOT_FOUND";
         case HIFACE_STATUS_ALREADY_EXISTS: return "ALREADY_EXISTS";
+        case HIFACE_STATUS_GALLERY_FULL: return "GALLERY_FULL";
         case HIFACE_STATUS_IMAGE_NO_FACE: return "IMAGE_NO_FACE";
         case HIFACE_STATUS_IMAGE_FACE_TOO_SMALL: return "IMAGE_FACE_TOO_SMALL";
         case HIFACE_STATUS_LICENSE_MISSING: return "LICENSE_MISSING";
@@ -69,9 +70,25 @@ inline void require(bool condition, const std::string& message) {
     if (!condition) throw DemoError{message};
 }
 
+inline const char* galleryFullMessage() {
+    const char* locale = std::setlocale(LC_CTYPE, nullptr);
+    if (locale && std::string_view(locale).rfind("zh", 0) == 0)
+        return u8"本次写入将超过人脸库 5 万条容量上限，整批未写入。";
+    return "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved.";
+}
+
 inline void check(HiFaceStatus status, const char* operation) {
-    if (status != HIFACE_STATUS_OK)
-        throw DemoError{std::string(operation) + ": " + statusName(status) + " (" + std::to_string(status) + ")", status};
+    if (status == HIFACE_STATUS_OK) return;
+    auto message = std::string(operation) + ": " + statusName(status) + " (" + std::to_string(status) + ")";
+    if (status == HIFACE_STATUS_GALLERY_FULL) message += std::string(" ") + galleryFullMessage();
+    throw DemoError{std::move(message), status};
+}
+
+// An optional preview can be missing. A rejected session must never publish its result.
+inline void checkFrameAccess(HiFaceStatus status) {
+    if (status == HIFACE_STATUS_BUSY || status == HIFACE_STATUS_INVALID_STATE ||
+            (status >= HIFACE_STATUS_LICENSE_MISSING && status <= HIFACE_STATUS_LICENSE_CLOCK_INVALID))
+        check(status, "check camera frame access");
 }
 
 inline const char* cameraSearchStatus(const HiFaceSearchCameraResultV1& result, bool quiet_progress = false) {
@@ -79,11 +96,12 @@ inline const char* cameraSearchStatus(const HiFaceSearchCameraResultV1& result, 
         case HIFACE_SEARCH_END_MATCH_FOUND: return "Match found";
         case HIFACE_SEARCH_END_TIMEOUT: return "No match (timeout)";
         case HIFACE_SEARCH_END_NO_FACE: return "No face";
-        case HIFACE_SEARCH_END_SPOOF_DETECTED: return "No match";
+        case HIFACE_SEARCH_END_SPOOF_DETECTED: return "Liveness failed";
         default: break;
     }
     switch (result.progress) {
         case HIFACE_SEARCH_STAGE_EMPTY_GALLERY: return "No faces in scope";
+        case HIFACE_SEARCH_STAGE_FACE_TOO_LARGE: return "Move back a little";
         case HIFACE_SEARCH_STAGE_FACE_TOO_SMALL: return "Move closer";
         case HIFACE_SEARCH_STAGE_SEARCHING: return quiet_progress ? "" : "Searching...";
         case HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL: return quiet_progress ? "" : "Waiting...";
@@ -103,7 +121,7 @@ struct CameraSearchScores {
 
     bool exceeds(float similarity_threshold, std::optional<float> liveness_threshold) const {
         return similarity && *similarity > similarity_threshold &&
-            (!liveness_threshold || (liveness && *liveness > *liveness_threshold));
+            (!liveness_threshold || (liveness && *liveness >= *liveness_threshold));
     }
 
     std::string caption(bool show_liveness = true, const char* max_similarity_label = "MaxSim") const {
@@ -165,21 +183,15 @@ inline void loadBaseModels(Session& session) {
     check(hiface_linux_load_base_models_v1(session.handle, &report), "initialize detection models");
 }
 
-inline void loadModels(Session& session, const std::string&, bool liveness = true) {
+inline void loadModels(Session& session, uint32_t additional_models) {
     HiFaceModelLoadReportV1 report{}; report.struct_size = sizeof(report);
-    auto status = hiface_linux_load_builtin_models_v1(session.handle, &report);
-    // The bundled loader loads feature before RGB liveness. Feature-only operations
-    // may use that partial load when only the unused liveness capability is denied.
-    if (!liveness && status == HIFACE_STATUS_LICENSE_FEATURE_DENIED
-            && report.feature_backend == HIFACE_MODEL_BACKEND_CPU) {
-        status = hiface_session_prepare_loaded_models_v1(session.handle, &report);
-    }
-    check(status, "initialize SDK models");
+    check(hiface_linux_load_builtin_models_v1(session.handle, additional_models, &report), "initialize SDK models");
     require(report.detector_backend == HIFACE_MODEL_BACKEND_CPU
-            && report.feature_backend == HIFACE_MODEL_BACKEND_CPU
-            && report.landmarks_backend == HIFACE_MODEL_BACKEND_CPU
-            && (!liveness || (report.silent_liveness_s_backend == HIFACE_MODEL_BACKEND_CPU
-                && report.silent_liveness_m_backend == HIFACE_MODEL_BACKEND_CPU)), "Expected CPU models");
+            && (!(additional_models & HIFACE_LINUX_LOAD_FEATURE) || report.feature_backend == HIFACE_MODEL_BACKEND_CPU)
+            && (!(additional_models & HIFACE_LINUX_LOAD_LANDMARKS) || report.landmarks_backend == HIFACE_MODEL_BACKEND_CPU)
+            && (!(additional_models & HIFACE_LINUX_LOAD_RGB_LIVENESS)
+                || (report.silent_liveness_s_backend == HIFACE_MODEL_BACKEND_CPU
+                    && report.silent_liveness_m_backend == HIFACE_MODEL_BACKEND_CPU)), "Expected CPU models");
 }
 
 // Owned RGBA image dimensions and bytes used for SDK input and Demo display copies.

@@ -47,7 +47,7 @@ inline std::string sdkLabel(const RuntimeInfo& info) {
 }
 
 inline HiFaceStatus statusInDiagnostic(const std::string& raw) {
-    for (int value = 1; value <= HIFACE_STATUS_LICENSE_CLOCK_INVALID; ++value) {
+    for (int value = 1; value <= HIFACE_STATUS_GALLERY_FULL; ++value) {
         const auto candidate = static_cast<HiFaceStatus>(value);
         if (raw.find(std::string(statusName(candidate)) + " (" + std::to_string(value) + ")") != std::string::npos) {
             return candidate;
@@ -87,6 +87,9 @@ inline ErrorPresentation presentError(const std::string& raw, HiFaceStatus statu
         result.summary = "No face found."; result.advice = "Use a clear face photo.";
     } else if (status == HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) {
         result.summary = "Face too small."; result.advice = "Move closer or use a clearer photo.";
+    } else if (status == HIFACE_STATUS_GALLERY_FULL) {
+        result.summary = "This batch would exceed the 50,000-record gallery limit.";
+        result.advice = "No records in this batch were saved. Remove records or use another gallery.";
     } else if (status == HIFACE_STATUS_ALREADY_EXISTS) {
         result.summary = "Face ID already exists."; result.advice = "Use another Face ID.";
     } else if (status == HIFACE_STATUS_NOT_FOUND) {

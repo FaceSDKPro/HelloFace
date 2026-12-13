@@ -102,13 +102,21 @@ void runSelfTest() {
             "A real zero liveness score must not disappear");
         update.end_reason = HIFACE_SEARCH_END_SPOOF_DETECTED;
         require(bestSearchMatchCaption(update, true).empty(), "Spoof rejection must not display a matched caption");
-        require(bestSearchScoreCaption(update, true) == "MaxSim=0.95, Liveness=0.00" &&
-                bestSearchScoreCaption(update, true, true) == u8"最相似=0.95, Liveness=0.00",
+        require(bestSearchScoreCaption(update, true) == u8"MaxSim=—, Liveness=0.00" &&
+                bestSearchScoreCaption(update, true, true) == u8"最相似=—, Liveness=0.00",
             "Rejected scores must use the localized diagnostic label without a candidate ID");
         require(!searchFaceAccepted(update, face) && searchFaceText(update, face).find(u8"不确认身份") != std::string::npos,
             "Liveness rejection must suppress identity confirmation despite a high similarity");
+        update.faces.resize(1);
+        update.faces[0].has_similarity = update.faces[0].threshold_passed = 0;
+        update.faces[0].face_id[0] = 0;
+        overlay.observe(update,2,1200,640,480);
+        require(overlay.caption(true,false)==u8"MaxSim=—, Liveness=0.00" && overlay.caption(false,false).empty(),
+            "Liveness rejection without a lookup must retain the live score alone");
         update = {}; update.searching = true; update.search_progress = HIFACE_SEARCH_STAGE_EMPTY_GALLERY;
         require(searchStatusText(update).find(u8"范围") != std::string::npos, "Empty scoped gallery must explain the active range");
+        update.search_progress = HIFACE_SEARCH_STAGE_FACE_TOO_LARGE;
+        require(searchStatusText(update).find(u8"远一点") != std::string::npos, "Large faces must prompt a step back");
         update.search_progress = HIFACE_SEARCH_STAGE_FACE_TOO_SMALL;
         require(searchStatusText(update, true).find(u8"靠近") != std::string::npos, "Small-face progress must give actionable guidance");
         update.paused = true;

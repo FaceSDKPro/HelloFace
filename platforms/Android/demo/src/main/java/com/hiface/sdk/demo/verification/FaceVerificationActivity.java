@@ -54,6 +54,9 @@ public final class FaceVerificationActivity extends BaseFaceFlowActivity {
             completeError(getString(R.string.verification_feature_missing));
             return 0;
         }
+        // Use recordVideo(true) to request a video. Enable resultEncryption(sessionId, encryptionKey, site)
+        // separately with a backend-issued session and key. site is reserved and accepts a non-empty UTF-8
+        // placeholder such as "reserved".
         // Use the SDK default of 0.80 for the 1:1 identity check. Scores at or above it meet the similarity requirement.
         config = FaceVerificationConfig.builder().referenceFeature(feature)
                 .threshold(FaceVerificationConfig.DEFAULT_THRESHOLD)

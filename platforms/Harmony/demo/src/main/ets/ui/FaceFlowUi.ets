@@ -30,6 +30,9 @@ export class FaceFlowUi {
       case FaceFlowStage.MULTIPLE_FACES:
         title = DemoL10n.text("请确保仅一人入镜");
         break;
+      case FaceFlowStage.FACE_TOO_LARGE:
+        title = DemoL10n.text("请后退一点");
+        break;
       case FaceFlowStage.FACE_TOO_SMALL:
         title = DemoL10n.text("请靠近一点");
         break;
@@ -38,10 +41,9 @@ export class FaceFlowUi {
         title = DemoL10n.text(capture ? "请摆正人脸" : "请正对屏幕");
         break;
       case FaceFlowStage.HOLD_STILL:
+      case FaceFlowStage.FACE_UNSTABLE:
         title = DemoL10n.text(capture ? "请保持不动" : "请正对屏幕");
         break;
-      case FaceFlowStage.FACE_UNSTABLE:
-        return { title: DemoL10n.text("请保持人脸稳定") };
       case FaceFlowStage.PERFORM_ACTION:
         return FaceFlowUi.actionGuidance(progress, capture);
       default:
@@ -99,6 +101,9 @@ export class FaceFlowUi {
     }
     if (progress.stage === FaceFlowStage.MULTIPLE_FACES) {
       return DemoL10n.text("请确保画面中只有一张人脸");
+    }
+    if (progress.stage === FaceFlowStage.FACE_TOO_LARGE) {
+      return DemoL10n.text("人脸太大，请离摄像头远一点");
     }
     if (progress.stage === FaceFlowStage.FACE_TOO_SMALL) {
       return DemoL10n.text("人脸区域过小，请靠近镜头后保持完整面部可见");

@@ -15,8 +15,8 @@ std::string searchFaceText(const Update& update, const HiFaceSearchCameraFaceV1&
     if (multi_search && update.end_reason == HIFACE_SEARCH_END_NONE && (!face.has_similarity || face.threshold_passed))
         return {};
     std::ostringstream text;
-    if (update.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED) text << uiText(u8"活体未通过 · 不确认身份");
-    else if (searchFaceAccepted(update, face)) {
+    if (update.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED) return uiText(u8"活体未通过 · 不确认身份");
+    if (searchFaceAccepted(update, face)) {
         text.imbue(std::locale::classic());
         text << std::string(face.face_id, std::find(std::begin(face.face_id), std::end(face.face_id), '\0'))
              << '=' << std::fixed << std::setprecision(2) << face.similarity;
@@ -59,6 +59,7 @@ std::string searchStatusText(const Update& update, bool multi_search) {
     }
     if (update.search_progress == HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL)
         return multi_search ? "" : uiText(u8"成功间隔中，稍后开始下一轮识别");
+    if (update.search_progress == HIFACE_SEARCH_STAGE_FACE_TOO_LARGE) return uiText(u8"人脸太大，请离摄像头远一点");
     if (update.search_progress == HIFACE_SEARCH_STAGE_FACE_TOO_SMALL) return uiText(u8"人脸太小，请靠近摄像头");
     if (update.end_reason == HIFACE_SEARCH_END_TIMEOUT) return uiText(u8"本轮未找到匹配人员，继续搜索");
     if (update.faces.empty()) return uiText(u8"请正对镜头");
@@ -69,15 +70,21 @@ std::string bestSearchScoreCaption(const Update& update, bool include_liveness, 
     if (!matched.empty()) return matched;
     if (!update.searching || update.paused || update.end_reason == HIFACE_SEARCH_END_NONE ||
             update.end_reason == HIFACE_SEARCH_END_NO_FACE) return {};
+    std::ostringstream text;
+    text.imbue(std::locale::classic());
+    text << (chinese ? uiText(u8"最相似") : "MaxSim") << '=' << std::fixed << std::setprecision(2);
+    if (update.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED) {
+        if (!include_liveness || !update.has_liveness || !std::isfinite(update.liveness_score)) return {};
+        text << u8"—, Liveness=" << update.liveness_score;
+        return text.str();
+    }
     const HiFaceSearchCameraFaceV1* best = nullptr;
     for (const auto& face : update.faces) {
         if (!face.has_similarity || !std::isfinite(face.similarity)) continue;
         if (!best || face.similarity > best->similarity) best = &face;
     }
     if (!best) return {};
-    std::ostringstream text;
-    text.imbue(std::locale::classic());
-    text << (chinese ? uiText(u8"最相似") : "MaxSim") << '=' << std::fixed << std::setprecision(2) << best->similarity;
+    text << best->similarity;
     if (include_liveness && update.has_liveness && std::isfinite(update.liveness_score))
         text << ", Liveness=" << update.liveness_score;
     return text.str();

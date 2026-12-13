@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <sstream>
 
@@ -72,6 +73,7 @@ std::vector<FormField> settingsFields(const DemoSettings& s) {
         {"search_multi", "Search mode: 0 = 1:N, 1 = M:N", boolean(s.search_multi)},
         {"search_liveness", "1:N silent liveness (0/1; disabled for M:N)", boolean(s.search_liveness)},
         {"search_faces", "M:N max faces (1..5)", std::to_string(s.search_faces)},
+        {"rgb_liveness_threshold", "RGB liveness threshold (0.80..0.99)", number(s.rgb_liveness_threshold)},
         {"search_threshold", "Search threshold (0.75..0.85)", number(s.search_threshold)},
         {"search_interval", "Search success interval ms (0..3000)", std::to_string(s.search_interval)},
         {"search_timeout", "Search round timeout ms (1000..3000)", std::to_string(s.search_timeout)},
@@ -79,7 +81,7 @@ std::vector<FormField> settingsFields(const DemoSettings& s) {
         {"camera_width", "Camera width (even, 2..1920)", std::to_string(s.camera_width)},
         {"camera_height", "Camera height (even, 2..1080)", std::to_string(s.camera_height)},
         {"camera_fps", "Requested camera FPS (1..60)", std::to_string(s.camera_fps)},
-        {"camera_zoom_percent", "Digital zoom percentage (100..400)", std::to_string(s.camera_zoom_percent)},
+        {"camera_zoom_percent", "Digital zoom percentage (100..200)", std::to_string(std::clamp(s.camera_zoom_percent, 100, 200))},
         {"camera_default_device", "Default camera device ID", s.camera_default_device},
         {"camera_mjpeg", "Prefer MJPEG (0 = YUYV, 1 = MJPEG)", boolean(s.camera_mjpeg)},
         {"mirror", "Mirror preview only (0/1)", boolean(s.mirror)},
@@ -114,6 +116,8 @@ DemoSettings parseSettings(const std::vector<FormField>& fields) {
     s.verification_liveness = integer("verification_liveness", 0, 1);
     s.search_multi = integer("search_multi", 0, 1); s.search_liveness = integer("search_liveness", 0, 1) && !s.search_multi;
     s.search_faces = integer("search_faces", 1, 5); s.search_threshold = number("search_threshold", .75, .85);
+    if (values.count("rgb_liveness_threshold"))
+        s.rgb_liveness_threshold = number("rgb_liveness_threshold", .80, .99);
     s.search_interval = integer("search_interval", 0, 3000); s.search_timeout = integer("search_timeout", 1000, 3000);
     s.group = values["group"]; s.tag = values["tag"];
     s.camera_width = integer("camera_width", 2, 1920); s.camera_height = integer("camera_height", 2, 1080);
@@ -123,7 +127,8 @@ DemoSettings parseSettings(const std::vector<FormField>& fields) {
         s.camera_resolution_overridden = integer("camera_resolution_override", 0, 1) != 0;
     s.camera_fps = integer("camera_fps", 1, 60); s.camera_mjpeg = integer("camera_mjpeg", 0, 1); s.mirror = integer("mirror", 0, 1);
     if (values.count("camera_zoom_percent"))
-        s.camera_zoom_percent = integer("camera_zoom_percent", 100, 400);
+        s.camera_zoom_percent = std::clamp(
+            integer("camera_zoom_percent", 1, std::numeric_limits<int>::max()), 100, 200);
     s.camera_default_device = values["camera_default_device"];
     require(s.camera_default_device.find('\0') == std::string::npos, "Invalid setting: camera_default_device");
     s.ui_rotation = integer("ui_rotation", 0, 270);

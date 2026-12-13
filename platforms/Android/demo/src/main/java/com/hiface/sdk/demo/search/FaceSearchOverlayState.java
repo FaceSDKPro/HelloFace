@@ -71,21 +71,20 @@ final class FaceSearchOverlayState {
             this.livenessRejected = livenessRejected;
             this.finalResult = finalResult;
             this.livenessScore = livenessScore;
-            boolean matched = face.isThresholdPassed() && face.getFaceId() != null;
+            boolean matched = !livenessRejected && face.isThresholdPassed() && face.getFaceId() != null;
             // Only a database score can establish an identity mismatch; low scores remain in SDK results.
             //
             // 只有查库给出分数，才能断言身份未匹配；低分仍保留在 SDK 结果中。
             String identity = matched ? face.getFaceId()
                     : face.getSimilarity() != null ? unmatchedLabel : "";
-            label = livenessRejected ? (identity.isEmpty() ? "" : identity + " · ")
-                                       + livenessRejectedLabel : identity;
+            label = livenessRejected ? livenessRejectedLabel : identity;
             String similarity = matched && face.getSimilarity() != null
                     ? similarityLabel + " " + SearchUi.formatScore(face.getSimilarity()) : "";
             String liveness = livenessScore != null
                     ? livenessLabel + " " + SearchUi.formatScore(livenessScore) : "";
             details = similarity.isEmpty() ? liveness : liveness.isEmpty()
                                                         ? similarity : similarity + " · " + liveness;
-            caption = matched && !livenessRejected && face.getSimilarity() != null
+            caption = matched && face.getSimilarity() != null
                     ? SearchUi.matchCaption(face.getFaceId(), face.getSimilarity(), livenessScore) : "";
         }
     }
@@ -181,6 +180,10 @@ final class FaceSearchOverlayState {
         }
         Score best = null;
         for (Score value : scores) {
+            if (value != null && value.finalResult && value.livenessRejected) {
+                return includeLiveness && value.livenessScore != null
+                        ? SearchUi.scoreCaption(maxSimilarityLabel, null, value.livenessScore) : "";
+            }
             if (value == null || !value.finalResult || value.face.getSimilarity() == null
                     || Float.isNaN(value.face.getSimilarity()) || Float.isInfinite(value.face.getSimilarity())) {
                 continue;
@@ -322,10 +325,7 @@ final class FaceSearchOverlayState {
             matched |= face.isThresholdPassed();
         }
         if (rejected) {
-            // Keep this batch's identity match for display, clear earlier scores, and prevent green boxes without
-            // terminal confirmation.
-            //
-            // 本批的身份匹配仍用于展示；清掉更早的评分，且禁止重画本批为未经终态确认的绿框。
+            // Clear earlier scores before showing the current liveness rejection.
             rejectScoresThrough(frameId - 1);
             rejectedThrough = Math.max(rejectedThrough, frameId);
         } else if (!matched) {
@@ -353,10 +353,7 @@ final class FaceSearchOverlayState {
                 updated = true;
             }
         }
-        // Display this frame's liveness rejection even if no lookup score arrives before the deadline; never
-        // apply it to a newer face.
-        //
-        // 截止前没拿到查库分数时，也能显示当前帧的活体拒绝；不能为较新的人脸补画旧结果。
+        // Rejection skips identity lookup. Attach the score only to the original frame.
         if (rejected && !updated && frameId == newestFrameId && (scoredThisFrame & 1) == 0
                 && frame.getFaces().size() == 1 && displayed.getFaces().size() == 1) {
             scores[0] = new Score(frame.getFaces().get(0), frameId,

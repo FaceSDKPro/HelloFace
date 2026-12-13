@@ -31,7 +31,7 @@ import com.hiface.sdk.demo.ui.DemoWindowInsets;
  * Demo 首页：SDK 功能与相机设置入口。
  */
 public final class DemoHomeActivity extends AppCompatActivity {
-    private static final String WEBSITE_URL = "https://helloface.pages.dev/";
+    private static final String WEBSITE_URL = "https://helloface.dev/";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

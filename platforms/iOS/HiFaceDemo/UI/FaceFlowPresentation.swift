@@ -11,10 +11,11 @@ enum FaceFlowPresentation {
         switch progress.stage {
         case .waitingForFace: title = DemoL10n.text("请将人脸移入圆框")
         case .multipleFaces: title = DemoL10n.text("请确保画面中只有一人")
+        case .faceTooLarge: title = DemoL10n.text("请后退一点")
         case .faceTooSmall: title = DemoL10n.text("请靠近一点")
         case .faceNotFrontal, .faceForward: title = DemoL10n.text("请正对镜头")
-        case .holdStill: title = capture ? DemoL10n.text("保持不动") : DemoL10n.text("请正对镜头")
-        case .faceUnstable: return (DemoL10n.text("请保持人脸稳定"), nil)
+        case .holdStill, .faceUnstable:
+            title = DemoL10n.text(capture ? "请保持不动" : "请正对镜头")
         case .performAction:
             let labels = progress.action.map(actionLabels)
             let suffix = progress.stepCount > 0 ? "（\(progress.stepNumber)/\(progress.stepCount)）" : ""

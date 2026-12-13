@@ -13,7 +13,7 @@ struct DemoHomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var websiteToast: UUID?
-    private let website = URL(string: "https://helloface.pages.dev/")!
+    private let website = URL(string: "https://helloface.dev/")!
 
     private var aboutTitle: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"

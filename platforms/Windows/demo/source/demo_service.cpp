@@ -20,9 +20,11 @@ const char* actionPrompt(HiFaceFlowActionV1 action) {
 std::string progressText(const HiFaceFlowEventV1& event, FlowKind kind) {
     switch (event.stage) {
         case HIFACE_STAGE_MULTIPLE_FACES: return uiText(u8"请保持画面中只有一人");
+        case HIFACE_STAGE_FACE_TOO_LARGE: return uiText(u8"请后退一点");
         case HIFACE_STAGE_FACE_TOO_SMALL: return uiText(u8"请靠近摄像头");
-        case HIFACE_STAGE_HOLD_STILL: return kind == FlowKind::Capture ? uiText(u8"请保持正脸不动") : uiText(u8"请正对镜头");
-        case HIFACE_STAGE_FACE_UNSTABLE: return uiText(u8"请保持人脸稳定");
+        case HIFACE_STAGE_HOLD_STILL:
+        case HIFACE_STAGE_FACE_UNSTABLE:
+            return uiText(kind == FlowKind::Capture ? u8"请保持不动" : u8"请正对镜头");
         case HIFACE_STAGE_WAITING_FOR_FACE: return uiText(u8"请正对镜头");
         case HIFACE_STAGE_PERFORM_ACTION: return actionPrompt(event.action);
         default: return uiText(u8"请正对镜头");
@@ -99,6 +101,9 @@ DemoService::DemoService(const std::filesystem::path& database)
 void DemoService::startFlow(const FlowOptions& options) {
     auto configured = options;
     if (configured.kind == FlowKind::Capture) configured.frontal_hold_ms = kCaptureHoldMs;
+    // For liveness or verification, set configured.recordVideo to true and/or pass a FaceResultEncryption
+    // as the second argument to beginFlow. Use a backend-issued sessionId and encryptionKey. site is
+    // reserved and currently requires a non-empty UTF-8 placeholder such as "reserved".
     client_.beginFlow(configured);
     progress_ = {};
     flow_kind_ = options.kind;

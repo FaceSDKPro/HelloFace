@@ -62,6 +62,8 @@ const ACTION_TIMEOUT_MILLIS: number = 3000;
 const CAPTURE_STABLE_COUNTDOWN_MILLIS: number = 700;
 const CAMERA_LOG_DOMAIN: number = 0xFF00;
 const CAMERA_LOG_TAG: string = 'HiFaceCamera';
+const CAMERA_ICON_SIZE: number = 48;
+const CAMERA_TOOLBAR_PADDING: number = 12;
 const SEARCH_ACTIVE_FPS: number = 20;
 const SEARCH_ACTIVE_ANALYSIS_FPS: number = 20;
 const SEARCH_IDLE_FPS: number = 10;
@@ -347,7 +349,7 @@ export struct RealtimeCameraDemo {
   @Builder
   private CameraContent() {
     Column() {
-      if (!this.isGuidedMode()) {
+      if (this.isSearchMode()) {
         this.CameraToolbar()
       }
       Stack({ alignContent: Alignment.TopStart }) {
@@ -382,6 +384,8 @@ export struct RealtimeCameraDemo {
         if (this.isGuidedMode()) {
           Canvas(this.canvasContext).width('100%').height('100%').hitTestBehavior(HitTestMode.None)
             .onReady(() => this.drawOverlay())
+        }
+        if (!this.isSearchMode()) {
           this.CameraToolbar()
         }
         if (this.cameraFailed) {
@@ -425,9 +429,9 @@ export struct RealtimeCameraDemo {
         this.CameraIcon($r('app.media.ic_camera_switch'), DemoL10n.text("切换摄像头"), (): void => { this.switchCamera(); })
       }
     }.width('100%').padding({
-      top: this.isSearchMode() ? 6 : 12,
-      left: this.isSearchMode() ? 6 : 12,
-      right: this.isSearchMode() ? 6 : 12
+      top: this.isSearchMode() ? 6 : CAMERA_TOOLBAR_PADDING,
+      left: this.isSearchMode() ? 6 : CAMERA_TOOLBAR_PADDING,
+      right: this.isSearchMode() ? 6 : CAMERA_TOOLBAR_PADDING
     }).zIndex(2)
   }
 
@@ -435,7 +439,7 @@ export struct RealtimeCameraDemo {
   private CameraIcon(icon: Resource, label: string, action: () => void) {
     Button({ type: ButtonType.Circle }) {
       Stack({ alignContent: Alignment.Center }) {
-        Column().width(this.isSearchMode() ? 36 : 48).height(this.isSearchMode() ? 36 : 48)
+        Column().width(this.isSearchMode() ? 36 : CAMERA_ICON_SIZE).height(this.isSearchMode() ? 36 : CAMERA_ICON_SIZE)
           .borderRadius(24).backgroundColor(this.isSearchMode() ? '#D9172233' : this.isGuidedMode() || label === DemoL10n.text("切换摄像头") ?
             Color.Transparent : DemoTheme.surfaceOnDark)
         if (this.isSearchMode()) {
@@ -445,8 +449,8 @@ export struct RealtimeCameraDemo {
           Image(icon).width(24).height(24)
             .fillColor(this.isGuidedMode() || label === DemoL10n.text("切换摄像头") ? DemoTheme.brand : '#FFFFFF')
         }
-      }.width(48).height(48)
-    }.width(48).height(48).padding(0).backgroundColor(Color.Transparent)
+      }.width(CAMERA_ICON_SIZE).height(CAMERA_ICON_SIZE)
+    }.width(CAMERA_ICON_SIZE).height(CAMERA_ICON_SIZE).padding(0).backgroundColor(Color.Transparent)
     .accessibilityText(label).enabled(label === DemoL10n.text("返回") ||
       (!this.switchingCamera && (label !== DemoL10n.text("切换摄像头") || this.cameraReady))).onClick(action)
   }
@@ -808,7 +812,8 @@ export struct RealtimeCameraDemo {
     }
     if (result.isFailure()) {
       const error: HiFaceError = result.requireError();
-      if (error.code !== HiFaceErrorCode.NOT_READY) {
+      if (error.code !== HiFaceErrorCode.NOT_READY &&
+        !(this.activeSearchSession !== undefined && error.code === HiFaceErrorCode.BUSY)) {
         hilog.error(CAMERA_LOG_DOMAIN, CAMERA_LOG_TAG,
           'Frame processing failed: code=%{public}d message=%{public}s', error.code, error.message);
         if (this.currentMode === RealtimeMode.DETECTION) {
@@ -944,6 +949,9 @@ export struct RealtimeCameraDemo {
     if (actions === undefined) {
       return;
     }
+    // The FaceVerificationConfig constructor ends with resultEncryption and recordVideo. Use either or both.
+    // Create FaceResultEncryption with a backend-issued sessionId and encryptionKey. site is reserved
+    // and currently requires a non-empty UTF-8 placeholder such as "reserved".
     const config = FaceVerificationFlow.config(referenceFeature, actions, this.flowSilentLiveness);
     await this.awaitFlowStart(
       () => this.sdk.verification().startCameraVerification(config,
@@ -966,6 +974,9 @@ export struct RealtimeCameraDemo {
     if (actions === undefined) {
       return;
     }
+    // The FaceLivenessConfig constructor ends with resultEncryption and recordVideo. Use either or both.
+    // Create FaceResultEncryption with a backend-issued sessionId and encryptionKey. site is reserved
+    // and currently requires a non-empty UTF-8 placeholder such as "reserved".
     const config = FaceLivenessFlow.config(actions);
     await this.awaitFlowStart(
       () => this.sdk.liveness().startCameraLiveness(config,
@@ -1633,7 +1644,7 @@ export struct RealtimeCameraDemo {
     return new FaceSearchSessionConfig(mode, config.group, config.tag,
       mode === FaceSearchMode.SINGLE_FACE && config.needsLiveness,
       Math.min(0.85, Math.max(0.75, config.threshold)), config.searchIntervalMillis,
-      config.searchTimeoutMillis, config.maxFacesPerFrame);
+      config.searchTimeoutMillis, config.maxFacesPerFrame, config.rgbLivenessThreshold, config.returnFrameJpeg);
   }
 
   private openSearchSettings(): void {
@@ -1735,8 +1746,11 @@ export struct RealtimeCameraDemo {
       return CameraPreviewLayout.guidedBounds(this.previewAspect,
         Math.max(1, this.previewWidth), Math.max(1, this.previewHeight));
     }
+    // Reserve equal clearance at both ends so the detection toolbar does not shift or cover the preview.
+    const toolbarClearance: number = this.currentMode === RealtimeMode.DETECTION ?
+      CAMERA_ICON_SIZE + CAMERA_TOOLBAR_PADDING : 0;
     return CameraPreviewLayout.centeredBounds(this.previewAspect,
-      Math.max(1, this.previewWidth - 24), Math.max(1, this.previewHeight - 16));
+      Math.max(1, this.previewWidth - 24), Math.max(1, this.previewHeight - 16 - 2 * toolbarClearance));
   }
 
   private previewVerticalOffset(): number {

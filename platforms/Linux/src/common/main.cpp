@@ -49,17 +49,19 @@ uint32_t search(Database& database, const Feature& feature, bool expect_self = f
             5, .8f, &raw), "search faces");
     std::unique_ptr<HiFaceSearchResultsOpaque, decltype(&hiface_search_results_destroy_v1)>
         results(raw, hiface_search_results_destroy_v1);
-    const auto count = hiface_search_results_count_v1(raw);
-    if (expect_self) require(count == 1, "Expected one self-match");
-    for (uint32_t i = 0; i < count; ++i) {
+    uint32_t count = 0;
+    for (; ; ++count) {
         HiFaceSearchEntryV1 entry{};
         entry.struct_size = sizeof(entry);
         float score = 0;
-        check(hiface_search_results_get_v1(raw, i, &entry, &score), "read match");
+        const auto status = hiface_search_results_get_v1(raw, count, &entry, &score);
+        if (status == HIFACE_STATUS_NOT_FOUND) break;
+        check(status, "read match");
         if (expect_self) require(std::string(entry.face_id) == "synthetic" && score > .9999f,
                 "Unexpected self-match identity or score");
         std::cout << "match id=" << entry.face_id << " score=" << score << '\n';
     }
+    if (expect_self) require(count == 1, "Expected one self-match");
     std::cout << "matches=" << count << '\n';
     return count;
 }
@@ -220,7 +222,7 @@ int main(int argc, char** argv) {
         if (command.rfind("gallery-", 0) == 0) return galleryCommand(argc, argv);
         Session session;
         if (command == "detect") loadBaseModels(session);
-        else loadModels(session, argv[2], command == "self-test");
+        else loadModels(session, command == "self-test" ? HIFACE_LINUX_LOAD_ALL_RGB : HIFACE_LINUX_LOAD_FEATURE);
         if (command == "self-test") selfTest(session);
         else if (command == "detect") detect(session, readImage(argv[3]));
         else if (command == "feature" || command == "capture") {

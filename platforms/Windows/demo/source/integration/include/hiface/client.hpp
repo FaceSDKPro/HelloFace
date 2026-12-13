@@ -14,6 +14,8 @@ struct SearchOptions {
     uint32_t max_faces = 3, interval_ms = 0, timeout_ms = 3000;
     float threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
     std::string group, tag;
+    float rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
+    bool return_frame_jpeg = false;
 };
 enum class FlowKind { Capture, Liveness, Verification };
 struct FlowOptions {

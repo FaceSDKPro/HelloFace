@@ -18,12 +18,12 @@ std::vector<Person> copyResults(HiFaceSearchResultsHandle raw) {
     // 在释放结果句柄前复制 C 字符串，列表/详情不依赖 SDK 缓冲的寿命。
     Results results(raw, hiface_search_results_destroy_v1);
     std::vector<Person> people;
-    const auto count = hiface_search_results_count_v1(raw);
-    people.reserve(count);
-    for (uint32_t i = 0; i < count; ++i) {
+    for (uint32_t i = 0; ; ++i) {
         HiFaceSearchEntryV1 entry{}; entry.struct_size = sizeof(entry);
         float unused_score = 0;
-        check(hiface_search_results_get_v1(raw, i, &entry, &unused_score), "read gallery entry");
+        const auto status = hiface_search_results_get_v1(raw, i, &entry, &unused_score);
+        if (status == HIFACE_STATUS_NOT_FOUND) break;
+        check(status, "read gallery entry");
         people.push_back({entry.face_id, entry.group, entry.tag,
             entry.feature_text ? std::string(entry.feature_text, entry.feature_text_length) : "", entry.update_time_ms});
     }
@@ -115,10 +115,12 @@ std::vector<SearchMatch> Database::search(const std::string& text, uint32_t top_
         top_k, threshold, &raw), "search HF1 feature");
     Results owner(raw, hiface_search_results_destroy_v1);
     std::vector<SearchMatch> matches;
-    for (uint32_t i = 0; i < hiface_search_results_count_v1(raw); ++i) {
+    for (uint32_t i = 0; ; ++i) {
         HiFaceSearchEntryV1 entry{}; entry.struct_size = sizeof(entry);
         float score = 0;
-        check(hiface_search_results_get_v1(raw, i, &entry, &score), "read search match");
+        const auto status = hiface_search_results_get_v1(raw, i, &entry, &score);
+        if (status == HIFACE_STATUS_NOT_FOUND) break;
+        check(status, "read search match");
         matches.push_back({{entry.face_id, entry.group, entry.tag, "", entry.update_time_ms}, score});
     }
     return matches;

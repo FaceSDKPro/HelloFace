@@ -25,6 +25,7 @@ export class DemoErrorUi {
     if (error.code === HiFaceErrorCode.NOT_FOUND) return DemoL10n.text("未找到人脸记录");
     if (error.code === HiFaceErrorCode.DATABASE_ERROR) return DemoL10n.text("无法访问人脸库");
     if (error.code === HiFaceErrorCode.ALREADY_EXISTS) return DemoL10n.text("人脸记录已存在");
+    if (error.code === HiFaceErrorCode.GALLERY_FULL) return DemoL10n.text("本次写入将超过人脸库 5 万条容量上限，整批未写入。");
     return DemoErrorUi.accessMessage(error) ?? DemoL10n.text("SDK 内部错误");
   }
 

@@ -3,6 +3,9 @@ package com.hiface.sdk.demo.camera;
 import androidx.annotation.Nullable;
 import com.hiface.sdk.demo.HiFaceDemoApplication;
 import com.tencent.mmkv.MMKV;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeSet;
 
 /**
  * Demo device-capture and overlay preferences, outside SDK inference configuration.
@@ -10,7 +13,8 @@ import com.tencent.mmkv.MMKV;
  * Demo 的相机采集与叠加层偏好，不属于 SDK 推理配置。
  */
 final class CameraSettings {
-    static final float[] ZOOM_PRESETS = {0.8f, 1f, 2f, 3f};
+    private static final float MIN_ZOOM_RATIO = 0.5f;
+    private static final float MAX_ZOOM_RATIO = 2f;
     private static final float DEFAULT_ZOOM_RATIO = 1f;
     private static final String LEGACY_HIGH_RESOLUTION = "camera:high_resolution";
     private static final String RESOLUTION_TIER = "camera:resolution_tier";
@@ -57,30 +61,37 @@ final class CameraSettings {
         HiFaceDemoApplication.getMMKV().encode(MIRROR_COORDINATES, enabled);
     }
 
-    static int zoomPresetIndex() {
-        float ratio = HiFaceDemoApplication.getMMKV().decodeFloat(ZOOM_RATIO, DEFAULT_ZOOM_RATIO);
-        return nearestZoomPresetIndex(ratio);
+    static boolean validZoomRange(float min, float max) {
+        return min > 0f && max >= min && !Float.isInfinite(max);
     }
 
-    static int nearestZoomPresetIndex(float ratio) {
-        if (!(ratio > 0f) || Float.isInfinite(ratio)) {
-            ratio = DEFAULT_ZOOM_RATIO;
+    static float boundedZoom(float requested, float min, float max) {
+        if (!(requested > 0f) || Float.isInfinite(requested)) {
+            requested = DEFAULT_ZOOM_RATIO;
         }
-        // Existing installs may have a value from the old continuous slider.
-        for (int i = 1; i < ZOOM_PRESETS.length; i++) {
-            if (ratio < (ZOOM_PRESETS[i - 1] + ZOOM_PRESETS[i]) / 2f) {
-                return i - 1;
+        float target = Math.max(MIN_ZOOM_RATIO, Math.min(requested, MAX_ZOOM_RATIO));
+        return Math.max(min, Math.min(target, max));
+    }
+
+    static List<Float> zoomPresets(float min, float max, float requested) {
+        // Keep the precise lens limits and saved value even between two 0.1× steps.
+        TreeSet<Float> presets = new TreeSet<>();
+        if (validZoomRange(min, max)) {
+            for (int step = Math.round(MIN_ZOOM_RATIO * 10); step <= Math.round(MAX_ZOOM_RATIO * 10); step++) {
+                presets.add(boundedZoom(step / 10f, min, max));
             }
+            presets.add(boundedZoom(requested, min, max));
         }
-        return ZOOM_PRESETS.length - 1;
+        return new ArrayList<>(presets);
     }
 
     static float zoomRatio() {
-        return ZOOM_PRESETS[zoomPresetIndex()];
+        float requested = HiFaceDemoApplication.getMMKV().decodeFloat(ZOOM_RATIO, DEFAULT_ZOOM_RATIO);
+        return boundedZoom(requested, MIN_ZOOM_RATIO, MAX_ZOOM_RATIO);
     }
 
-    static void setZoomPreset(int position) {
-        HiFaceDemoApplication.getMMKV().encode(ZOOM_RATIO, ZOOM_PRESETS[position]);
+    static void setZoomRatio(float ratio) {
+        HiFaceDemoApplication.getMMKV().encode(ZOOM_RATIO, boundedZoom(ratio, MIN_ZOOM_RATIO, MAX_ZOOM_RATIO));
     }
 
     static boolean prefersBackCamera() {

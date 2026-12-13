@@ -1,4 +1,5 @@
 #include "camera_preferences.h"
+#include <algorithm>
 #include <fstream>
 #include <iomanip>
 #include <string>
@@ -23,7 +24,7 @@ constexpr std::size_t max_camera_link = 2048;
 constexpr char camera_preferences_header[] = "HiFace-camera-v4";
 bool valid(const CameraPreferences& p) {
     return cameraPresetIndex(p.width, p.height) >= 0 && p.rotation >= 0 && p.rotation <= 270 && p.rotation % 90 == 0
-        && p.zoom_percent >= 100 && p.zoom_percent <= 400
+        && p.zoom_percent > 0
         && p.default_camera_link.size() <= max_camera_link
         && p.default_camera_link.find_first_of("\r\n\0", 0, 3) == std::string::npos;
 }
@@ -44,6 +45,7 @@ CameraPreferences loadCameraPreferences(const std::filesystem::path& file) {
         >> p.zoom_percent >> std::quoted(p.default_camera_link))) return {};
     if ((mirror != 0 && mirror != 1) || (overridden != 0 && overridden != 1)) return {};
     if (!valid(p)) return {};
+    p.zoom_percent = std::clamp(p.zoom_percent, 100, 200);
     input >> std::ws;
     if (!input.eof()) return {};
     p.mirror = mirror != 0;
@@ -60,7 +62,7 @@ void saveCameraPreferences(const std::filesystem::path& file, const CameraPrefer
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
     // One complete format, including the default zoom and an empty device link.
     output << camera_preferences_header << '\n' << p.width << ' ' << p.height << ' ' << p.rotation << ' '
-        << p.mirror << ' ' << p.resolution_overridden << ' ' << p.zoom_percent << ' '
+        << p.mirror << ' ' << p.resolution_overridden << ' ' << std::clamp(p.zoom_percent, 100, 200) << ' '
         << std::quoted(p.default_camera_link) << '\n';
     output.close();
     if (!output) throw std::runtime_error("Cannot save camera preferences");

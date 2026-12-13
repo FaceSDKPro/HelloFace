@@ -1,6 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# HiFace Windows SDK · 0.8.21
+# HiFace Windows SDK · 0.8.30
 
 
 ## Quick start
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](../examples/model_consumer.cpp) loads the built-in CPU models and runs detection on a blank image. It prints `Built-in CPU models and blank RGBA detection passed without external model files` on success. The example build copies the DLLs next to the executable.
 
-For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.21 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
+For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.30 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
 
 ## API reference
 
@@ -97,13 +97,13 @@ Pass a null output buffer and zero capacity to `hiface_session_face_flow_copy_fr
 
 The recommended similarity range is 0.75–0.85, with 0.80 as the default configuration value. The 1:1 and feature-query APIs accept 0–1; camera search accepts only 0.75–0.85. C APIs have no implicit defaults: supply the configuration values explicitly.
 
-The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. RGB passive liveness currently uses a fixed 0.90 with no public threshold setting. IR requires an explicit threshold and has no implicit default. Read `outcome` with `hiface_session_face_flow_copy_result_v1`, and check `flags` before using optional scores or data. For standalone infrared liveness, load the IR model with `hiface_windows_session_load_model_v1`, then call `hiface_session_evaluate_infrared_liveness_v1` with a real GRAY8 IR frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
+The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Standalone liveness and combined verification use 0.90. Camera search has its own RGB liveness threshold. IR requires an explicit threshold and has no implicit default. Read `outcome` with `hiface_session_face_flow_copy_result_v1`, and check `flags` before using optional scores or data. For standalone infrared liveness, load the IR model with `hiface_windows_session_load_model_v1`, then call `hiface_session_evaluate_infrared_liveness_v1` with a real GRAY8 IR frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
 
 ### Face library and search
 
 Open a database with `hiface_search_open_v1` and save records with `hiface_search_upsert_v1`. Saving the same Face ID updates that record. Save at most 1,000 records per batch.
 
-A library holds at most 50,000 records. Each upsert batch commits or rolls back as a whole; the last duplicate ID wins. Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid. Metadata updates preserve a field for `NULL` and clear it for empty.
+A write that increases the library size beyond 50,000 records returns `HIFACE_STATUS_GALLERY_FULL` and rolls back the entire batch. Existing larger libraries still support search and updates to existing IDs, subject to any explicit license quota. Each upsert batch commits or rolls back as a whole; the last duplicate ID wins. Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid. Metadata updates preserve a field for `NULL` and clear it for empty.
 
 C capture produces floating-point features. Before saving, use `hiface_feature_encode_text_v1` with `HIFACE_FEATURE_TEXT_BUFFER_SIZE` capacity and preserve the returned text. Queries take float arrays; decode stored text with `hiface_feature_decode_text_v1` using `HIFACE_FACE_FEATURE_DIMENSION` elements. Set a write record's `feature_space_id` with `HIFACE_FEATURE_SPACE_ID`, rather than spelling its value yourself.
 
@@ -130,6 +130,8 @@ Start continuous search with `hiface_session_search_start_v1`. Use one monotonic
 |---|---|---|
 | `multi_face` | 0 or 1; suggested 0 | 0 selects the largest face. 1 processes multiple faces, up to `max_faces`. |
 | `need_liveness` | 0 or 1; suggested 1 for single-face mode | 1 enables RGB passive liveness; 0 disables it. Multi-face mode requires 0. |
+| `rgb_liveness_threshold` | 0.80–0.99, 0 selects 0.90 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
+| `return_frame_jpeg` | Defaults to `0` | Set to `1` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
 | `threshold` | Required; 0.75–0.85 inclusive; suggested 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
 | `max_faces` | 1–5; start with 3 for multi-face search | Limits faces per frame in multi-face mode. Single-face mode selects the largest face. |
 | `interval_ms` | 0–3,000 ms; suggested 0 | Wait after a match before the next search. |
@@ -137,11 +139,15 @@ Start continuous search with `hiface_session_search_start_v1`. Use one monotonic
 
 Continue with resolve, complete and read only after prepare succeeds with a non-null batch. Destroy any created batch even if a later step fails. `end_reason == HIFACE_SEARCH_END_NONE` means the round is still running; do not accept from a provisional score. `image_width` and `image_height` are detection dimensions, while JPEG callback dimensions describe the output image; scale overlays accordingly.
 
-Check `end_reason` first. Read scores when `has_similarity` or `has_liveness_score` indicates a value. A liveness rejection takes precedence over passing similarity. To get the optional terminal scene, call `hiface_session_search_copy_jpeg_v1` before submitting another frame or destroying the batch. Copy the bytes in the callback.
+With liveness enabled, search asks the user to move back if the face box exceeds 70% of the oriented frame width or height. Searches without liveness retain their existing size rules. In C++, use `SearchOptions.rgb_liveness_threshold` and `SearchOptions.return_frame_jpeg`.
+
+Check `end_reason` first. Read scores when `has_similarity` or `has_liveness_score` indicates a value. A liveness rejection ends the round before feature extraction and lookup. Only the liveness score and geometry remain. With `return_frame_jpeg=1`, call `hiface_session_search_copy_jpeg_v1` before submitting another frame or destroying the batch. Copy the bytes in the callback.
 
 Store features as returned. When changing to an incompatible model, re-extract and reimport features from the original photos. Your application handles consent, protection and deletion of photos and features.
 
-Count query/read results with `hiface_search_results_count_v1`, then call `hiface_search_results_get_v1` with initialized `out_entry.struct_size`. Its strings and feature pointers are borrowed until result destruction; copy anything to retain. Only a query's `score` represents similarity. A missing get returns `NOT_FOUND`; a query without matches returns `OK` and an empty result. `contains` and `delete` report existence/removal through their output values.
+Read entries in order with `hiface_search_results_get_v1`, starting at index 0. Set `out_entry.struct_size` before each call. `NOT_FOUND` marks the end of the results, including index 0 for an empty result. On any other error, discard the partial results and propagate the status. `hiface_search_results_count_v1` also returns 0 when access is denied, so a count alone cannot distinguish an empty result from an authorization failure.
+
+Entry strings and feature pointers are borrowed until result destruction. Copy anything you need to retain. Only a query's `score` represents similarity. A missing get returns `NOT_FOUND`; a query without matches returns `OK` and an empty result. `contains` and `delete` report existence/removal through their output values.
 
 ## Errors and cleanup
 

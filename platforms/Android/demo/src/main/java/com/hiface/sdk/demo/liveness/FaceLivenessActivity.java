@@ -30,6 +30,9 @@ public final class FaceLivenessActivity extends BaseFaceFlowActivity {
         View switchCameraButton = findViewById(R.id.switchCameraButton);
         switchCameraButton.setVisibility(View.VISIBLE);
         switchCameraButton.setOnClickListener(view -> cameraPreview.switchCamera());
+        // Use recordVideo(true) to request a video. Enable resultEncryption(sessionId, encryptionKey, site)
+        // separately with a backend-issued session and key. site is reserved and accepts a non-empty UTF-8
+        // placeholder such as "reserved".
         config = FaceLivenessConfig.builder().actions(FaceFlowContract.actions(getIntent()))
                 .allowMultipleFaces(false).build();
         return config.getActionTimeoutMillis();

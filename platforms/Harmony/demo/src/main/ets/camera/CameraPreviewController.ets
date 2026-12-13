@@ -18,23 +18,28 @@ const RECEIVER_CAPACITY: number = 3;
 const FRAME_CLOCK_TOLERANCE_MILLIS: number = 2;
 
 /**
- * Supported minimum/maximum zoom for one camera or combined view.
+ * Supported zoom limits for one camera.
  *
- * 单个相机或合并视图支持的最小/最大倍率。
+ * 单个相机支持的最小/最大倍率。
  */
 export interface CameraZoomRange {
   min: number;
   max: number;
 }
 
-/**
- * Optional per-lens zoom ranges plus combined bounds; a missing lens remains undefined.
- *
- * 可选的逐镜头倍率范围及合并边界，缺失镜头保持 undefined。
- */
-export interface CameraZoomRanges extends CameraZoomRange {
-  front: CameraZoomRange | undefined;
-  back: CameraZoomRange | undefined;
+// Keep both probes so switching the default lens does not reopen either camera.
+export class CameraZoomRanges {
+  readonly front: CameraZoomRange | undefined;
+  readonly back: CameraZoomRange | undefined;
+
+  constructor(front: CameraZoomRange | undefined, back: CameraZoomRange | undefined) {
+    this.front = front;
+    this.back = back;
+  }
+
+  forLens(prefersBackCamera: boolean): CameraZoomRange | undefined {
+    return prefersBackCamera ? (this.back ?? this.front) : (this.front ?? this.back);
+  }
 }
 
 /**

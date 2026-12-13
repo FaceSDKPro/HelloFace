@@ -78,10 +78,10 @@ struct FaceSearchOverlayStateTests {
         precondition(card.confirmedResults.first?.title.contains(longID) == false)
         precondition(card.bestMatchCaption(includeLiveness: true) == nil)
         precondition(card.bestScoreCaption(includeLiveness: true, maxSimilarityLabel: "MaxSim") ==
-            "MaxSim=0.98, Liveness=0.20")
+            "MaxSim=—, Liveness=0.20")
         precondition(card.bestScoreCaption(includeLiveness: true, maxSimilarityLabel: "最相似") ==
-            "最相似=0.98, Liveness=0.20")
-        precondition(card.bestScoreCaption(includeLiveness: false, maxSimilarityLabel: "MaxSim") == "MaxSim=0.98")
+            "最相似=—, Liveness=0.20")
+        precondition(card.bestScoreCaption(includeLiveness: false, maxSimilarityLabel: "MaxSim") == nil)
         _ = card.expire(now: 3.1)
         precondition(card.bestScoreCaption(includeLiveness: true) == nil)
 
@@ -190,8 +190,8 @@ struct FaceSearchOverlayStateTests {
         overlay.complete(FaceSearchResult(endReason: .spoofDetected, livenessScore: 0.2,
                                           frame: frame(4, [matched])), now: 20.2)
         precondition(overlay.box(at: 0).color == .unmatched)
-        precondition(overlay.box(at: 0).title == "A · Liveness failed")
-        precondition(overlay.box(at: 0).details == "Similarity 0.940 · Liveness 0.200")
+        precondition(overlay.box(at: 0).title == "Liveness failed")
+        precondition(overlay.box(at: 0).details == "Liveness 0.200")
 
         overlay.clear()
         let bothLow = frame(8, [low])
@@ -199,16 +199,16 @@ struct FaceSearchOverlayStateTests {
         overlay.complete(FaceSearchResult(endReason: .spoofDetected, livenessScore: 0.42,
                                           frame: bothLow), now: 21.1)
         precondition(overlay.box(at: 0).color == .unmatched)
-        precondition(overlay.box(at: 0).title == "No match · Liveness failed")
+        precondition(overlay.box(at: 0).title == "Liveness failed")
         precondition(overlay.box(at: 0).details == "Liveness 0.420")
         precondition(bothLow.faces[0].similarity == 0.4 && bothLow.faces[0].faceID == nil)
 
         overlay.clear()
         overlay.accept(frame(7, [pending]), now: 25)
         overlay.complete(FaceSearchResult(endReason: .spoofDetected, livenessScore: 0.1,
-                                          frame: frame(7, [matched])), now: 25.1)
+                                          frame: frame(7, [pending])), now: 25.1)
         precondition(overlay.box(at: 0).color == .unmatched)
-        precondition(overlay.box(at: 0).details == "Similarity 0.940 · Liveness 0.100")
+        precondition(overlay.box(at: 0).details == "Liveness 0.100")
 
         overlay.clear()
         overlay.accept(frame(5, [matched]), now: 30)

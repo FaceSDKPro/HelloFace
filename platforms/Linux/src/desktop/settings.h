@@ -34,6 +34,8 @@ struct DemoSettings {
     bool search_multi = false, search_liveness = true;
     uint32_t search_faces = 3, search_interval = 0, search_timeout = 3000;
     float search_threshold = .8f;
+    float rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
+    bool return_frame_jpeg = false;
     std::string group, tag;
     int camera_width = desktop_camera_presets.front().width;
     int camera_height = cameraPresets(embeddedDisplay()).front().height, camera_fps = 25;

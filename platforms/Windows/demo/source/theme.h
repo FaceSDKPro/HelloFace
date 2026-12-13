@@ -5,6 +5,7 @@ namespace hiface_demo {
 struct UiRect;
 struct ImageFit;
 constexpr UINT kRevealFocusedControl = WM_APP + 20;
+bool imeOwnsKey(const MSG& message);
 namespace colors {
 constexpr COLORREF background = RGB(246, 248, 250), surface = RGB(255, 255, 255);
 constexpr COLORREF ink = RGB(29, 43, 48), muted = RGB(88, 105, 116), line = RGB(224, 231, 235);
@@ -86,4 +87,7 @@ void shadeOutsideGuide(HDC dc, const RECT& area, const UiRect& opening);
 void fill(HDC dc, RECT rectangle, COLORREF color);
 void card(HDC dc, RECT rectangle, COLORREF color, COLORREF border, int radius);
 void label(HDC dc, const wchar_t* value, RECT rectangle, HFONT font, COLORREF color, UINT format = DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+SIZE wrappedCaptionSize(HDC dc, const wchar_t* text, int width, HFONT font, UINT format);
+void centeredCaption(HDC dc, const wchar_t* text, RECT rectangle, HFONT font, COLORREF color, UINT format,
+                     SIZE measured = {});
 }

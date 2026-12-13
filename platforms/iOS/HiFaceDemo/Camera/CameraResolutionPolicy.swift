@@ -211,6 +211,12 @@ enum CameraResolutionPolicy {
 /// 将用户可见倍率转换为设备倍率并限制在支持范围内，区分显示倍率和设备倍率。
 enum CameraZoomPolicy {
     static let preferredDisplayFactor: CGFloat = 0.8
+    static let displayLimits = 0.5...2.0
+
+    static func boundedDisplayFactor(_ requested: Double) -> Double {
+        guard requested.isFinite, requested > 0 else { return Double(preferredDisplayFactor) }
+        return min(max(requested, displayLimits.lowerBound), displayLimits.upperBound)
+    }
 
     /// Convert a requested displayed zoom through the lens multiplier and clamp to device limits. Invalid
     /// bounds/multipliers use the explicit safe fallback rather than extrapolating unsupported zoom.
@@ -226,7 +232,7 @@ enum CameraZoomPolicy {
               minimum.isFinite, maximum.isFinite, minimum <= maximum else {
             return max(1, minimum)
         }
-        let requested = requestedDisplayFactor / displayMultiplier
+        let requested = CGFloat(boundedDisplayFactor(Double(requestedDisplayFactor))) / displayMultiplier
         return min(max(requested, minimum), maximum)
     }
 
@@ -235,18 +241,23 @@ enum CameraZoomPolicy {
     }
 }
 
-/// Optional front/back zoom ranges and their combined display bounds; a missing lens contributes no
-/// artificial range.
-///
-/// 可选前/后镜头倍率范围及合并显示边界，缺失镜头不伪造倍率范围。
+/// The settings slider follows the default lens. A missing lens falls back to the other camera.
 struct CameraZoomRanges: Equatable {
     let front: ClosedRange<Double>?
     let back: ClosedRange<Double>?
 
-    var combined: ClosedRange<Double>? {
-        guard let front else { return back }
-        guard let back else { return front }
-        return min(front.lowerBound, back.lowerBound)...max(front.upperBound, back.upperBound)
+    init(front: ClosedRange<Double>?, back: ClosedRange<Double>?) {
+        self.front = front.map(Self.limited)
+        self.back = back.map(Self.limited)
+    }
+
+    private static func limited(_ range: ClosedRange<Double>) -> ClosedRange<Double> {
+        let limits = CameraZoomPolicy.displayLimits
+        return supported(limits.lowerBound, in: range)...supported(limits.upperBound, in: range)
+    }
+
+    func range(prefersBackCamera: Bool) -> ClosedRange<Double>? {
+        prefersBackCamera ? (back ?? front) : (front ?? back)
     }
 
     static func supported(_ ratio: Double, in range: ClosedRange<Double>) -> Double {

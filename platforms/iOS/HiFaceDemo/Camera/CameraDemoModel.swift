@@ -443,8 +443,8 @@ final class CameraDemoModel: ObservableObject {
         do {
             try DemoFaceStore.select(faceID: faceID)
             selectedReferenceID = faceID
-            status = DemoL10n.text("已选择 {0}", [String(describing: faceID)])
-            detail = DemoL10n.text("准备 1:1 验证")
+            status = DemoL10n.text("准备 1:1 验证")
+            detail = nil
             return true
         } catch {
             status = DemoL10n.text("选择参考身份失败")
@@ -474,7 +474,10 @@ final class CameraDemoModel: ObservableObject {
             phase = .running
             resetActionProgress()
             pipeline.resumeAnalysis()
-            status = DemoL10n.text("准备验证 {0}", [String(describing: faceID)])
+            status = DemoL10n.text("准备 1:1 验证")
+            // Set recordVideo to true or supply a FaceResultEncryption as resultEncryption, or use both.
+            // Use a backend-issued sessionId and encryptionKey. site is reserved and currently requires
+            // a non-empty UTF-8 placeholder such as "reserved".
             let configuration = try FaceVerificationConfiguration(
                 referenceFeature: reference,
                 requiresSilentLiveness: flowSilentLiveness,
@@ -643,6 +646,9 @@ final class CameraDemoModel: ObservableObject {
             do {
                 phase = .running
                 let actions = flowActions ?? FaceFlowPresentation.randomChallenge(count: 3)
+                // Set recordVideo to true or supply a FaceResultEncryption as resultEncryption, or use both.
+                // Use a backend-issued sessionId and encryptionKey. site is reserved and currently requires
+                // a non-empty UTF-8 placeholder such as "reserved".
                 let configuration = try FaceLivenessConfiguration(
                     actions: actions,
                     allowsMultipleFaces: true
@@ -721,7 +727,7 @@ final class CameraDemoModel: ObservableObject {
             actionStepCount = progress.stepCount
             startActionCountdownIfNeeded()
         } else if progress.action != nil,
-                  progress.stage == .waitingForFace || progress.stage == .multipleFaces || progress.stage == .faceTooSmall {
+                  progress.stage == .waitingForFace || progress.stage == .multipleFaces || progress.stage == .faceTooSmall || progress.stage == .faceTooLarge {
             // Brief face loss or distance changes do not pause Core's total action deadline or reset the visual
             // ring.
             //

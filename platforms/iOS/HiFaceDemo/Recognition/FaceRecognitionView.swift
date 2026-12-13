@@ -13,14 +13,18 @@ struct FaceRecognitionView: View {
     // Keep separate option drafts for verification and standalone liveness.
     @State private var verification = FaceFlowOptions()
     @State private var liveness = FaceFlowOptions()
+
     @State private var references: [String] = []
+    // Reload thumbnails even when a saved replacement keeps the same Face ID.
     @State private var photoRevision = 0
     @State private var referenceError: String?
+
     // A request snapshots the options and reference ID for the next camera destination.
     @State private var request: FaceFlowRequest?
     // Show this result inline after the camera screen returns.
     @State private var result: FaceFlowInlineResult?
     @State private var deletingReference: ReferenceDeletion?
+
     @State private var pickingReference = false
     // The page cancels extraction on exit. The confirmation owns only the staged sample.
     @State private var albumExtraction: Task<Void, Never>?
@@ -157,6 +161,7 @@ struct FaceRecognitionView: View {
                         CameraDemoView(mode: request.faceID == nil ? .liveness : .verification,
                             flowActions: request.options.actions, flowSilentLiveness: request.options.silent,
                             verificationReferenceID: request.faceID, onFaceFlowResult: { returned in
+                                // A late callback can arrive after the user has opened another camera run.
                                 guard self.request?.id == request.id else { return }
                                 result = returned
                             }).id(request.id)
@@ -166,6 +171,7 @@ struct FaceRecognitionView: View {
         }
     }
 
+    /// Tap starts verification with that Face ID. The context menu captures the ID for deletion.
     private var referenceList: some View {
         ScrollView(.horizontal, showsIndicators: true) {
             LazyHStack(alignment: .top, spacing: 14) {
@@ -195,7 +201,7 @@ struct FaceRecognitionView: View {
         }
     }
 
-    // Refresh the reference list on return without replacing a completed camera result.
+    /// Reload confirmed references and thumbnails while keeping the inline camera result.
     private func reloadReferences() {
         #if DEBUG
         if let ids = ProcessInfo.processInfo.environment["HIFACE_UI_TEST_REFERENCE_IDS"] {
@@ -214,7 +220,7 @@ struct FaceRecognitionView: View {
 
     /// Extract a selected album photo into a temporary capture model and check cancellation before showing
     /// confirmation. The page owns this task and cancels it on exit; extraction itself never saves a
-    /// reference.
+    /// reference. A nil selection means the picker was dismissed.
     ///
     /// 将所选相册照片提取到临时采集模型，检查取消后才显示确认；任务由页面持有并在离页取消，提取本身不保存基准。
     private func pickedReference(_ selection: Result<HiFaceRGBAImage, HiFaceError>?) {
@@ -256,6 +262,7 @@ struct FaceRecognitionView: View {
         }
     }
 
+    /// Remove the confirmed Face ID first, then remove its display thumbnail asynchronously.
     private func deleteReference(_ faceID: String) {
         do {
             try DemoFaceStore.delete(faceID: faceID)
@@ -267,7 +274,9 @@ struct FaceRecognitionView: View {
         }
     }
 
-    private func recognitionCard<Content: View>(bottomPadding: CGFloat = 14, @ViewBuilder content: () -> Content) -> some View {
+    private func recognitionCard<Content: View>(
+        bottomPadding: CGFloat = 14, @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 11, content: content)
             .frame(maxWidth: .infinity, alignment: .leading).padding([.top, .horizontal], 14).padding(.bottom, bottomPadding)
             .foregroundStyle(DemoTheme.contentText)
@@ -296,6 +305,7 @@ struct FaceFlowInlineResult {
         }
     }
 
+    // A fresh ID also scrolls to the result when two consecutive runs produce identical text.
     let id = UUID()
     let message: String
     let outcome: Outcome
@@ -324,6 +334,7 @@ private struct ReferenceDeletion: Identifiable {
 private struct FaceFlowRequest {
     let id = UUID()
     let options: FaceFlowOptions
+    // Verification carries a confirmed Face ID. Standalone liveness leaves it nil.
     let faceID: String?
 }
 
@@ -333,9 +344,17 @@ private struct FaceFlowRequest {
 private struct FaceFlowOptions {
     var silent = true
     var enabled = true
+    // The flags follow order below. Blink and nod are selected by default.
     var selected = [true, false, false, true]
     static let order: [FaceAction] = [.blink, .openMouth, .shakeHead, .nodHead]
-    var actions: [FaceAction] { enabled ? Self.order.enumerated().compactMap { selected[$0.offset] ? $0.element : nil } : [] }
+
+    /// Take the selected actions in prompt order. A disabled challenge supplies an empty list.
+    var actions: [FaceAction] {
+        guard enabled else { return [] }
+        return Self.order.enumerated().compactMap { selected[$0.offset] ? $0.element : nil }
+    }
+
+    /// An enabled challenge requires at least one selected action before navigation.
     var valid: Bool { !enabled || selected.contains(true) }
 }
 
@@ -345,6 +364,7 @@ private struct FaceFlowOptions {
 /// 独立活体与验证草稿共用的编辑器；独立活体始终启用静默活体，同时允许编辑所选动作。
 private struct FaceFlowOptionsEditor: View {
     @Binding var options: FaceFlowOptions
+    // The standalone card hides the passive-liveness switch because its camera flow always uses it.
     let standalone: Bool
     private let titles = ["眨眼", "张嘴", "摇头", "点头"]
 

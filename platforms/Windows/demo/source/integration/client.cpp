@@ -161,17 +161,21 @@ void Client::startSearch() {
     config.struct_size = sizeof(config); config.multi_face = search_.multi_face ? 1 : 0;
     config.max_faces = search_.max_faces; config.need_liveness = search_.liveness ? 1 : 0;
     config.threshold = search_.threshold; config.interval_ms = search_.interval_ms; config.timeout_ms = search_.timeout_ms;
+    config.rgb_liveness_threshold = search_.rgb_liveness_threshold;
+    config.return_frame_jpeg = search_.return_frame_jpeg;
     config.group = search_.group.c_str(); config.tag = search_.tag.c_str();
     check(hiface_session_search_start_v1(session_, &config), "start camera search");
     search_enabled_ = true;
 }
 void Client::configureSearch(const SearchOptions& options) {
     if (!std::isfinite(options.threshold) || options.threshold < .75f || options.threshold > .85f
+        || !(options.rgb_liveness_threshold >= HIFACE_SEARCH_RGB_LIVENESS_MIN
+             && options.rgb_liveness_threshold <= HIFACE_SEARCH_RGB_LIVENESS_MAX)
         || options.max_faces < 1 || options.max_faces > 5 || options.interval_ms > 3000
         || options.timeout_ms < 1000 || options.timeout_ms > 3000 || (options.multi_face && options.liveness)
         || options.group.size() > HIFACE_SEARCH_MAX_TEXT_BYTES || options.tag.size() > HIFACE_SEARCH_MAX_TEXT_BYTES
         || options.group.find('\0') != std::string::npos || options.tag.find('\0') != std::string::npos)
-        throw std::runtime_error("Search: threshold .75-.85, max faces 1-5, interval 0-3000 ms, timeout 1000-3000 ms; M:N disables liveness");
+        throw std::runtime_error("Search: threshold .75-.85, RGB liveness .80-.99, max faces 1-5, interval 0-3000 ms, timeout 1000-3000 ms; M:N disables liveness");
     if (flow_active_) throw std::runtime_error("Cancel the active camera flow before changing search settings");
     auto next = options;
     if (!search_enabled_ || search_paused_) {
@@ -282,17 +286,25 @@ void copyFaces(FrameUpdate& update, const HiFaceFrameResultV1& result) {
     }
 }
 
-// 在流程停止前复制整帧；可选预览失败时仍返回原业务结果。
-Image copyFlowFrame(HiFaceSessionHandle session) {
+// 结束帧是可选媒体。授权、会话和存储繁忙状态必须在交付业务结果前返回。
+HiFaceStatus frameAccessStatus(HiFaceStatus status) {
+    if (status == HIFACE_STATUS_BUSY || status == HIFACE_STATUS_INVALID_STATE ||
+            (status >= HIFACE_STATUS_LICENSE_MISSING && status <= HIFACE_STATUS_LICENSE_CLOCK_INVALID))
+        return status;
+    return HIFACE_STATUS_OK;
+}
+
+HiFaceStatus copyFlowFrame(HiFaceSessionHandle session, Image& output) {
     uint32_t width = 0, height = 0;
-    if (hiface_session_face_flow_copy_frame_v1(session, nullptr, 0, &width, &height) != HIFACE_STATUS_RESOURCE_EXHAUSTED ||
-        width == 0 || height == 0 || width > 720 || height > 720) return {};
+    auto status = hiface_session_face_flow_copy_frame_v1(session, nullptr, 0, &width, &height);
+    if (status != HIFACE_STATUS_RESOURCE_EXHAUSTED || !width || !height || width > 720 || height > 720)
+        return frameAccessStatus(status);
     try {
         Image frame{static_cast<int>(width), static_cast<int>(height), std::vector<uint8_t>(size_t(width) * height * 4)};
-        if (hiface_session_face_flow_copy_frame_v1(session, frame.rgba.data(), frame.rgba.size(), &width, &height) == HIFACE_STATUS_OK)
-            return frame;
+        status = hiface_session_face_flow_copy_frame_v1(session, frame.rgba.data(), frame.rgba.size(), &width, &height);
+        if (status == HIFACE_STATUS_OK) output = std::move(frame);
     } catch (const std::bad_alloc&) {}
-    return {};
+    return frameAccessStatus(status);
 }
 }
 // Copy the SDK-owned result before stopping the flow. A page change may still
@@ -307,13 +319,13 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     std::array<char, HIFACE_RESULT_ENVELOPE_BUFFER_BYTES> envelope{};
     HiFaceFlowMediaV1 media{};
     auto release = std::unique_ptr<HiFaceFlowMediaV1, decltype(&hiface_flow_media_release_v1)>(&media, hiface_flow_media_release_v1);
-    const auto status = hiface_session_face_flow_copy_result_with_media_v1(
+    auto status = hiface_session_face_flow_copy_result_with_media_v1(
         session_, &completed.metadata, feature.data(), feature.size(),
         completed.preview.rgba.data(), completed.preview.rgba.size(), envelope.data(), envelope.size(), &media);
     const auto mode = flow_mode_;
     // JPEG 是五端统一的照片结果；仅旧活体/验证显示路径还需 RGBA，录入不重复保留整帧。
     if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE && (!current || current()))
-        completed.frame = copyFlowFrame(session_);
+        status = copyFlowFrame(session_, completed.frame);
     if (status != HIFACE_STATUS_OK) {
         try { stopFlow(); startSearch(); } catch (...) {}
         check(status, "copy flow result");
@@ -382,8 +394,9 @@ FrameUpdate Client::process(const CameraFrame& input, const std::function<bool()
     HiFaceSearchCameraResultV1 result{}; result.struct_size = sizeof(result);
     check(hiface_search_batch_read_v1(raw, &result), "read camera search");
     update.frame_id = result.frame_id;
-    if (result.end_reason != HIFACE_SEARCH_END_NONE && (!current || current())) {
-        (void)hiface_session_search_copy_jpeg_v1(session_, raw, receiveSearchImage, &update);
+    if (search_.return_frame_jpeg && result.end_reason != HIFACE_SEARCH_END_NONE && (!current || current())) {
+        const auto image = hiface_session_search_copy_jpeg_v1(session_, raw, receiveSearchImage, &update);
+        check(frameAccessStatus(image), "check search frame access");
         if (current && !current()) {
             update.frame_jpeg.clear(); update.frame_width = update.frame_height = 0;
         }
@@ -491,10 +504,12 @@ std::vector<std::pair<std::string, float>> Client::query(const Feature& feature)
     std::unique_ptr<HiFaceSearchResultsOpaque, decltype(&hiface_search_results_destroy_v1)>
         results(raw, hiface_search_results_destroy_v1);
     std::vector<std::pair<std::string, float>> matches;
-    for (uint32_t i = 0; i < hiface_search_results_count_v1(raw); ++i) {
+    for (uint32_t i = 0; ; ++i) {
         HiFaceSearchEntryV1 entry{}; entry.struct_size = sizeof(entry);
         float score = 0;
-        check(hiface_search_results_get_v1(raw, i, &entry, &score), "read match");
+        const auto status = hiface_search_results_get_v1(raw, i, &entry, &score);
+        if (status == HIFACE_STATUS_NOT_FOUND) break;
+        check(status, "read match");
         matches.emplace_back(entry.face_id, score);
     }
     return matches;

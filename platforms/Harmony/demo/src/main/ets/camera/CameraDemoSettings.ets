@@ -54,6 +54,14 @@ export function cameraResolutionLabel(preset: CameraResolutionPreset): string {
  * Demo 宿主相机偏好，不属于 HiFace HAR 的推理配置。
  */
 export class CameraDemoSettings {
+  static readonly MIN_ZOOM: number = 0.5;
+  static readonly MAX_ZOOM: number = 2;
+
+  static boundedZoom(requested: number, min: number = CameraDemoSettings.MIN_ZOOM,
+    max: number = CameraDemoSettings.MAX_ZOOM): number {
+    return Math.max(min, Math.min(requested, max));
+  }
+
   // The settings screen leaves this undefined when no override is saved.
   readonly resolution: CameraAnalysisResolution | undefined;
   readonly mirrorCoordinates: boolean;
@@ -64,7 +72,7 @@ export class CameraDemoSettings {
     zoomRatio: number = 0, prefersBackCamera: boolean = false) {
     this.resolution = resolution;
     this.mirrorCoordinates = mirrorCoordinates;
-    this.zoomRatio = Number.isFinite(zoomRatio) && zoomRatio > 0 ? zoomRatio : 0;
+    this.zoomRatio = Number.isFinite(zoomRatio) && zoomRatio > 0 ? CameraDemoSettings.boundedZoom(zoomRatio) : 0;
     this.prefersBackCamera = prefersBackCamera;
   }
 

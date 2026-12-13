@@ -53,11 +53,25 @@ import java.util.List;
  * inline results. Launch camera flows in child Activities; album extraction stages a sample for explicit
  * confirmation.
  *
- * 识别主页，保存独立的验证/活体选项草稿、已确认基准及行内结果；相机流程交给子 Activity，相册提取仅暂存样本供明确确认。
+ * 「1:1人脸比对和活体检测」主页，保存独立的验证/活体选项草稿、已确认基准及行内结果；相机流程交给子 Activity，相册提取仅暂存样本供明确确认。
  */
 public final class FaceRecognitionActivity extends AppCompatActivity {
+    private static final String STATE_RESULT_MESSAGE = "resultMessage";
+    private static final String STATE_RESULT_STATUS = "resultStatus";
+    // Matches the checkbox order in both option cards and sets the SDK challenge order.
+    private static final FaceAction[] ACTION_ORDER = {
+            FaceAction.BLINK, FaceAction.MOUTH_OPEN, FaceAction.SHAKE_HEAD, FaceAction.NOD_HEAD
+    };
+
     // Independent drafts for 1:1 verification and standalone liveness.
-    private Options verification, liveness;
+    private Options verificationOptions;
+    private Options livenessOptions;
+
+    private final FaceFeatureStore referenceStore = new FaceFeatureStore();
+    private RecyclerView references;
+    private TextView referenceHint;
+    private FaceReferenceAdapter referenceAdapter;
+
     private FacePhotoPicker picker;
     // Create the photo SDK on first selection and bind it to this Activity's lifecycle.
     private HiFaceSdk photoSdk;
@@ -65,20 +79,22 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
     private FaceRequest photoRequest;
     // The shared confirmation holds the album sample until the user saves or dismisses it.
     private Dialog photoConfirmation;
+    // Holds either the playback prompt or the video player so onStop can dismiss the active dialog.
     private AlertDialog videoDialog;
-    private RecyclerView references;
-    private TextView referenceHint;
-    private FaceReferenceAdapter referenceAdapter;
-    private final FaceFeatureStore referenceStore = new FaceFeatureStore();
+
     private View resultCard;
     private ImageView resultFrame;
     // Keep the XML limits in physical pixels after the view is resized to fit the image.
-    private int resultFrameMaxWidth, resultFrameMaxHeight;
+    private int resultFrameMaxWidth;
+    private int resultFrameMaxHeight;
     private ResultPreview resultPreview;
-    private String resultMessage, resultStatus;
-    private final ActivityResultLauncher<Intent> cameraFlow = registerForActivityResult(
+    private String resultMessage;
+    // FaceFlowContract business/UI status returned by the child Activity.
+    private String resultStatus;
+
+    private final ActivityResultLauncher<Intent> recognitionLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), this::onCameraResult);
-    private final ActivityResultLauncher<Intent> enrollment = registerForActivityResult(
+    private final ActivityResultLauncher<Intent> enrollmentLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), ignored -> refreshReferences(true));
 
     @Override
@@ -88,13 +104,15 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         DemoWindowInsets.applyToContent(this);
         findViewById(R.id.recognitionContent).requestFocus();
         findViewById(R.id.backButton).setOnClickListener(view -> finish());
+
         resultCard = findViewById(R.id.recognitionResult);
         resultFrame = findViewById(R.id.resultFrame);
         resultFrameMaxWidth = resultFrame.getLayoutParams().width;
         resultFrameMaxHeight = resultFrame.getLayoutParams().height;
         resultPreview = new ViewModelProvider(this).get(ResultPreview.class);
-        verification = new Options(findViewById(R.id.verificationOptions), false, state, "verification.");
-        liveness = new Options(findViewById(R.id.livenessOptions), true, state, "liveness.");
+        verificationOptions = new Options(findViewById(R.id.verificationOptions), false, state, "verification.");
+        livenessOptions = new Options(findViewById(R.id.livenessOptions), true, state, "liveness.");
+
         picker = new FacePhotoPicker(this, FacePhotoPicker.IMAGE_SEARCH_MAX_DIMENSION_PX);
         findViewById(R.id.albumReference).setOnClickListener(view -> pickReference());
         references = findViewById(R.id.referenceList);
@@ -102,15 +120,17 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         references.setLayoutManager(new LinearLayoutManager(this, RecyclerView.HORIZONTAL, false));
         referenceAdapter = new FaceReferenceAdapter(id -> launchCameraFlow(
                 new Intent(this, FaceVerificationActivity.class).putExtra(FaceFlowContract.FACE_ID, id),
-                verification), this::confirmDeleteReference);
+                verificationOptions), this::confirmDeleteReference);
         references.setAdapter(referenceAdapter);
         findViewById(R.id.addReference).setOnClickListener(
-                view -> enrollment.launch(new Intent(this, FaceEnrollmentActivity.class)));
+                view -> enrollmentLauncher.launch(new Intent(this, FaceEnrollmentActivity.class)));
         findViewById(R.id.startLiveness).setOnClickListener(view -> launchCameraFlow(
-                new Intent(this, FaceLivenessActivity.class), liveness));
+                new Intent(this, FaceLivenessActivity.class), livenessOptions));
+
+        // Restore text and status from the Bundle. The ViewModel already holds any in-memory preview.
         if (state != null) {
-            resultMessage = state.getString("resultMessage");
-            resultStatus = state.getString("resultStatus");
+            resultMessage = state.getString(STATE_RESULT_MESSAGE);
+            resultStatus = state.getString(STATE_RESULT_STATUS);
         }
         renderResult();
     }
@@ -121,13 +141,13 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         refreshReferences(false);
     }
 
-    // Allow thumbnail reload on confirmed writes, including updates that keep the same Face ID.
-    private void refreshReferences(boolean reloadPhotos) {
+    /** Refresh the confirmed reference list. Force thumbnail reload after a write to an existing Face ID. */
+    private void refreshReferences(boolean reloadThumbnails) {
         if (references == null || isDestroyed()) {
             return;
         }
         List<String> ids = referenceStore.getFaceIds();
-        if (referenceAdapter.update(ids, reloadPhotos)) {
+        if (referenceAdapter.update(ids, reloadThumbnails)) {
             references.scrollToPosition(0);
         }
         references.setVisibility(ids.isEmpty() ? View.GONE : View.VISIBLE);
@@ -139,7 +159,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
                 ? R.string.recognition_no_reference : R.string.recognition_tap_reference);
     }
 
-    // Disable repeat album selection until the picker or extraction resolves.
+    /** Disable repeat album selection until the picker or extraction resolves. */
     private void pickReference() {
         findViewById(R.id.albumReference).setEnabled(false);
         picker.pick(new FacePhotoPicker.Callback() {
@@ -204,11 +224,13 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         });
     }
 
+    /** Re-enable the album button and show the reference hint or extraction error for this selection. */
     private void finishPhotoSelection(String message) {
         findViewById(R.id.albumReference).setEnabled(true);
         referenceHint.setText(message);
     }
 
+    // Stop work owned by the visible page, including the player and any unfinished album extraction.
     @Override
     protected void onStop() {
         if (videoDialog != null) {
@@ -225,7 +247,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
     /**
      * Validate the selected draft before clearing the old result, then snapshot actions/silent-liveness
      * options into the camera Intent. The launched child owns its camera request and returns through
-     * FaceFlowContract.
+     * FaceFlowContract. The caller supplies the child destination and adds the Face ID for verification.
      *
      * 先校验所选草稿，再清除旧结果，将动作/静默活体选项固定到相机 Intent；子页持有相机请求，并经 FaceFlowContract 返回。
      */
@@ -237,15 +259,15 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         resultMessage = resultStatus = null;
         resultPreview.bitmap = null;
         renderResult();
-        cameraFlow.launch(FaceFlowContract.configure(intent, actions, options.silentEnabled()));
+        recognitionLauncher.launch(FaceFlowContract.configure(intent, actions, options.silentEnabled()));
     }
 
     /**
-     * Read the returned display text, explicit status, and bounded optional JPEG; RESULT_OK is transport
-     * success rather than recognition acceptance. A back/cancelled child without payload becomes CANCELED,
-     * then the page scrolls to the latest result after layout.
+     * Read the returned display text, explicit status, and bounded optional JPEG. RESULT_OK means the
+     * child delivered a payload. FaceFlowContract.STATUS carries the verdict. Returning without a
+     * payload shows CANCELED, then the page scrolls to the latest result after layout.
      *
-     * 读取返回文案、明确状态及受限的可选 JPEG；RESULT_OK 表示页面返回成功，不等于识别通过。子页返回/取消且无数据时记为 CANCELED，待布局完成再滚动到最新结果。
+     * 读取返回文案、明确状态及受限的可选 JPEG。RESULT_OK 表示子页已交付结果，判定由 FaceFlowContract.STATUS 提供。无数据返回时展示 CANCELED，待布局完成再滚动到最新结果。
      */
     private void onCameraResult(ActivityResult result) {
         Intent data = result.getData();
@@ -280,6 +302,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         }
     }
 
+    /** Offer playback once the child returns a saved file path. Skipping playback keeps the file. */
     private void askToPreviewVideo(String path) {
         AlertDialog prompt = new AlertDialog.Builder(this)
                 .setMessage(R.string.recognition_video_saved_prompt)
@@ -293,6 +316,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         prompt.show();
     }
 
+    /** Play the app-owned MP4 by absolute path and release the player when the dialog closes. */
     private void previewVideo(String path) {
         if (!new File(path).isFile()) {
             Toast.makeText(this, R.string.recognition_video_preview_failed, Toast.LENGTH_SHORT).show();
@@ -302,9 +326,9 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         container.setBackgroundColor(Color.BLACK);
         VideoView player = new VideoView(this);
         int heightDp = Math.min(300, getResources().getConfiguration().screenHeightDp / 2);
-        int height = Math.round(heightDp * getResources().getDisplayMetrics().density);
+        int heightPx = Math.round(heightDp * getResources().getDisplayMetrics().density);
         container.addView(player, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                height, Gravity.CENTER));
+                heightPx, Gravity.CENTER));
 
         AlertDialog preview = new AlertDialog.Builder(this)
                 .setTitle(R.string.recognition_video_preview)
@@ -326,6 +350,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         player.start();
     }
 
+    /** Delete the confirmed Face ID and its thumbnail off the UI thread, then reload the list. */
     private void confirmDeleteReference(String faceId) {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.search_ui_delete_title)
@@ -345,6 +370,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Render the latest status and independently show the terminal frame when one is available. */
     private void renderResult() {
         Bitmap frame = resultMessage == null ? null : resultPreview.bitmap;
         if (frame != null) {
@@ -372,10 +398,10 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
-        verification.save(state);
-        liveness.save(state);
-        state.putString("resultMessage", resultMessage);
-        state.putString("resultStatus", resultStatus);
+        verificationOptions.save(state);
+        livenessOptions.save(state);
+        state.putString(STATE_RESULT_MESSAGE, resultMessage);
+        state.putString(STATE_RESULT_STATUS, resultStatus);
         super.onSaveInstanceState(state);
     }
 
@@ -401,95 +427,103 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         private Bitmap bitmap;
     }
 
-    private static final FaceAction[] ACTION_ORDER = {
-            FaceAction.BLINK, FaceAction.MOUTH_OPEN, FaceAction.SHAKE_HEAD, FaceAction.NOD_HEAD
-    };
-
     /**
      * One mode's editable action/silent-liveness controls and saved draft prefix. Validate actions
      * before creating the immutable next-run Intent payload.
      *
      * 单个模式的动作/静默活体控件及状态草稿前缀；先校验动作，再创建固定的下一轮 Intent 参数。
      */
-    private final class Options {
-        final SwitchCompat silent, enabled;
-        final CheckBox[] choices;
-        final View root;
-        final boolean standalone;
-        final String statePrefix;
+    private static final class Options {
+        private final View panel;
+        private final boolean standaloneLiveness;
+        private final String statePrefix;
+        private final SwitchCompat silentSwitch;
+        private final SwitchCompat actionsSwitch;
+        private final CheckBox[] actionChoices;
 
-        Options(View root, boolean standalone, Bundle state, String prefix) {
-            this.root = root;
-            this.standalone = standalone;
-            statePrefix = prefix;
-            silent = root.findViewById(R.id.silentSwitch);
-            enabled = root.findViewById(R.id.actionsSwitch);
-            choices = new CheckBox[]{root.findViewById(R.id.blinkChoice), root.findViewById(R.id.mouthChoice),
-                    root.findViewById(R.id.shakeChoice), root.findViewById(R.id.nodChoice)};
-            if (standalone) {
-                silent.setVisibility(View.GONE);
-                TextView description = root.findViewById(R.id.silentDescription);
+        /**
+         * @param panel controls for one card, with checkbox positions matching ACTION_ORDER
+         * @param standaloneLiveness whether passive liveness is mandatory for this card
+         * @param state saved draft state from the previous Activity instance, when available
+         * @param statePrefix unique Bundle key prefix for this card
+         */
+        Options(View panel, boolean standaloneLiveness, @Nullable Bundle state, String statePrefix) {
+            this.panel = panel;
+            this.standaloneLiveness = standaloneLiveness;
+            this.statePrefix = statePrefix;
+            silentSwitch = panel.findViewById(R.id.silentSwitch);
+            actionsSwitch = panel.findViewById(R.id.actionsSwitch);
+            actionChoices = new CheckBox[]{panel.findViewById(R.id.blinkChoice), panel.findViewById(R.id.mouthChoice),
+                    panel.findViewById(R.id.shakeChoice), panel.findViewById(R.id.nodChoice)};
+            if (standaloneLiveness) {
+                silentSwitch.setVisibility(View.GONE);
+                TextView description = panel.findViewById(R.id.silentDescription);
                 description.setText(R.string.recognition_standalone_silent_hint);
             }
             if (state != null) {
-                silent.setChecked(state.getBoolean(prefix + "silent", true));
-                enabled.setChecked(state.getBoolean(prefix + "enabled", enabled.isChecked()));
-                for (int i = 0; i < choices.length; i++) {
-                    choices[i].setChecked(state.getBoolean(prefix + i, i == 0 || i == 3));
+                silentSwitch.setChecked(state.getBoolean(statePrefix + "silent", true));
+                actionsSwitch.setChecked(state.getBoolean(statePrefix + "enabled", actionsSwitch.isChecked()));
+                for (int i = 0; i < actionChoices.length; i++) {
+                    FaceAction action = ACTION_ORDER[i];
+                    boolean selectedByDefault = action == FaceAction.BLINK || action == FaceAction.NOD_HEAD;
+                    actionChoices[i].setChecked(state.getBoolean(statePrefix + i, selectedByDefault));
                 }
             }
-            silent.setOnCheckedChangeListener((button, checked) -> render());
-            enabled.setOnCheckedChangeListener((button, checked) -> render());
-            for (CheckBox choice : choices) {
-                choice.setOnCheckedChangeListener((button, checked) -> render());
+            silentSwitch.setOnCheckedChangeListener((button, checked) -> renderOptions());
+            actionsSwitch.setOnCheckedChangeListener((button, checked) -> renderOptions());
+            for (CheckBox choice : actionChoices) {
+                choice.setOnCheckedChangeListener((button, checked) -> renderOptions());
             }
-            render();
+            renderOptions();
         }
 
+        /** Standalone liveness always includes the passive stage. */
         boolean silentEnabled() {
-            return standalone || silent.isChecked();
+            return standaloneLiveness || silentSwitch.isChecked();
         }
 
-        // Snapshot the ordered challenge. An enabled but empty challenge blocks launch.
+        /** Snapshot the challenge in display order. Empty means disabled, and null blocks an invalid launch. */
         @Nullable
         List<FaceAction> actionsForLaunch() {
-            if (!enabled.isChecked()) {
+            if (!actionsSwitch.isChecked()) {
                 return Collections.emptyList();
             }
             List<FaceAction> selected = new ArrayList<>();
-            for (int i = 0; i < choices.length; i++) {
-                if (choices[i].isChecked()) {
+            for (int i = 0; i < actionChoices.length; i++) {
+                if (actionChoices[i].isChecked()) {
                     selected.add(ACTION_ORDER[i]);
                 }
             }
             if (!selected.isEmpty()) {
                 return selected;
             }
-            root.findViewById(R.id.actionValidation).requestFocus();
+            panel.findViewById(R.id.actionValidation).requestFocus();
             return null;
         }
 
-        void render() {
-            boolean actionsEnabled = enabled.isChecked();
+        /** Keep the hint, validation message, and action choices in sync with the editable draft. */
+        private void renderOptions() {
+            boolean actionsEnabled = actionsSwitch.isChecked();
             boolean hasSelection = false;
-            for (CheckBox choice : choices) {
+            for (CheckBox choice : actionChoices) {
                 hasSelection |= choice.isChecked();
             }
-            root.findViewById(R.id.actionChoices).setVisibility(actionsEnabled ? View.VISIBLE : View.GONE);
-            root.findViewById(R.id.actionValidation)
+            panel.findViewById(R.id.actionChoices).setVisibility(actionsEnabled ? View.VISIBLE : View.GONE);
+            panel.findViewById(R.id.actionValidation)
                     .setVisibility(actionsEnabled && !hasSelection ? View.VISIBLE : View.GONE);
-            TextView hint = root.findViewById(R.id.optionsHint);
+            TextView hint = panel.findViewById(R.id.optionsHint);
             hint.setVisibility(actionsEnabled ? View.GONE : View.VISIBLE);
             if (!actionsEnabled) {
                 hint.setText(silentEnabled() ? R.string.recognition_passive_hint : R.string.recognition_identity_hint);
             }
         }
 
+        /** Persist this card's draft under its own Bundle key prefix. */
         void save(Bundle state) {
-            state.putBoolean(statePrefix + "silent", silent.isChecked());
-            state.putBoolean(statePrefix + "enabled", enabled.isChecked());
-            for (int i = 0; i < choices.length; i++) {
-                state.putBoolean(statePrefix + i, choices[i].isChecked());
+            state.putBoolean(statePrefix + "silent", silentSwitch.isChecked());
+            state.putBoolean(statePrefix + "enabled", actionsSwitch.isChecked());
+            for (int i = 0; i < actionChoices.length; i++) {
+                state.putBoolean(statePrefix + i, actionChoices[i].isChecked());
             }
         }
     }

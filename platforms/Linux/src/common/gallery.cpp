@@ -168,9 +168,11 @@ std::string jsonQuote(const std::string& value) {
 
 std::vector<GalleryEntry> readResults(HiFaceSearchResultsHandle results) {
     std::vector<GalleryEntry> entries;
-    for (uint32_t i = 0; i < hiface_search_results_count_v1(results); ++i) {
+    for (uint32_t i = 0; ; ++i) {
         HiFaceSearchEntryV1 row{}; row.struct_size = sizeof(row); float score = 0;
-        check(hiface_search_results_get_v1(results, i, &row, &score), "read gallery entry");
+        const auto status = hiface_search_results_get_v1(results, i, &row, &score);
+        if (status == HIFACE_STATUS_NOT_FOUND) break;
+        check(status, "read gallery entry");
         entries.push_back({row.face_id, row.feature_text ? std::string(row.feature_text, row.feature_text_length) : "",
             row.group ? row.group : "", row.tag ? row.tag : "", row.update_time_ms, score});
     }

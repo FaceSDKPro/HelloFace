@@ -179,7 +179,9 @@ typedef struct HiFaceSearchFeatureEntryV1 {
 
 /**
  * 打开/新建 SDK 人脸库；path 是非空 UTF-8 文件路径。
- * 单库最多 HIFACE_SEARCH_MAX_ENTRIES 条，使用当前 HiFace 特征空间；其他模型的同维度特征不能混用。
+ * 新增后单库不得超过 HIFACE_SEARCH_MAX_ENTRIES 条，越界返回 HIFACE_STATUS_GALLERY_FULL 并回滚整批。
+ * 已超量的库仍可搜索、更新已有 ID，不自动删减。证书显式签发的更严格容量约束仍适用。
+ * 使用当前 HiFace 特征空间，其他模型的同维度特征不能混用。
  * 父目录由宿主创建，建议应用私有目录；照片、特征的保护与删除由应用负责。
  * 同一 handle 的操作内部串行化；与推理 session 无共享锁。所有操作同步，应在工作线程调用。
  * 失败时 *out_database 为 NULL；已有非本 SDK 库或较新版本拒绝打开，不覆盖或自动迁移。
@@ -190,6 +192,7 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_open_v1(
 HIFACE_API void HIFACE_CALL hiface_search_close_v1(HiFaceSearchDatabaseHandle database);
 /**
  * 原子批量新增；任何重复 ID（含批内重复）使整批以 ALREADY_EXISTS 回滚。
+ * 新增后超过 HIFACE_SEARCH_MAX_ENTRIES 条时返回 HIFACE_STATUS_GALLERY_FULL。
  * count 为 1..HIFACE_SEARCH_MAX_BATCH_ENTRIES；entries 及成员仅借用到返回。
  * NULL tag/group 写为空串；各批独立提交。
  */
@@ -198,6 +201,7 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_insert_v1(
 
 /**
  * 原子批量 upsert，faceID 为全库主键，同 ID 最后一次输入生效。任一失败整批回滚。
+ * 净增后超过 HIFACE_SEARCH_MAX_ENTRIES 条时返回 HIFACE_STATUS_GALLERY_FULL。
  * entries 是结构体指针数组，输入及成员仅借用到返回，count 为 1..HIFACE_SEARCH_MAX_BATCH_ENTRIES。
  * NULL tag/group 写为空串；大库分批导入、各批独立提交，全部完成后按实际 group/tag 范围 warm_up 一次。
  */
@@ -235,6 +239,7 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_list_features_v1(
 /**
  * 仅加载指定 group/tag 范围，过滤语义同 count；每个句柄只缓存一个范围，切换时释放旧容量并重读。
  * 同范围的本句柄少量变动增量更新；外部提交自动重读当前范围。仅校验所选范围的特征。
+ * 所选范围超过 HIFACE_SEARCH_MAX_ENTRIES 条时，预热只逐行校验，查询逐行比对且不截断。
  */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_warm_up_v1(
         HiFaceSearchDatabaseHandle database, const char* group, const char* tag);
@@ -255,10 +260,12 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_query_v1(
         HiFaceSearchDatabaseHandle database, const float* embedding, uint32_t embedding_count,
         const char* group, const char* tag, uint32_t top_k, float threshold,
         HiFaceSearchResultsHandle* out_results);
-/** 不可变结果独立于 database 生命周期；NULL 返回 0。 */
+/** 不可变结果独立于 database 生命周期。NULL 或授权失败返回 0，需区分空结果时直接用 get。 */
 HIFACE_API uint32_t HIFACE_CALL hiface_search_results_count_v1(HiFaceSearchResultsHandle results);
 /**
  * out_entry.struct_size 必须有效。返回的字符串/特征指针借用到 results_destroy，宿主不得写入。
+ * 从 index=0 顺序读取。恰好读到末尾（含空结果）返回 NOT_FOUND，越过末尾返回 INVALID_ARGUMENT。
+ * 受限结果每次读取均先复核授权。授权失败返回原始状态，调用方须丢弃本次已读的部分结果。
  * get/list 的 score 为 0，只有 query 的 score 有相似度含义。失败清零有效的输出字段。
  */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_results_get_v1(
@@ -870,7 +877,7 @@ HIFACE_API uint64_t HIFACE_CALL hiface_search_local_revision_v1(HiFaceSearchData
  * One batch at a time: prepare -> read detection geometry -> resolve (outside engine lock)
  * -> complete -> read final state -> destroy. Stop invalidates outstanding batches.
  * Destroying an unfinished batch releases admission; it is safe after Session destruction.
- * Continuous search admits at most one frame per 100 ms; skipped frames return FRAME_SKIPPED.
+ * Continuous search targets at most 20 frames per second; skipped frames return FRAME_SKIPPED.
  * All timestamps use a monotonic millisecond clock; resolve includes elapsed I/O.
  * Bounds are rotated, unmirrored image pixels. No cross-frame identity tracking.
  */
@@ -885,13 +892,15 @@ typedef struct HiFaceSearchCameraConfigV1 {
     uint32_t timeout_ms; /* 1000..3000; default 3000 */
     const char* group; /* null/empty = unrestricted, otherwise exact */
     const char* tag;
+    float rgb_liveness_threshold; /* 0 = default 0.90, otherwise [0.80, 0.99]. Only used with need_liveness. */
+    uint32_t return_frame_jpeg; /* 0 = no scene (default), 1 = permit explicit terminal frame/JPEG copy */
 } HiFaceSearchCameraConfigV1;
 typedef struct HiFaceSearchCameraFaceV1 {
     float x, y, width, height;
     uint32_t has_similarity;
     float similarity;
-    uint32_t threshold_passed; /* similarity only; SPOOF_DETECTED still rejects the overall result */
-    char face_id[HIFACE_SEARCH_MAX_TEXT_BYTES + 1u]; /* empty unless similarity passes; may exist with liveness rejection; UTF-8 */
+    uint32_t threshold_passed; /* always zero on liveness rejection */
+    char face_id[HIFACE_SEARCH_MAX_TEXT_BYTES + 1u]; /* empty unless all enabled checks pass; UTF-8 */
     char group[HIFACE_SEARCH_MAX_TEXT_BYTES + 1u];
     char tag[HIFACE_SEARCH_MAX_TEXT_BYTES + 1u];
     /* Detection adapter data; not repeated in the public Android search DTO. */
@@ -937,7 +946,7 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_batch_read_v1(
  * Call before submitting another camera frame or stopping.
  * No history is retained; a stale/nonterminal batch returns INVALID_STATE, never another frame.
  * Null output with zero capacity queries size (RESOURCE_EXHAUSTED); outputs are zero on failure.
- * Business rejection also supports a best-effort scene. Existing result layouts are unchanged. */
+ * Both copy APIs require return_frame_jpeg=1, otherwise INVALID_STATE. Rejection supports a best-effort scene. */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_search_copy_frame_v1(
         HiFaceSessionHandle session, HiFaceSearchBatchHandle batch, uint8_t* out_rgba, size_t capacity,
         uint32_t* out_width, uint32_t* out_height);

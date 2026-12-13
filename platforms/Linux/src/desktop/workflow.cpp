@@ -18,15 +18,18 @@ namespace {
 // Core owns the full frame until stop(). Copy it once for the optional result preview.
 std::shared_ptr<const Image> copyFlowFrame(HiFaceSessionHandle session) {
     uint32_t width = 0, height = 0;
-    if (hiface_session_face_flow_copy_frame_v1(session, nullptr, 0, &width, &height) != HIFACE_STATUS_RESOURCE_EXHAUSTED ||
+    const auto probe = hiface_session_face_flow_copy_frame_v1(session, nullptr, 0, &width, &height);
+    checkFrameAccess(probe);
+    if (probe != HIFACE_STATUS_RESOURCE_EXHAUSTED ||
         width == 0 || height == 0 || width > 720 || height > 720) return {};
+    std::shared_ptr<Image> frame;
     try {
-        auto frame = std::make_shared<Image>(Image{static_cast<int>(width), static_cast<int>(height),
+        frame = std::make_shared<Image>(Image{static_cast<int>(width), static_cast<int>(height),
             std::vector<uint8_t>(size_t(width) * height * 4)});
-        if (hiface_session_face_flow_copy_frame_v1(session, frame->rgba.data(), frame->rgba.size(), &width, &height) == HIFACE_STATUS_OK)
-            return frame;
-    } catch (const std::bad_alloc&) {} // An unavailable preview must not change the outcome.
-    return {};
+    } catch (const std::bad_alloc&) { return {}; }
+    const auto status = hiface_session_face_flow_copy_frame_v1(session, frame->rgba.data(), frame->rgba.size(), &width, &height);
+    checkFrameAccess(status);
+    return status == HIFACE_STATUS_OK ? frame : nullptr;
 }
 std::string score(float value) { std::ostringstream out; out << std::fixed << std::setprecision(3) << value; return out.str(); }
 const char* actionInstruction(HiFaceFlowActionV1 action) {
@@ -41,11 +44,12 @@ const char* actionInstruction(HiFaceFlowActionV1 action) {
 std::string stage(HiFaceFlowStageV1 value) {
     switch (value) {
         case HIFACE_STAGE_MULTIPLE_FACES: return "One person at a time";
+        case HIFACE_STAGE_FACE_TOO_LARGE: return "Move back a little";
         case HIFACE_STAGE_FACE_TOO_SMALL: return "Move closer to the camera";
         case HIFACE_STAGE_FACE_NOT_FRONTAL: return "Face the camera";
-        case HIFACE_STAGE_HOLD_STILL: return "Hold still";
+        case HIFACE_STAGE_HOLD_STILL:
+        case HIFACE_STAGE_FACE_UNSTABLE: return "Hold still";
         case HIFACE_STAGE_FACE_FORWARD: return "Look straight ahead";
-        case HIFACE_STAGE_FACE_UNSTABLE: return "Keep your face steady";
         default: return "Place your face inside the circle";
     }
 }
@@ -121,7 +125,7 @@ bool imageExtension(std::filesystem::path file) {
 FaceWorkflow::FaceWorkflow(const std::string&, const std::string& database)
     : database_(database.c_str()), data_directory_(std::filesystem::path(database).has_parent_path()
         ? std::filesystem::path(database).parent_path() : std::filesystem::path(".")) {
-    loadBaseModels(session_);
+    loadModels(session_, 0);
     captured_database_ = std::make_unique<Database>((data_directory_ / "captured-faces.db").c_str());
     loadCapturedFaces();
     recount();
@@ -201,7 +205,7 @@ void FaceWorkflow::selectCapturedReference(const std::string& id) {
     check(hiface_feature_decode_text_v1(row.feature.c_str(), row.feature.size(), feature.data(), feature.size()), "decode captured reference");
     atomicWrite((data_directory_ / "reference.hf1").string(), std::string(HIFACE_FEATURE_SPACE_ID) + '\n' + row.id + '\n' + row.feature + "\ncaptured\n");
     reference_ = feature; reference_id = row.id; has_reference_ = true; reference_from_captured_ = true; aligned_preview.reset();
-    status = "Reference selected: " + row.id;
+    status = "Reference selected";
 }
 void FaceWorkflow::deleteCapturedReference(const std::string& id) {
     uint64_t deleted = 0;
@@ -261,7 +265,8 @@ void FaceWorkflow::selectReference(const std::string& id) {
     //
     // 原样保留 Q7 文本，不对已有 HF1 再次量化。
     atomicWrite((data_directory_ / "reference.hf1").string(), std::string(HIFACE_FEATURE_SPACE_ID) + '\n' + row.id + '\n' + row.feature + '\n');
-    reference_ = feature; reference_id = row.id; has_reference_ = true; reference_from_captured_ = false; aligned_preview.reset(); status = "Reference selected: " + id;
+    reference_ = feature; reference_id = row.id; has_reference_ = true; reference_from_captured_ = false; aligned_preview.reset();
+    status = "Reference selected";
 }
 void FaceWorkflow::clearReference() {
     stop(); std::filesystem::remove(data_directory_ / "reference.hf1");
@@ -280,7 +285,9 @@ void FaceWorkflow::startFlow(char mode) {
     stop();
     // Standalone liveness needs the passive model even with an empty action list.
     const bool passive_liveness = liveness || (verification && settings_.verification_liveness);
-    loadModels(session_, "", passive_liveness);
+    loadModels(session_, HIFACE_LINUX_LOAD_LANDMARKS | (liveness ? 0u : HIFACE_LINUX_LOAD_FEATURE)
+            | (passive_liveness ? HIFACE_LINUX_LOAD_RGB_LIVENESS : 0u));
+    detailed_detection_ready_ = true;
 
     HiFaceFlowConfigV1 config{};
     config.struct_size = sizeof(config);
@@ -307,6 +314,10 @@ void FaceWorkflow::startFlow(char mode) {
         config.verification_reference = reference_.data();
         config.verification_reference_count = reference_.size();
     }
+    // For optional media in liveness or verification, call hiface_session_face_flow_start_with_media_v1.
+    // Set record_video to 1 for recording. For encryption, pass the backend-issued session ID and key
+    // with their byte lengths. site is reserved and currently requires a non-empty UTF-8 placeholder
+    // such as "reserved". For recording alone, pass null pointers and zero lengths for the encryption inputs.
     check(hiface_session_face_flow_start_v1(session_.handle, &config, monotonicMilliseconds()), "start flow");
     mode_ = mode;
     status = "Look at the camera and hold still";
@@ -324,7 +335,7 @@ void FaceWorkflow::action(char key) {
 
     stop();
     const bool passive_liveness = settings_.search_liveness && !settings_.search_multi;
-    loadModels(session_, "", passive_liveness);
+    loadModels(session_, HIFACE_LINUX_LOAD_FEATURE | (passive_liveness ? HIFACE_LINUX_LOAD_RGB_LIVENESS : 0u));
     // Warm the same group/tag scope the continuous search will use.
     check(hiface_search_warm_up_v1(database_.handle, settings_.group.c_str(), settings_.tag.c_str()), "warm search scope");
     HiFaceSearchCameraConfigV1 config{};
@@ -334,6 +345,8 @@ void FaceWorkflow::action(char key) {
     config.need_liveness = passive_liveness;
     // Camera search requires the identity score to meet the configured threshold (0.80 by default).
     config.threshold = settings_.search_threshold;
+    config.rgb_liveness_threshold = settings_.rgb_liveness_threshold;
+    config.return_frame_jpeg = settings_.return_frame_jpeg;
     config.timeout_ms = settings_.search_timeout;
     config.interval_ms = settings_.search_interval;
     config.group = settings_.group.c_str();
@@ -348,13 +361,22 @@ void FaceWorkflow::finishFlow() {
     HiFaceFlowMediaV1 media{};
     auto release = std::unique_ptr<HiFaceFlowMediaV1, decltype(&hiface_flow_media_release_v1)>(
         &media, hiface_flow_media_release_v1);
-    check(hiface_session_face_flow_copy_result_with_media_v1(session_.handle, &result, feature.data(),
-        feature.size(), preview.data(), preview.size(), nullptr, 0, &media), "copy flow result");
+    // When encryption is enabled, replace nullptr and 0 with an envelope buffer of
+    // HIFACE_RESULT_ENVELOPE_BUFFER_BYTES and its size. Read media.video_mp4 before releasing media.
     const char finished_mode = mode_;
     const bool verification = finished_mode == 'V', liveness = finished_mode == 'L';
     const bool guided_capture = finished_mode == 'C' || finished_mode == 'E';
-    // Enrollment uses the aligned preview and JPEG; only recognition cards need an extra RGBA image.
-    auto frame = verification || liveness ? copyFlowFrame(session_.handle) : nullptr;
+    std::shared_ptr<const Image> frame;
+    try {
+        check(hiface_session_face_flow_copy_result_with_media_v1(session_.handle, &result, feature.data(),
+            feature.size(), preview.data(), preview.size(), nullptr, 0, &media), "copy flow result");
+        // Enrollment uses the aligned preview and JPEG; only recognition cards need an extra RGBA image.
+        if (verification || liveness) frame = copyFlowFrame(session_.handle);
+    } catch (...) {
+        // Cleanup must preserve the original failure for the UI.
+        try { stop(); } catch (...) {}
+        throw;
+    }
     // Always release the completed Core flow, including when a later disk write fails.
     //
     // 即使后续磁盘写入失败，也必须释放已经结束的 Core 流程。
@@ -411,7 +433,7 @@ void FaceWorkflow::previewComparisonPhoto(bool first, const std::string& path, c
         return; // Android retains the previous photo/feature when the picker fails.
     }
     Feature feature{}; std::string failure;
-    try { loadModels(session_, "", false); feature = captureFeature(session_, *photo); }
+    try { loadModels(session_, HIFACE_LINUX_LOAD_FEATURE); feature = captureFeature(session_, *photo); }
     catch (const DemoError& error) {
         failure = accessMessage(error.status);
         if (failure.empty()) failure = error.message;
@@ -432,16 +454,17 @@ std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool comp
         const auto& face = result.faces[i];
         if (!std::isfinite(face.x) || !std::isfinite(face.y) || !std::isfinite(face.width) ||
             !std::isfinite(face.height) || face.width <= 0 || face.height <= 0) continue;
-        const bool rejected = completed && (result.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED ||
-            result.end_reason == HIFACE_SEARCH_END_TIMEOUT);
+        const bool spoof = completed && result.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED;
+        const bool rejected = spoof || (completed && result.end_reason == HIFACE_SEARCH_END_TIMEOUT);
         const bool matched = completed && result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND &&
             face.threshold_passed && face.face_id[0];
         Box box{face.x, face.y, face.width, face.height, multi_search ? "" : "Searching...", matched, {}};
         if (matched) box.face_id.assign(face.face_id, strnlen(face.face_id, sizeof(face.face_id)));
-        if (completed && face.has_similarity && std::isfinite(face.similarity)) box.similarity = face.similarity;
+        if (completed && !spoof && face.has_similarity && std::isfinite(face.similarity)) box.similarity = face.similarity;
         if (completed && result.has_liveness_score && std::isfinite(result.liveness_score)) box.liveness = result.liveness_score;
         box.search_mark = matched ? SearchMark::Matched : rejected ? SearchMark::Rejected : SearchMark::Pending;
         if (result.progress == HIFACE_SEARCH_STAGE_EMPTY_GALLERY) box.label = "Empty gallery";
+        else if (result.progress == HIFACE_SEARCH_STAGE_FACE_TOO_LARGE) box.label = "Move back a little";
         else if (result.progress == HIFACE_SEARCH_STAGE_FACE_TOO_SMALL) box.label = "Move closer";
         if (matched) {
             std::ostringstream caption;
@@ -451,10 +474,10 @@ std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool comp
             box.label = caption.str();
         }
         else if (rejected || (completed && face.has_similarity && !face.threshold_passed)) {
-            box.label = "Unknown"; box.search_mark = SearchMark::Rejected;
+            box.label = spoof ? "Liveness failed" : "Unknown"; box.search_mark = SearchMark::Rejected;
         }
-        if (!box.label.empty() && !matched && completed && face.has_similarity && std::isfinite(face.similarity))
-            box.label += " " + score(face.similarity);
+        if (!box.label.empty() && !matched && box.similarity)
+            box.label += " " + score(*box.similarity);
         boxes.push_back(std::move(box));
     }
     return boxes;
@@ -473,13 +496,17 @@ bool FaceWorkflow::process(const CameraFrame& input) {
         check(hiface_session_search_complete_v1(session_.handle, raw), "complete camera search");
         HiFaceSearchCameraResultV1 result{}; result.struct_size = sizeof(result);
         check(hiface_search_batch_read_v1(raw, &result), "read camera search");
-        if (result.end_reason != HIFACE_SEARCH_END_NONE)
+        if (settings_.return_frame_jpeg && result.end_reason != HIFACE_SEARCH_END_NONE)
             search_frame_image = copySearchFrameImage(session_.handle, raw, result.frame_id);
         boxes = searchBoxes(result, true, settings_.search_multi);
         status = cameraSearchStatus(result, settings_.search_multi);
     } else {
         std::array<HiFaceFaceV1, HIFACE_MAX_FACES> faces{};
         HiFaceFrameResultV1 result{}; result.struct_size = sizeof(result); result.faces = faces.data(); result.capacity = faces.size();
+        if (settings_.detailed && !detailed_detection_ready_) {
+            loadBaseModels(session_);
+            detailed_detection_ready_ = true;
+        }
         HiFaceDetectionRequestV1 request{sizeof(request), HIFACE_C_API_VERSION_V1, settings_.detection_faces, settings_.detailed ? 1u : 0u};
         HiFaceFlowEventV1 event{}; event.struct_size = sizeof(event);
         const auto processed = hiface_session_process_camera_yuv420_v1(session_.handle, &frame, &request, begin, &result, &event);
@@ -525,13 +552,17 @@ void FaceWorkflow::imageOperation(const std::string& operation, const std::strin
     stop();
     if (operation == "detect") {
         std::array<HiFaceFaceV1, HIFACE_MAX_FACES> faces{};
+        if (settings_.detailed && !detailed_detection_ready_) {
+            loadBaseModels(session_);
+            detailed_detection_ready_ = true;
+        }
         HiFaceDetectionRequestV1 request{sizeof(request), HIFACE_C_API_VERSION_V1, settings_.detection_faces, settings_.detailed ? 1u : 0u};
         HiFaceFrameResultV1 result{}; result.struct_size = sizeof(result); result.faces = faces.data(); result.capacity = faces.size();
         check(hiface_session_process_rgba_v1(session_.handle, selected_image->rgba.data(), selected_image->rgba.size(), selected_image->width, selected_image->height, &request, &result), "detect image");
         image_first=std::move(selected_image);image_second.reset();aligned_preview.reset();image_matches.clear();
         boxes = detectionBoxes(faces.data(), result.count); status = "Photo faces: " + std::to_string(result.count); return;
     }
-    loadModels(session_, "", false);
+    loadModels(session_, HIFACE_LINUX_LOAD_FEATURE);
     std::vector<uint8_t> preview;
     const auto feature = operation == "search" ? captureFeature(session_, *selected_image, &preview)
                                                : captureEnrollmentPhoto(session_, *selected_image, &preview);
@@ -563,7 +594,7 @@ void FaceWorkflow::searchPhoto(const std::string& path, const std::function<bool
     const auto begin = monotonicMilliseconds();
     auto image = std::make_shared<Image>(readSearchImage(path.c_str()));
     if (cancelled && cancelled()) return;
-    loadModels(session_, "", false);
+    loadModels(session_, HIFACE_LINUX_LOAD_FEATURE);
     auto report = std::make_shared<ImageSearchReport>(searchImage(session_, database_, *image, cancelled));
     if (report->cancelled || (cancelled && cancelled())) return;
     search_photo = std::move(image); photo_search = std::move(report); search_photo_path = path;
@@ -613,7 +644,7 @@ void FaceWorkflow::startImport(const std::string& path, bool images, const std::
     import_entries_.clear(); import_images_.clear(); import_total = import_saved = import_failed = import_processed = 0;
     importing_images_ = images; import_group_ = group;
     if (images) {
-        loadModels(session_, "", false);
+        loadModels(session_, HIFACE_LINUX_LOAD_FEATURE);
         require(std::filesystem::is_directory(path), "Select a local image directory");
         for (const auto& file : std::filesystem::directory_iterator(path)) if (file.is_regular_file() && imageExtension(file.path())) {
             require(import_images_.size() < HIFACE_SEARCH_MAX_ENTRIES, "Image directory exceeds 50000 entries"); import_images_.push_back(file.path());
