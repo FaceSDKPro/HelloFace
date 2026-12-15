@@ -1,6 +1,6 @@
 **English** | [简体中文](API.zh-CN.md)
 
-# HiFace iOS 0.8.40 SDK API Guide
+# HiFace iOS 0.8.41 SDK API Guide
 
 ## Quick start
 
@@ -106,6 +106,8 @@ The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Stan
 Open an independent library with `HiFaceSDK.openSearchDatabase()`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search` to query by a face feature. `entries` / `recentEntries` returns metadata, and `featureEntries` pages through records with features. Close an explicitly opened library when finished. Call methods on the database actor with `try await` where required.
 
 A library holds at most 50,000 records. A batch succeeds or rolls back as a whole; the last duplicate ID in the batch wins. `contains(faceID:)` reports existence, `entry(faceID:)` throws `.notFound` if absent, and `delete(faceID:)` reports whether a record was removed.
+
+`deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
 
 Pagination uses `offset` from 0 through `Int32.max` (default 0) and `limit` from 1–1,000 (default 100). `entries` and `featureEntries` sort by Face ID; `recentEntries` sorts newest first. `updateTimeMilliseconds` uses Unix milliseconds; the default 0 selects the current time and negative values are invalid. For `updateMetadata`, nil preserves and empty clears a group or tag; supply at least one. Use `await database.close()` to close the connection; closing the SDK does not close independently opened connections.
 

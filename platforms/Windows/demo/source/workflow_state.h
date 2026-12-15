@@ -15,7 +15,7 @@ public:
     std::vector<std::string> ids() const {
         std::vector<std::string> result;
         for (uint32_t offset = 0;;) {
-            const auto page = database_.list(offset, 1000);
+            const auto page = database_.list(offset, 1000, "", "", false, true);
             for (const auto& person : page) result.push_back(person.id);
             if (page.size() < 1000) break;
             offset += static_cast<uint32_t>(page.size());
@@ -26,7 +26,9 @@ public:
     void save(const std::string& raw_id, const std::string& feature) {
         const auto id = normalizeMetadata(raw_id);
         EnrollmentDraft::validateMetadata(id, "", ""); decodeFeature(feature);
-        database_.save({{id, "", "", feature, 0}}, true);
+        // Keep the original enrollment time when replacing a reference.
+        const auto enrolled = database_.contains(id) ? database_.get(id).updated : 0;
+        database_.save({{id, "", "", feature, enrolled}}, true);
     }
     bool remove(const std::string& raw_id) { return database_.remove(normalizeMetadata(raw_id)) != 0; }
 private:

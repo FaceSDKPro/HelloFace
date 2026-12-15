@@ -179,10 +179,9 @@ std::vector<GalleryEntry> readResults(HiFaceSearchResultsHandle results) {
     return entries;
 }
 std::vector<GalleryEntry> listGallery(Database& db, const std::string& group, const std::string& tag,
-        uint32_t offset, uint32_t limit, bool features) {
+        uint32_t offset, uint32_t limit, decltype(&hiface_search_list_v1) query) {
     HiFaceSearchResultsHandle raw = nullptr;
-    const auto fn = features ? hiface_search_list_features_v1 : hiface_search_list_v1;
-    check(fn(db.handle, group.c_str(), tag.c_str(), offset, limit, &raw), "list gallery");
+    check(query(db.handle, group.c_str(), tag.c_str(), offset, limit, &raw), "list gallery");
     SearchResults owned(raw, hiface_search_results_destroy_v1); return readResults(raw);
 }
 GalleryEntry getEntry(Database& db, const std::string& id) {
@@ -247,7 +246,7 @@ void exportFeatureFile(Database& db, const std::string& path, const std::string&
     // 调用方串行修改数据库，以保持分页导出一致。
     std::ostringstream body; uint32_t total = 0;
     for (uint32_t offset = 0;;) {
-        const auto rows = listGallery(db, group, tag, offset, 500, true);
+        const auto rows = listGallery(db, group, tag, offset, 500, hiface_search_list_features_v1);
         for (const auto& row : rows) {
             if (total++) body << ",\n";
             body << "    {\"faceId\":" << jsonQuote(row.id) << ",\"feature\":" << jsonQuote(row.feature)

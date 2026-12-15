@@ -17,6 +17,7 @@ struct RgbIrView {
     std::string guidance = "Waiting...";
     CameraSearchScores scores;
     std::shared_ptr<const CameraFrame> rgb;
+    uint64_t preview_sequence = 0, analysis_sequence = 0;
 };
 
 // Stable dual-camera route/title/help metadata shared by navigation and the dedicated search page.

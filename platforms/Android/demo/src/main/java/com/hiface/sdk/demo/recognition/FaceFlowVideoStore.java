@@ -1,11 +1,14 @@
 package com.hiface.sdk.demo.recognition;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructStat;
+import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -23,6 +26,21 @@ final class FaceFlowVideoStore {
     static File newDestination(Context context) {
         File directory = new File(context.getFilesDir(), "face-videos");
         return new File(directory, "HiFace-" + UUID.randomUUID() + ".mp4");
+    }
+
+    static boolean isRecording(Context context, File file) {
+        return new File(context.getFilesDir(), "face-videos").equals(file.getParentFile())
+                && RECORDING.matcher(file.getName()).matches() && file.isFile();
+    }
+
+    /** Grant the selected app temporary read access to this recording only. */
+    static Intent shareIntent(Context context, File video) {
+        if (!isRecording(context, video)) {
+            throw new IllegalArgumentException("Invalid recording");
+        }
+        Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".recordings", video);
+        return new Intent(Intent.ACTION_SEND).setType("video/mp4")
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     }
 
     /** Take ownership of the SDK descriptor. Publish the final path only after the entire copy closes. */

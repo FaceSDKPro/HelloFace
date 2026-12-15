@@ -46,6 +46,7 @@ struct ViewState {
     std::string device_time_utc;
     // Settings and search counters acknowledge UI requests. Preview and visual counters trigger redraws.
     uint64_t settings_attempt = 0, photo_search_generation = 0, preview_sequence = 0, visual_revision = 0;
+    uint64_t analysis_sequence = 0; // Completed calls, independent of face count and FPS resets.
     bool photo_search_busy = false, pending_enrollment = false;
     uint64_t enrollment_generation = 0;
     // C identifies a 1:1 reference, E identifies a search enrollment, and 0 means no capture.

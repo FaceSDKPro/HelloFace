@@ -18,6 +18,7 @@ HIFACE_DEMO_HOME=/home/hiface
 SELF=/etc/init.d/S99zzhiface-demo
 PIDFILE=/var/run/hiface-demo.pid
 WAIT_PIDFILE=/var/run/hiface-demo-wait.pid
+HEALTH_FILE=/run/hiface-search.health
 LOGFILE=/userdata/hiface-data/hiface-demo.log
 
 resolve_demo_runtime() {
@@ -59,6 +60,20 @@ camera_devices_ready() {
     fi
 }
 
+# Report paired search only while the managed process owns both main paths.
+# GPIO values and the configured boot page can outlive a camera transition.
+paired_search_active() {
+    demo_running || return 1
+    capture_pid=$(cat "$PIDFILE") || return 1
+    case "$capture_pid" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    capture_rgb=0 capture_ir=0
+    for fd in /proc/"$capture_pid"/fd/*; do
+        if [ "$fd" -ef /dev/v4l/by-path/platform-rkisp-vir1-video-index0 ]; then capture_rgb=1; fi
+        if [ "$fd" -ef /dev/v4l/by-path/platform-rkisp-vir0-video-index0 ]; then capture_ir=1; fi
+    done
+    [ "$capture_rgb$capture_ir" = 11 ] && [ "$(cat "$PIDFILE")" = "$capture_pid" ] && demo_running
+}
+
 prepare_runtime_storage() {
     # Optional deployment placement only: keep the stock SDK's exact product
     # identity and current-format database. Never migrate, replace or reset it.
@@ -84,10 +99,106 @@ prepare_runtime_storage() {
     [ "$runtime_source" -ef "$runtime_target" ]
 }
 
+# A shell can defer its TERM trap until a foreground sleep finishes. Waiting
+# on our own child lets the worker release the cameras promptly on 3A failure,
+# including while it is backing off after an unsuccessful launch.
+worker_delay() {
+    sleep "$1" &
+    delay_pid=$!
+    wait "$delay_pid" || :
+    delay_pid=
+}
+
+# Never source data written by the unprivileged Demo. A new file per launch
+# also prevents a previous process from keeping the new instance alive.
+prepare_search_health() {
+    watch_id=
+    watch_enabled=0
+    [ -n "${HEALTH_FILE:-}" ] || return 0
+    if rm -f "$HEALTH_FILE" && (umask 077; set -C; : > "$HEALTH_FILE") &&
+            chown hiface:users "$HEALTH_FILE"; then
+        watch_enabled=1
+    else
+        log "Search watchdog unavailable"
+    fi
+}
+
+read_search_health() {
+    [ -f "${HEALTH_FILE:-}" ] && [ ! -L "$HEALTH_FILE" ] || return 1
+    [ "$(wc -c <"$HEALTH_FILE")" -le 160 ] 2>/dev/null || return 1
+    IFS=' ' read -r health_pid health_mode health_epoch health_preview health_analysis health_tick extra <"$HEALTH_FILE" || return 1
+    [ -z "$extra" ] || return 1
+    case "$health_mode" in rgb|rgbir) ;; *) return 1;; esac
+    for number in "$health_pid" "$health_epoch" "$health_preview" "$health_analysis" "$health_tick"; do
+        case "$number" in ''|*[!0-9]*) return 1;; esac
+        [ "${#number}" -le 20 ] || return 1
+    done
+    case "$health_pid" in 0*|1) return 1;; esac
+    [ -r "$PIDFILE" ] && [ "$(cat "$PIDFILE")" = "$health_pid" ]
+}
+
+# Compare opaque 64-bit counters as strings. Only the kernel uptime in seconds
+# enters shell arithmetic. A delayed supervisor needs fresh observations.
+search_stalled() {
+    current_id=$health_pid:$health_mode:$health_epoch
+    if [ "${watch_id:-}" != "$current_id" ] || [ "$1" -lt "$watch_time" ] ||
+            [ $(( $1 - watch_time )) -gt 12 ]; then
+        watch_id=$current_id
+        preview_since=$1 analysis_since=$1 ui_since=$1
+    else
+        [ "$watch_preview" = "$health_preview" ] || preview_since=$1
+        [ "$watch_analysis" = "$health_analysis" ] || analysis_since=$1
+        [ "$watch_tick" = "$health_tick" ] || ui_since=$1
+    fi
+    watch_time=$1 watch_preview=$health_preview watch_analysis=$health_analysis watch_tick=$health_tick
+    if [ $(( $1 - ui_since )) -ge 20 ]; then stalled=ui
+    elif [ $(( $1 - preview_since )) -ge 20 ]; then stalled=preview
+    elif [ $(( $1 - analysis_since )) -ge 20 ]; then stalled=analysis
+    else return 1; fi
+}
+
+same_stalled_search() {
+    read_search_health && [ "$watch_id" = "$health_pid:$health_mode:$health_epoch" ] &&
+        [ "/proc/$health_pid/exe" -ef "$DEMO_RUNTIME/bin/hiface_desktop" ] &&
+        awk '/^TracerPid:/ { untraced=($2==0) } /^State:/ { live=($2 !~ /^[TtZ]$/) }
+             END { exit !(untraced && live) }' "/proc/$health_pid/status" || return 1
+    case "$stalled" in
+        ui) [ "$watch_tick" = "$health_tick" ];;
+        preview) [ "$watch_preview" = "$health_preview" ];;
+        analysis) [ "$watch_analysis" = "$health_analysis" ];;
+    esac
+}
+
+watch_search() {
+    if ! read_search_health; then watch_id=; return 0; fi
+    read -r uptime_seconds unused </proc/uptime || return 0
+    uptime_seconds=${uptime_seconds%%.*}
+    search_stalled "$uptime_seconds" || return 0
+    [ "$uptime_seconds" -ge "${watch_cooldown:-0}" ] && same_stalled_search || return 0
+    log "Search stalled for 20s: $stalled mode=$health_mode pid=$health_pid"
+    # Recheck the session before each signal. Never target a loader, a new
+    # process, a dialog or a database operation. No concurrent camera open.
+    same_stalled_search && kill -TERM "$health_pid" || return 0
+    watch_cooldown=$((uptime_seconds + 60))
+    resume_search=1
+    [ "$health_mode" != rgbir ] || resume_search=rgbir
+    for unused in 1 2 3 4 5; do
+        demo_running || break
+        worker_delay 1
+    done
+    if demo_running && same_stalled_search; then
+        log "Search did not exit, stopping managed pid=$health_pid"
+        same_stalled_search && kill -KILL "$health_pid" || return 0
+        worker_delay 1
+    fi
+    if ! demo_running; then HIFACE_START_SEARCH=$resume_search; fi
+    watch_id=
+}
+
 launch_demo() {
     ulimit -c 0
     # rkaiq exists before it queues the first ISP parameter buffers.
-    sleep 2
+    worker_delay 2
     # sysfs ownership is lost at reboot. Prepare both lights for the whole App,
     # including entering dual-camera search later from the normal home page.
     # Preparation leaves every lamp off; the search worker owns on/off requests.
@@ -126,6 +237,7 @@ launch_demo() {
             log "WARNING: backlight access unavailable; search still throttles processing"
         fi
     fi
+    prepare_search_health
     log "Starting $DEMO_DIR as hiface (boot $(cat /proc/sys/kernel/random/boot_id))"
     start-stop-daemon -S -q -b -m -p "$PIDFILE" \
         -c hiface:users -d "$HIFACE_DEMO_HOME" -O "$LOGFILE" -x /usr/bin/env -- \
@@ -133,13 +245,14 @@ launch_demo() {
         HIFACE_DISPLAY_MODE=embedded HIFACE_RGBIR_WIDE_RGB_DEVICE=/dev/video31 \
         HIFACE_RGBIR_WIDE_IR_DEVICE=/dev/v4l/by-path/platform-rkisp-vir0-video-index0 \
         HIFACE_RGBIR_CAPTURE_720P="$HIFACE_RGBIR_CAPTURE_720P" \
+        HIFACE_SEARCH_WATCHDOG="$watch_enabled" \
         HIFACE_START_SEARCH="$HIFACE_START_SEARCH" HIFACE_RGBIR_STATS="$HIFACE_RGBIR_STATS" \
         HIFACE_IR_DIAGNOSTICS="$HIFACE_IR_DIAGNOSTICS" \
         HIFACE_CPU_THREADS=2 HIFACE_MOUSE_CURSOR=software HIFACE_FIXED_CAMERA_DEVICE=/dev/video31 \
         HIFACE_DISPLAY_ROTATE="$HIFACE_DISPLAY_ROTATE" HIFACE_CAMERA_ROTATE="$HIFACE_CAMERA_ROTATE" HIFACE_PREVIEW_DEVICE=/dev/video32 \
         HIFACE_PREVIEW_WIDTH=1280 HIFACE_PREVIEW_HEIGHT=720 HIFACE_PREVIEW_OUTPUT_WIDTH=576 \
         HIFACE_PREVIEW_OUTPUT_HEIGHT=1024 $light_env "$DEMO_DIR/run-demo.sh" /dev/video31 || return 1
-    sleep 3
+    worker_delay 3
     demo_running || return 1
     log "Demo running, PID $(cat "$PIDFILE")"
 }
@@ -152,17 +265,29 @@ lights_off() {
 
 wait_start() {
     trap '[ "$(cat "$WAIT_PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$WAIT_PIDFILE"' EXIT
-    trap 'exit 0' INT TERM
+    delay_pid=
+    trap '[ -z "$delay_pid" ] || kill "$delay_pid" 2>/dev/null; exit 0' INT TERM
     previous_reason=""
     retry_delay=5
+    # A 3A recovery may restore an active paired search once. Ordinary boots
+    # and subsequent launches continue to use the configured startup page.
+    boot_search=$HIFACE_START_SEARCH
+    if [ "${1:-}" = rgbir ]; then HIFACE_START_SEARCH=rgbir; fi
     while :; do
         if demo_running; then
             retry_delay=5
             previous_reason=""
-            sleep 5
+            watch_search
+            demo_running || continue
+            worker_delay 5
             continue
         fi
         if [ -e "$PIDFILE" ]; then
+            # Preserve the last armed page after an unexpected exit too.
+            if read_search_health; then
+                HIFACE_START_SEARCH=1
+                [ "$health_mode" != rgbir ] || HIFACE_START_SEARCH=rgbir
+            fi
             lights_off
             rm -f "$PIDFILE"
         fi
@@ -178,6 +303,7 @@ wait_start() {
         elif [ ! -S /tmp/.X11-unix/X0 ]; then
             reason="Waiting for X display :0"
         elif launch_demo; then
+            HIFACE_START_SEARCH=$boot_search
             retry_delay=5
             continue
         else
@@ -187,7 +313,7 @@ wait_start() {
             log "$reason"
             previous_reason=$reason
         fi
-        sleep "$retry_delay"
+        worker_delay "$retry_delay"
         retry_delay=$((retry_delay * 2))
         [ "$retry_delay" -le 60 ] || retry_delay=60
     done
@@ -208,7 +334,7 @@ start() {
     worker_running && return 0
     rm -f "$WAIT_PIDFILE"
     # Waiting in the background keeps the rest of the boot/shutdown usable.
-    start-stop-daemon -S -q -b -m -p "$WAIT_PIDFILE" -x /bin/sh -- "$SELF" wait-start
+    start-stop-daemon -S -q -b -m -p "$WAIT_PIDFILE" -x /bin/sh -- "$SELF" wait-start "${1:-}"
 }
 
 stop() {
@@ -223,6 +349,11 @@ stop() {
             return 1
         fi
     fi
+    watch_id=
+    if [ "${1:-}" = recovery ] && read_search_health; then
+        watch_id=$health_pid:$health_mode:$health_epoch
+        stalled=ui watch_tick=$health_tick
+    fi
     start-stop-daemon -K -q -p "$PIDFILE" -x "$DEMO_RUNTIME/bin/hiface_desktop" || true
     start-stop-daemon -K -q -p "$PIDFILE" -x "$DEMO_RUNTIME/bin/hiface_startup" || true
     # The App switches its lights off while joining capture. Wait before the
@@ -231,6 +362,19 @@ stop() {
         demo_running || break
         sleep 1
     done
+    # A 3A failure can strand a camera thread during shutdown. The normal
+    # watchdog is already stopped. Require a full 20s of unchanged progress
+    # from the same active search before escalating, never on manual stops.
+    if [ -n "$watch_id" ] && demo_running && same_stalled_search; then
+        for unused in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            demo_running && same_stalled_search || break
+            sleep 1
+        done
+        if demo_running && same_stalled_search; then
+            log "Search blocked while releasing cameras for 3A, pid=$health_pid"
+            if same_stalled_search && kill -KILL "$health_pid"; then sleep 1; fi
+        fi
+    fi
     if demo_running; then
         log "Demo did not finish shutting down"
         lights_off
@@ -242,9 +386,10 @@ stop() {
 
 resolve_demo_runtime || exit 1
 case "${1:-}" in
-    start) start ;;
-    wait-start) wait_start ;;
-    stop) stop ;;
+    start) start "${2:-}" ;;
+    wait-start) wait_start "${2:-}" ;;
+    paired-search) paired_search_active && echo rgbir ;;
+    stop) stop "${2:-}" ;;
     restart) stop && start ;;
     status)
         if demo_running; then
@@ -256,5 +401,5 @@ case "${1:-}" in
             exit 1
         fi
         ;;
-    *) echo "Usage: $0 {start|stop|restart|status}"; exit 1 ;;
+    *) echo "Usage: $0 {start|stop|restart|status|paired-search}"; exit 1 ;;
 esac

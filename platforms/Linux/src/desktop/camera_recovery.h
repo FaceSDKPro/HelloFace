@@ -3,6 +3,25 @@
 #include <cstdint>
 
 namespace hiface_linux_demo {
+// Measure consecutive missed display buffers on the capture thread. A single
+// good preview cancels the gap, even if the camera is pointed at a dark scene.
+class PreviewGap {
+public:
+    void reset() { start_ = -1; hidden_ = false; }
+    int64_t miss(int64_t now) {
+        if (start_ < 0) start_ = now;
+        return now - start_;
+    }
+    bool hideOnce() {
+        if (hidden_) return false;
+        hidden_ = true;
+        return true;
+    }
+private:
+    int64_t start_ = -1;
+    bool hidden_ = false;
+};
+
 // Camera reopen schedule with 2/4/8-second retries and a one-minute cooldown. Determine health from real
 // fresh frames rather than image brightness.
 //

@@ -90,7 +90,11 @@ enum DemoFaceStore {
         } else {
             throw StoreError.invalidResult
         }
-        return attributes.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
+        // Replacing a portrait keeps the original enrollment date and position.
+        let created = kSecAttrCreationDate as String
+        return attributes.sorted {
+            ($0[created] as? Date ?? .distantPast) > ($1[created] as? Date ?? .distantPast)
+        }.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
     /// Delete the explicit reference ID. Its convenience selection pointer is cleared best-effort and

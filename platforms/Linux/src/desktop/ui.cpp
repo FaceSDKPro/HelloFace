@@ -7,6 +7,7 @@
 #include <cmath>
 #include <iomanip>
 #include <sstream>
+#include <unistd.h>
 namespace hiface_linux_demo {
 namespace {
 constexpr uint32_t background = 0xf5f5f7, surface = 0xffffff, ink = 0x242029, muted = 0x69636f, border = 0xe1e5eb;
@@ -314,6 +315,19 @@ DemoUi::ImageFit DemoUi::fitImage(Rect frame, int width, int height, bool fill, 
     }
     return {{center.x + (center.w - w) / 2, center.y + (center.h - h) / 2, w, h}, scale};
 }
+bool DemoUi::watchingSearch(const ViewState& state) const {
+    // Leave page transitions, dialogs, configuration and database work alone.
+    if (!running_ || !state.ready || state.busy || state.failed || state.importing ||
+        state.writes_pending || state.pending_enrollment || state.flow_result_pending ||
+        camera_menu_ || uvc_settings_open_ || uvc_settings_pending_ || settings_pending_ ||
+        confirming_ || browsing_ || enrolling_ || metadata_dialog_ || result_dialog_ ||
+        error_details_ || !canShowAccessNotice()) return false;
+    if (state.rgbir)
+        return page_ == RgbIrSearchPage::route && state.rgbir->running && state.rgbir->rgb &&
+            state.rgbir_settings_error.empty();
+    return page_ == "camera" && state.mode == 'S' && state.connected && state.frame;
+}
+
 void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool mirror, const std::vector<Box>& boxes, bool fill, Rect guide) {
     const int iw = image ? image->width : camera ? camera->width : 0, ih = image ? image->height : camera ? camera->height : 0;
     const auto* data = image ? &image->rgba : camera ? &camera->rgba : nullptr;
@@ -380,8 +394,10 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
     }
     scene_.clip = old_clip;
 }
-void DemoUi::reportVideoPreviewError() {
-    if (page_ == "recognition") notice_ = chineseLabels() ? u8"无法预览视频。" : "Could not preview the video.";
+void DemoUi::reportVideoOpenError(bool sharing) {
+    if (page_ != "recognition") return;
+    if (sharing) notice_ = chineseLabels() ? u8"视频分享失败。" : "Could not share the video.";
+    else notice_ = chineseLabels() ? u8"视频无法播放。" : "Could not play the video.";
 }
 // Lay out the local option drafts and result alongside confirmed references from the worker snapshot.
 void DemoUi::recognition(const ViewState& state, Rect bounds) {
@@ -411,11 +427,13 @@ void DemoUi::recognition(const ViewState& state, Rect bounds) {
     };
     const int verify_options = choices_y + verify_rows * choice_step + video_height(verify_width);
     const int live_options = choices_y + live_rows * choice_step + video_height(live_width) + 6;
-    const bool has_references = !state.captured_faces.empty();
+    if (state.captured_faces.size() > reference_count_) reference_scroll_ = 0;
+    reference_count_ = state.captured_faces.size();
+    const bool has_references = reference_count_ > 0;
     const int strip_width = verify_width - 2 * inset;
     const int hint_lines = has_references && !state.failed && measure_(reference_hint, hint_font) > strip_width ? 2 : 1;
     const int strip_height = has_references ? 96 : 20;
-    reference_max_scroll_ = std::max(0, int(state.captured_faces.size()) * reference_tile_step - strip_width);
+    reference_max_scroll_ = std::max(0, int(reference_count_) * reference_tile_step - strip_width);
     const int pager_height = reference_max_scroll_ > 0 ? 32 : 0;
     const int strip_offset = verify_options + (has_references ? hint_lines * 19 + 16 : 32);
     const int verify_height = strip_offset + strip_height + (pager_height ? pager_height + 6 : 0) + 58;
@@ -2308,6 +2326,15 @@ void DemoUi::handle(const std::string& action, const ViewState& state) {
     }
     if (action == "quit") { requestClose(state); return; }
     if (action == "cancel") { if (metadata_pending_) return;const bool leaving_capture = enrolling_ && page_ != "recognition"; if (enrolling_) emit("action", {"X"}); dismissOverlay(); if (leaving_capture) back(state); return; }
+    if (confirming_ && pending_.type == "video-actions") {
+        if (state.busy || (action != "delete-video" && action != "open-video" && action != "share-video")) return;
+        const auto file = pending_.values.at(0);
+        dismissOverlay();
+        if (action != "delete-video") emit(action, {file});
+        else if (::unlink(file.c_str()) != 0)
+            notice_ = chineseLabels() ? u8"视频删除失败。" : "Could not delete the video.";
+        return;
+    }
     if (action == "confirm") {
         const auto command = pending_; dismissOverlay();
         if (command.type == "ui-quit") running_ = false;
@@ -2981,10 +3008,17 @@ void DemoUi::modal(const ViewState& state) {
         button({x + 146, y + h - 62, 108, 38}, state.image_first ? "Choose again" : "Retake", "enrollment-retake", 0, content_enabled_ && !enrollment_saving_);
         button({x + w - 224, y + h - 62, 200, 38}, enrollment_saving_ ? "Saving..." : state.pending_capture_kind == 'C' ? "Done" : "Confirm and save", "enrollment-start", 1, content_enabled_ && state.pending_enrollment && !enrollment_saving_);
     } else {
-        wrap(x + 24, y + 82, confirm_message_, muted, w - 48, 5);
-        if (pending_.type == "open-video") {
-            button({x + w - 184, y + h - 62, 160, 38}, chineseLabels() ? u8"预览视频" : "Preview video", "confirm", 1, !state.busy);
-            button({x + 24, y + h - 62, 108, 38}, chineseLabels() ? u8"暂不预览" : "Not now", "cancel", 0, true);
+        wrap(x + 24, y + (pending_.type == "video-actions" ? 66 : 82), confirm_message_, muted, w - 48, 5);
+        if (pending_.type == "video-actions") {
+            const bool zh = chineseLabels();
+            const bool stack = w < 340;
+            const int width = stack ? w - 48 : (w - 64) / 3;
+            const auto slot = [&](int index) {
+                return Rect{x + 24 + (stack ? 0 : index * (width + 8)), y + h - 60 - (stack ? (2 - index) * 44 : 0), width, 38};
+            };
+            button(slot(0), zh ? u8"删除" : "Delete", "delete-video", 3, !state.busy);
+            button(slot(1), zh ? u8"预览" : "Preview", "open-video", 1, !state.busy);
+            button(slot(2), zh ? u8"分享" : "Share", "share-video", 0, !state.busy);
             return;
         }
         button({x + w - 184, y + h - 62, 160, 38}, pending_.type == "ui-quit" ? "Exit" : pending_.type == "delete" ? "Delete" : "Confirm", "confirm",
@@ -3086,8 +3120,11 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
                 if (!state.failed && state.flow_result_passed && state.recognition_result && state.recognition_result->video) {
                     const auto& file = *state.recognition_result->video;
                     if (file.empty()) notice_ = chineseLabels() ? u8"视频保存失败。" : "Could not save the video.";
-                    else confirm({"open-video", {file}, {}}, chineseLabels() ? u8"视频已保存" : "Video saved",
-                        chineseLabels() ? u8"要使用系统默认播放器预览视频吗？" : "Preview the video in your default player?");
+                    else {
+                        confirm({"video-actions", {file}, {}}, chineseLabels() ? u8"录制视频" : "Record video",
+                            chineseLabels() ? u8"视频已录制，请选择操作" : "Video recorded. Choose an action.");
+                        keyboard_focus_ = "open-video";
+                    }
                 }
             }
         } else {

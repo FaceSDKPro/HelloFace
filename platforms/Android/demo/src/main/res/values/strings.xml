@@ -321,8 +321,11 @@
     <string name="recognition_invalid_options">Invalid detection options. Return and select them again.</string>
     <string name="enroll_single_photo">Choose a photo with exactly one face.</string>
     <string name="recognition_video_save_failed">Could not save the video.</string>
-    <string name="recognition_video_saved_prompt">Video saved. Preview it?</string>
-    <string name="recognition_video_preview">Preview video</string>
-    <string name="recognition_video_skip">Not now</string>
+    <string name="recognition_video_saved_prompt">Video recorded. Choose an action.</string>
+    <string name="recognition_video_preview">Preview</string>
+    <string name="recognition_video_share">Share</string>
+    <string name="recognition_video_preview_title">Preview video</string>
+    <string name="recognition_video_delete_failed">Could not delete the video.</string>
+    <string name="recognition_video_share_failed">Could not share the video.</string>
     <string name="recognition_video_preview_failed">Could not play the video.</string>
 </resources>

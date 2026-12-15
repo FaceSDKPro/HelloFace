@@ -301,11 +301,14 @@ void DesktopApp::captureLoop() {
             continue;
         }
 
-        bool ready, dual;
+        bool ready, dual, preview_timed_out;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ready = capture_state_.active && capture_state_.ready;
             dual = capture_state_.dual_preview;
+            // The HD substream can silently stop while the main camera still works.
+            preview_timed_out = dual && capture_state_.analysis_frame &&
+                capture_state_.last_analysis_ms - capture_state_.last_frame_ms >= CaptureState::frame_timeout_ms;
         }
         if (!ready) {
             const bool light_off = lighting.setActive(false);
@@ -364,7 +367,7 @@ void DesktopApp::captureLoop() {
                                     request.preview_output_height, 10)) {
                                 frame = std::move(candidate);
                                 next_preview_capture = advanceSearchDeadline(next_preview_capture, now, preview_interval);
-                            }
+                            } else if (preview_timed_out) throw DemoError{"HD preview timed out"};
                         }
                     } catch (const DemoError& error) {
                         preview_camera.close();
@@ -520,6 +523,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
         int64_t analysis_fps_start = monotonicMilliseconds(), next_analysis = analysis_fps_start, last_publish = 0;
         uint64_t analyzed_sequence = 0;
         uint32_t analysis_frames = 0;
+        uint64_t completed_analyses = 0;
         double analysis_fps = 0;
         int overlay_width = 0, overlay_height = 0;
         int64_t overlay_frame_ms = 0;
@@ -852,6 +856,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                         //
                         // 下方一次性发布框、身份和本帧活体结果；中途发布 Searching 会导致逐帧闪烁。
                         const bool processed = workflow.process(*latest.analysis_frame);
+                        ++completed_analyses;
                         if (processed) {
                             if (power_enabled) search_power.observeFrame(latest.last_analysis_ms, monotonicMilliseconds(), !workflow.boxes.empty());
                             ++analysis_frames;
@@ -922,6 +927,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 state->rgbir_settings_error = rgbir_settings_error;
                 state->fps = capture.fps; state->analysis_fps = analysis_fps; state->frame = capture.frame;
                 state->preview_sequence = capture.sequence;
+                state->analysis_sequence = completed_analyses;
                 state->camera_stalled = capture.stalled(now);
                 if (cameraPage(page) && state->camera_stalled)
                     state->status = "No fresh camera frames. Use Reconnect to retry the current camera.";

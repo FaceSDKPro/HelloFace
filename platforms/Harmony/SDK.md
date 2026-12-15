@@ -9,12 +9,12 @@ Requires HarmonyOS API 20 or later and an ARM64 device. In a DevEco Studio ArkTS
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.40.har"
+    "hiface": "file:../libs/hiface-0.8.41.har"
   }
 }
 ```
 
-Run `ohpm install` from the project root; if this version is available in your registry, use `ohpm install hiface@0.8.40` instead of the file dependency, or set `"hiface": "0.8.40"` in the dependency list. Replace the entry page `pages/Index.ets` with the following and run the signed app on a device. Tap **Run HiFace**. The blank image should show `1201` (`IMAGE_NO_FACE`).
+Run `ohpm install` from the project root; if this version is available in your registry, use `ohpm install hiface@0.8.41` instead of the file dependency, or set `"hiface": "0.8.41"` in the dependency list. Replace the entry page `pages/Index.ets` with the following and run the signed app on a device. Tap **Run HiFace**. The blank image should show `1201` (`IMAGE_NO_FACE`).
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -134,6 +134,8 @@ Wait for a successful `HiFaceResult<FaceRequest>` from the start call before fee
 Open an independent library with `await HiFaceSdk.openSearchDatabase(context)`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search` to query by a face feature. `list` / `listRecent` returns metadata, and `listFeatures` pages through records with features. Close an explicitly opened library when finished. Await writes before closing the database.
 
 A library holds at most 50,000 records. A batch succeeds or rolls back as a whole; the last duplicate ID wins. `contains` reports existence, `get` returns `NOT_FOUND` if absent, and `delete` reports whether a record was removed.
+
+`deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
 
 Pagination uses `offset` from 0–2,147,483,647 (default 0) and `limit` from 1–1,000 (default 100). `list` and `listFeatures` sort by Face ID; `listRecent` sorts newest first. `updateTimeMillis` is a nonnegative safe integer in Unix milliseconds; the default 0 uses the current time. For `updateMetadata`, undefined preserves a group or tag and empty clears it; supply at least one. Explicitly close independent connections; closing the SDK does not replace that step.
 

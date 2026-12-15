@@ -114,6 +114,8 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和�
 
 新增后单库超过 50,000 条时返回 `HIFACE_STATUS_GALLERY_FULL`，整批回滚。已有超量库仍可搜索并更新已有 ID，另受正式授权中明确指定的配额约束。upsert 同一批全部提交或全部回滚，同 ID 以最后一条为准。分页 `offset` 从 0 开始，`limit` 为 1–1,000；普通/特征列表按 ID 排序，recent 列表按更新时间倒序。`update_time_ms` 为 Unix 毫秒，0 使用当前时间，负数无效；更新元数据时 `NULL` 保留原字段，空串清空。
 
+`hiface_search_delete_features_v1` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`hiface_search_delete_by_group_v1` 按非空组名精确匹配，`hiface_search_clear_all_v1` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时通过 `out_deleted` 输出实际删除条数。
+
 C 采集输出浮点特征，存库前用 `hiface_feature_encode_text_v1` 转成 SDK 文本；文本缓冲容量用 `HIFACE_FEATURE_TEXT_BUFFER_SIZE`，存储时保留原文本。查库使用浮点数组；已有文本时先用 `hiface_feature_decode_text_v1`，数组长度用 `HIFACE_FACE_FEATURE_DIMENSION`。写入记录的 `feature_space_id` 使用 `HIFACE_FEATURE_SPACE_ID`，不自行拼写其内容。
 
 **人脸记录与筛选**

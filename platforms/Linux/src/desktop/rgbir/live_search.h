@@ -24,6 +24,8 @@ struct SearchCallbacks {
     std::function<void()> interrupted;
     // A display can wait longer before clearing the view without changing frame admission.
     int64_t interruption_grace_ms = max_age_ms;
+    // Count completed analysis even when no face/result is published.
+    std::function<void()> analyzed;
 };
 
 void runSearch(const std::string& database, const RgbIrSettings& settings, CameraRotation rotation,

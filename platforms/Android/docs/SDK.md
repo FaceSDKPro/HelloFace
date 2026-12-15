@@ -6,11 +6,11 @@
 
 Requires Android 6.0 / API 23 or later and an ARM64 or ARMv7 device.
 
-Version `0.8.40` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
+Version `0.8.41` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.40")
+    implementation("io.github.facesdkpro:hiface-android:0.8.41")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -166,6 +166,8 @@ sdk.liveness().startCameraLiveness(FaceLivenessConfig.builder().build(), listene
 Open an independent library with `HiFaceSdk.openSearchDatabase(context)`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search(feature, config)` to query by a face feature. `list` / `listRecent` returns metadata, and `listFeatures` pages through records with features. Close an explicitly opened library when finished. Use a worker for database calls.
 
 A library holds at most 50,000 records. Each `saveFeatures` batch succeeds or rolls back as a whole; the last duplicate Face ID in a batch wins. `contains` reports existence, `get` returns `NOT_FOUND` if absent, and the successful `delete` value reports whether a record was removed.
+
+`deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
 
 Pagination uses `offset` starting at 0 and `limit` from 1–1,000. `list` and `listFeatures` sort by Face ID; `listRecent` sorts newest first. `updateTimeMillis` uses Unix milliseconds: 0 selects the current time and negative values are invalid. For `updateMetadata`, null preserves a group or tag, while empty clears it; supply at least one.
 

@@ -114,6 +114,8 @@ Open a database with `hiface_search_open_v1` and save records with `hiface_searc
 
 A write that increases the library size beyond 50,000 records returns `HIFACE_STATUS_GALLERY_FULL` and rolls back the entire batch. Existing larger libraries still support search and updates to existing IDs, subject to any explicit license quota. Each upsert batch commits or rolls back as a whole; the last duplicate ID wins. Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid. Metadata updates preserve a field for `NULL` and clear it for empty.
 
+`hiface_search_delete_features_v1` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `hiface_search_delete_by_group_v1` requires an exact, nonempty group name. `hiface_search_clear_all_v1` removes all records in the current library and keeps the connection open. Each call is atomic and reports the number of records removed through `out_deleted`.
+
 C capture produces floating-point features. Before saving, use `hiface_feature_encode_text_v1` with `HIFACE_FEATURE_TEXT_BUFFER_SIZE` capacity and preserve the returned text. Queries take float arrays; decode stored text with `hiface_feature_decode_text_v1` using `HIFACE_FACE_FEATURE_DIMENSION` elements. Set a write record's `feature_space_id` with `HIFACE_FEATURE_SPACE_ID`, rather than spelling its value yourself.
 
 **Face records and filters**

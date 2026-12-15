@@ -89,6 +89,31 @@ uint64_t Database::remove(const std::string& id) {
     validateText(id, true);
     uint64_t deleted = 0; check(hiface_search_delete_v1(database_, id.c_str(), &deleted), "delete person"); return deleted;
 }
+uint64_t Database::deleteFeatures(const std::vector<std::string>& ids) {
+    if (ids.empty() || ids.size() > HIFACE_SEARCH_MAX_BATCH_ENTRIES)
+        throw std::invalid_argument("Gallery batch must contain 1-1000 IDs");
+    std::vector<const char*> pointers;
+    pointers.reserve(ids.size());
+    for (const auto& id : ids) {
+        validateText(id, true);
+        pointers.push_back(id.c_str());
+    }
+    uint64_t deleted = 0;
+    check(hiface_search_delete_features_v1(database_, pointers.data(),
+        static_cast<uint32_t>(pointers.size()), &deleted), "delete gallery batch");
+    return deleted;
+}
+uint64_t Database::deleteByGroup(const std::string& group) {
+    validateText(group, true);
+    uint64_t deleted = 0;
+    check(hiface_search_delete_by_group_v1(database_, group.c_str(), &deleted), "delete gallery group");
+    return deleted;
+}
+uint64_t Database::clearAll() {
+    uint64_t deleted = 0;
+    check(hiface_search_clear_all_v1(database_, &deleted), "clear gallery");
+    return deleted;
+}
 void Database::updateMetadata(const std::string& id, const std::string& group, const std::string& tag) {
     validateText(id, true); validateText(group); validateText(tag);
     check(hiface_search_update_metadata_v1(database_, id.c_str(), group.c_str(), tag.c_str(), 0), "update person metadata");

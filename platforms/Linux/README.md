@@ -95,6 +95,8 @@ Check device permissions instead of running the Demo as root. After joining the 
 
 ## Desktop workflows
 
+When you enable **Record video** for verification or liveness, a successful recording offers **Delete**, **Preview**, and **Share**. Preview uses the default player. Share opens the desktop app chooser for that MP4 and requires `libsystemd.so.0`, a user D-Bus session, and an XDG desktop portal with an app chooser. Press Esc to keep the recording and close the dialog.
+
 Live Detection draws only the detector's five landmarks and selected lip, eye, face-outline and nose contours. Connections and the 1.4x eye-contour scale match Android. Eyebrows, the dense 468-point cloud, face boxes, confidence and pose labels are hidden. Camera search and image search retain their own identity boxes and result labels.
 
 In **Live Detection → Settings**, choose a maximum of 1 to 10 faces per frame and preview the facial contours option. **Restore defaults** updates the draft. **Apply and return** saves it and reopens Live Detection.

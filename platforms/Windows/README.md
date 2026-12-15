@@ -1,4 +1,4 @@
-# HiFace Windows · 0.8.40
+# HiFace Windows · 0.8.41
 
 English | [简体中文](README.zh-CN.md)
 

@@ -164,6 +164,7 @@ void runSearch(const std::string& database, const RgbIrSettings& settings, Camer
             interval = has_face ? active_interval_ms : HIFACE_IDLE_FRAME_INTERVAL_MS;
         } else ++stats.skipped;
         stats.sdk.add(nowMs() - submitted);
+        if (callbacks.analyzed) callbacks.analyzed();
         due = submitted + interval;
         // Suppress completions after capture stalls. Inference can be slower
         // than max_age_ms while the capture thread continues producing fresh pairs.

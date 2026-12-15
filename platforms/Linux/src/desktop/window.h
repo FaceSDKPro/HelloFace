@@ -107,6 +107,8 @@ public:
     // 按当前已发布快照将原生窗口/输入事件转换为独立 Demo 命令，交给适配器外的 DesktopApp 执行。
     std::vector<Command> events(const ViewState& state);
     bool open() const;
+    bool watchingSearch(const ViewState& state) const;
+    uint64_t presentedSequence() const;
     // Build and consume the UI scene on the window thread, retaining the supplied snapshot/image owners
     // through drawing. Painting performs no SDK inference.
     //

@@ -184,7 +184,12 @@ void FaceWorkflow::confirmEnrollment(const std::string& id, const std::string& g
         uint32_t exists = 0; check(hiface_search_contains_v1(target.handle, id.c_str(), &exists), "check enrollment ID");
         if (exists) { duplicate_enrollment_id = id; throw DemoError{"ALREADY_EXISTS: confirm replacing this Face ID"}; }
     }
-    enrollment_.save(target, id, capture ? "" : group, capture ? "" : tag, capture || overwrite);
+    // Only the 1:1 list keeps the original enrollment time when a portrait is replaced.
+    int64_t enrolled = 0;
+    if (capture) {
+        for (const auto& row : captured_faces) if (row.id == id) { enrolled = row.updated; break; }
+    }
+    enrollment_.save(target, id, capture ? "" : group, capture ? "" : tag, capture || overwrite, enrolled);
     // Store the aligned crop separately. A missing crop is displayed as a placeholder.
     FacePhotoStore(data_directory_, capture ? FacePhotoStore::Library::Reference : FacePhotoStore::Library::Search).save(id, aligned_preview.get());
     saved_capture_kind = pending_capture_kind_; ++saved_capture_generation;
@@ -195,12 +200,11 @@ void FaceWorkflow::confirmEnrollment(const std::string& id, const std::string& g
 void FaceWorkflow::loadCapturedFaces() {
     captured_faces.clear();
     for (uint32_t offset = 0;; offset += 100) {
-        auto rows = listGallery(*captured_database_, "", "", offset, 100);
+        auto rows = listGallery(*captured_database_, "", "", offset, 100, hiface_search_list_recent_v1);
         for (auto& row : rows) row.photo = FacePhotoStore(data_directory_, FacePhotoStore::Library::Reference).load(row.id);
         captured_faces.insert(captured_faces.end(), rows.begin(), rows.end());
         if (rows.size() < 100) break;
     }
-    std::sort(captured_faces.begin(), captured_faces.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
 }
 void FaceWorkflow::selectCapturedReference(const std::string& id) {
     const auto row = getEntry(*captured_database_, id); Feature feature{};

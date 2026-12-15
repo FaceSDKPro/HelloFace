@@ -2,7 +2,7 @@ import AVKit
 import Darwin
 import SwiftUI
 
-/// Only a completed write can be offered for playback. Keep the original mute MP4 in the sandbox.
+/// Offer the original silent MP4 only after the sandbox write completes.
 struct FaceFlowVideo: Sendable {
     let url: URL?
 
@@ -47,18 +47,48 @@ struct FaceFlowVideo: Sendable {
     }
 }
 
-/// Create a player only after the user opts in. Dismissing the dialog keeps the saved file.
+/// Use the system share sheet on iOS 15 and later.
+private struct VideoShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// Match the Android dialog's unfilled text actions while keeping the full tap area.
+private struct VideoActionStyle: ButtonStyle {
+    @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 14
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: labelSize, weight: .medium))
+            .foregroundStyle(DemoTheme.contentAccent)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 8)
+            .frame(minWidth: 64, minHeight: 48)
+            .contentShape(Rectangle())
+            .background(DemoTheme.contentAccent.opacity(configuration.isPressed ? 0.10 : 0),
+                        in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// Dismissing the dialog or the share sheet keeps the recording.
 @MainActor
 struct FaceFlowVideoPrompt: View {
     let video: FaceFlowVideo
     let close: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var player: AVPlayer?
-    @State private var failed = false
+    @State private var sharing = false
+    @State private var errorMessage: String?
 
     var body: some View {
         Group {
-            if let url = video.url, !failed {
+            if let url = video.url, errorMessage == nil {
                 if let player, let item = player.currentItem {
                     Text(DemoL10n.text("预览视频")).font(.headline)
                     VideoPlayer(player: player)
@@ -66,16 +96,25 @@ struct FaceFlowVideoPrompt: View {
                         .onAppear { player.play() }
                         .onDisappear { player.pause() }
                         .onReceive(item.publisher(for: \.status)) { status in
-                            if status == .failed { failed = true }
+                            if status == .failed { errorMessage = DemoL10n.text("视频无法播放。") }
                         }
                     Button(DemoL10n.text("关闭"), action: close)
                 } else {
-                    Text(DemoL10n.text("视频已保存。要预览吗？")).font(.headline)
-                    Button(DemoL10n.text("预览视频")) { player = AVPlayer(url: url) }
-                    Button(DemoL10n.text("暂不预览"), role: .cancel, action: close)
+                    Text(DemoL10n.text("视频已录制，请选择操作")).font(.headline)
+                    HStack(spacing: 0) {
+                        Button(DemoL10n.text("删除"), role: .destructive) {
+                            if unlink(url.path) == 0 { close() }
+                            else { errorMessage = DemoL10n.text("视频删除失败。") }
+                        }
+                        Spacer(minLength: 0)
+                        Button(DemoL10n.text("预览")) { player = AVPlayer(url: url) }
+                        Button(DemoL10n.text("分享")) { sharing = true }
+                    }
+                    .buttonStyle(VideoActionStyle())
+                    .sheet(isPresented: $sharing, onDismiss: close) { VideoShareSheet(url: url) }
                 }
             } else {
-                Text(DemoL10n.text(failed ? "视频无法播放。" : "视频保存失败。"))
+                Text(errorMessage ?? DemoL10n.text("视频保存失败。"))
                 Button(DemoL10n.text("关闭"), action: close)
             }
         }

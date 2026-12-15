@@ -2489,16 +2489,28 @@
       "value": "视频保存失败。"
     },
     {
-      "name": "demo_9f17b9152673",
-      "value": "视频已保存。要预览吗？"
+      "name": "demo_ad86031dc164",
+      "value": "视频已录制，请选择操作"
+    },
+    {
+      "name": "demo_13d61fea9f17",
+      "value": "预览"
+    },
+    {
+      "name": "demo_7e564575eb7d",
+      "value": "分享"
     },
     {
       "name": "demo_1ccff0a824fb",
       "value": "预览视频"
     },
     {
-      "name": "demo_29d1e6122216",
-      "value": "暂不预览"
+      "name": "demo_f90b3f6fdd28",
+      "value": "视频删除失败。"
+    },
+    {
+      "name": "demo_cfe28cc17fad",
+      "value": "视频分享失败。"
     },
     {
       "name": "demo_7c777e2c8e6c",

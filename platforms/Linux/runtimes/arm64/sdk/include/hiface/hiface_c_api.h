@@ -221,6 +221,15 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_update_metadata_v1(
 /** 删除不存在的 ID 也是成功，*out_deleted 为 0；已有记录删除后为 1。 */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_delete_v1(
         HiFaceSearchDatabaseHandle database, const char* face_id, uint64_t* out_deleted);
+/** 原子删除 1..HIFACE_SEARCH_MAX_BATCH_ENTRIES 个非空 ID。重复和不存在的 ID 不多计，失败时回滚且输出 0。 */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_delete_features_v1(
+        HiFaceSearchDatabaseHandle database, const char* const* face_ids, uint32_t count, uint64_t* out_deleted);
+/** 原子删除分组名精确匹配的所有记录。拒绝 NULL 和空串，成功返回实际删除条数，失败时输出 0。 */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_delete_by_group_v1(
+        HiFaceSearchDatabaseHandle database, const char* group, uint64_t* out_deleted);
+/** 原子清空当前人脸库的全部记录，保留库结构和连接。成功返回实际删除条数，失败时输出 0。 */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_clear_all_v1(
+        HiFaceSearchDatabaseHandle database, uint64_t* out_deleted);
 /** 过滤参数 NULL 或空串均表示不限；非空字符串精确匹配，两个条件为 AND。 */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_count_v1(
         HiFaceSearchDatabaseHandle database, const char* group, const char* tag, uint64_t* out_count);
@@ -238,7 +247,7 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_list_features_v1(
         uint32_t offset, uint32_t limit, HiFaceSearchResultsHandle* out_results);
 /**
  * 仅加载指定 group/tag 范围，过滤语义同 count；每个句柄只缓存一个范围，切换时释放旧容量并重读。
- * 同范围的本句柄少量变动增量更新；外部提交自动重读当前范围。仅校验所选范围的特征。
+ * 同范围内本连接的小批变更按行刷新，其他连接提交后自动核对当前范围。仅校验所选范围的特征。
  * 所选范围超过 HIFACE_SEARCH_MAX_ENTRIES 条时，预热只逐行校验，查询逐行比对且不截断。
  */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_warm_up_v1(

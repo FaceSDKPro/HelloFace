@@ -20,9 +20,12 @@ import { StaticFaceComparisonDemo } from '../comparison/StaticFaceComparisonDemo
 import { FaceSearchLibraryDemo } from '../search/FaceSearchLibraryDemo';
 import { createDemoFaceSearchConfig } from '../search/DemoFaceSearchConfig';
 import { bundleManager, common } from '@kit.AbilityKit';
+import { uniformTypeDescriptor } from '@kit.ArkData';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
+import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { image } from '@kit.ImageKit';
+import { systemShare } from '@kit.ShareKit';
 
 /**
  * Demo navigation destinations only. Each feature page calls public SDK APIs directly rather than
@@ -36,6 +39,41 @@ enum DemoPage {
 }
 
 const WEBSITE_URL: string = 'https://helloface.dev/';
+
+/** Keep Delete apart from the two non-destructive actions, as in the Android prompt. */
+@CustomDialog
+struct RecordingActionsDialog {
+  controller?: CustomDialogController;
+  onDelete: () => void = (): void => {};
+  onPreview: () => void = (): void => {};
+  onShare: () => void = (): void => {};
+
+  @Builder
+  actionButton(label: string, action: () => void) {
+    Button(label).type(ButtonType.Normal).borderRadius(8)
+      .constraintSize({ minWidth: 64, minHeight: 48 }).padding({ left: 8, right: 8 })
+      .fontSize(14).fontWeight(FontWeight.Medium).fontColor(DemoTheme.contentAccent)
+      .backgroundColor(Color.Transparent)
+      .onClick((): void => {
+        this.controller?.close();
+        action();
+      })
+  }
+
+  build() {
+    Column() {
+      Text(DemoL10n.text('视频已录制，请选择操作')).fontSize(16).fontColor(DemoTheme.contentText)
+        .width('100%').padding({ left: 12, right: 12, top: 20, bottom: 14 })
+      Row() {
+        this.actionButton(DemoL10n.text('删除'), this.onDelete)
+        Blank()
+        this.actionButton(DemoL10n.text('预览'), this.onPreview)
+        this.actionButton(DemoL10n.text('分享'), this.onShare)
+      }.width('100%')
+    }.width('90%').constraintSize({ maxWidth: 480 }).padding({ left: 12, right: 12, bottom: 8 })
+      .backgroundColor(Color.White).borderRadius(20)
+  }
+}
 
 /**
  * Root Demo owner for the shared SDK, feature navigation, and confirmed 1:1 references. Child pages call
@@ -79,6 +117,7 @@ struct Index {
   @State private livenessActionsEnabled: boolean = true;
   @State private livenessRecordVideo: boolean = false;
   @State private videoPreviewUri: string = '';
+  private videoDialog?: CustomDialogController;
   // Keep a separate action mask for standalone liveness, with the same bit order as verification.
   @State private livenessActionMask: number = 9;
   // Text and verdict can be displayed before the optional terminal image finishes decoding.
@@ -116,6 +155,7 @@ struct Index {
   private selectedRecordVideo: boolean = false;
   private readonly cameraLifecycle: CameraPageLifecycle = new CameraPageLifecycle();
   private readonly recognitionScroller: Scroller = new Scroller();
+  private readonly referenceScroller: Scroller = new Scroller();
   // Late decodes must not attach to another run or retain a released page.
   private recognitionGeneration: number = 0;
   private readonly deviceValues: string[] = [
@@ -310,6 +350,8 @@ struct Index {
   /** Release the current preview and invalidate pending decode and scroll callbacks. */
   private clearRecognitionResult(): void {
     ++this.recognitionGeneration;
+    this.videoDialog?.close();
+    this.videoDialog = undefined;
     this.videoPreviewUri = '';
     const previous: image.PixelMap | undefined = this.recognitionFrame;
     this.recognitionFrame = undefined;
@@ -342,28 +384,47 @@ struct Index {
     }
   }
 
-  /** A completed write may outlive the menu visit. Never open a preview over another camera run. */
+  /** Bind all three actions to the current result, even if another camera run starts. */
   private async saveRecognitionVideo(video: ArrayBuffer | undefined, page: number, token: number): Promise<void> {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (context === undefined) return;
     const uri = await FaceFlowVideoStore.save(context.filesDir, video);
-    if (token !== this.recognitionGeneration || page !== this.cameraPageKey || this.activePage !== DemoPage.RECOGNITION ||
-      this.albumCandidate !== undefined || this.pickingAlbumForPage === page) return;
+    const current = (): boolean => token === this.recognitionGeneration && page === this.cameraPageKey &&
+      this.activePage === DemoPage.RECOGNITION && this.albumCandidate === undefined && this.pickingAlbumForPage !== page;
+    if (!current()) return;
     if (uri === undefined) {
       this.showToast(DemoL10n.text('视频保存失败。'));
       return;
     }
-    this.getUIContext().showAlertDialog({
-      message: DemoL10n.text('视频已保存。要预览吗？'),
-      primaryButton: {
-        value: DemoL10n.text('预览视频'),
-        action: (): void => {
-          if (token === this.recognitionGeneration && page === this.cameraPageKey &&
-            this.activePage === DemoPage.RECOGNITION) this.videoPreviewUri = uri;
+    this.videoDialog?.close();
+    this.videoDialog = new CustomDialogController({
+      customStyle: true,
+      alignment: DialogAlignment.Center,
+      autoCancel: true,
+      builder: RecordingActionsDialog({
+        onDelete: async (): Promise<void> => {
+          if (!current()) return;
+          try {
+            await fileIo.unlink(new fileUri.FileUri(uri).path);
+          } catch (_) {
+            if (current()) this.showToast(DemoL10n.text('视频删除失败。'));
+          }
+        },
+        onPreview: (): void => {
+          if (current()) this.videoPreviewUri = uri;
+        },
+        onShare: async (): Promise<void> => {
+          if (!current()) return;
+          try {
+            const data = new systemShare.SharedData({ utd: uniformTypeDescriptor.UniformDataType.MPEG4, uri: uri });
+            await new systemShare.ShareController(data).show(context, {});
+          } catch (_) {
+            if (current()) this.showToast(DemoL10n.text('视频分享失败。'));
+          }
         }
-      },
-      secondaryButton: { value: DemoL10n.text('暂不预览'), action: (): void => {} }
+      })
     });
+    this.videoDialog.open();
   }
 
   /**
@@ -434,7 +495,12 @@ struct Index {
       const saved: FaceReference[] = await this.featureStore.save(context, faceId, feature);
       // Queue the matching crop before the new row can request its thumbnail.
       const writingPhoto = FacePhotoStore.save(context, faceId, photo, FacePhotoLibrary.REFERENCE);
-      if (token === this.referenceStoreToken) this.references = saved;
+      if (token === this.referenceStoreToken) {
+        if (this.activePage === DemoPage.RECOGNITION && this.references.length > 0 && saved.length > this.references.length) {
+          this.referenceScroller.scrollToIndex(0);
+        }
+        this.references = saved;
+      }
       await writingPhoto;
       return true;
     } catch (_) {
@@ -700,7 +766,7 @@ struct Index {
             Text(DemoL10n.text(this.references.length === 0 ? '暂无已录入的人脸。' :
               '点击头像开始验证，长按删除（左右滑动列表）')).fontSize(12).fontColor(DemoTheme.contentSecondary)
             if (this.references.length > 0) {
-              List({ space: 12 }) {
+              List({ space: 12, scroller: this.referenceScroller }) {
                 ForEach(this.references, (entry: FaceReference) => {
                   ListItem() {
                     Column({ space: 8 }) {

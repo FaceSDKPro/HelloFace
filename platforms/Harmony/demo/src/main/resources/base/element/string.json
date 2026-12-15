@@ -2489,16 +2489,28 @@
       "value": "Could not save the video."
     },
     {
-      "name": "demo_9f17b9152673",
-      "value": "Video saved. Preview it?"
+      "name": "demo_ad86031dc164",
+      "value": "Video recorded. Choose an action."
+    },
+    {
+      "name": "demo_13d61fea9f17",
+      "value": "Preview"
+    },
+    {
+      "name": "demo_7e564575eb7d",
+      "value": "Share"
     },
     {
       "name": "demo_1ccff0a824fb",
       "value": "Preview video"
     },
     {
-      "name": "demo_29d1e6122216",
-      "value": "Not now"
+      "name": "demo_f90b3f6fdd28",
+      "value": "Could not delete the video."
+    },
+    {
+      "name": "demo_cfe28cc17fad",
+      "value": "Could not share the video."
     },
     {
       "name": "demo_7c777e2c8e6c",

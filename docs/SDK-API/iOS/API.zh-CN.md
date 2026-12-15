@@ -107,6 +107,8 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和�
 
 单库最多 50,000 条。批量保存全部成功或全部回滚，重复 ID 以本批最后一条为准。`contains(faceID:)` 返回是否存在，`entry(faceID:)` 不存在时抛出 `.notFound`，`delete(faceID:)` 返回是否实际删除。
 
+`deleteFeatures` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`deleteByGroup` 按非空组名精确匹配，`clearAll()` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时返回实际删除条数。
+
 分页 `offset` 为 0…`Int32.max`，默认 0；`limit` 为 1–1,000，默认 100。`entries` / `featureEntries` 按 Face ID 排序，`recentEntries` 按更新时间倒序。`updateTimeMilliseconds` 使用 Unix 毫秒，默认 0 表示当前时间，负数无效。`updateMetadata` 的分组或标签传 `nil` 保留、空串清空，至少指定一项。关闭连接使用 `await database.close()`；关闭 SDK 不会关闭独立打开的连接。
 
 **人脸记录与筛选**

@@ -1,6 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# HiFace Windows SDK · 0.8.40
+# HiFace Windows SDK · 0.8.41
 
 
 ## Quick start
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](../examples/model_consumer.cpp) loads the built-in CPU models and runs detection on a blank image. It prints `Built-in CPU models and blank RGBA detection passed without external model files` on success. The example build copies the DLLs next to the executable.
 
-For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.40 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
+For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.41 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
 
 ## API reference
 
@@ -106,6 +106,8 @@ The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Stan
 Open a database with `hiface_search_open_v1` and save records with `hiface_search_upsert_v1`. Saving the same Face ID updates that record. Save at most 1,000 records per batch.
 
 A write that increases the library size beyond 50,000 records returns `HIFACE_STATUS_GALLERY_FULL` and rolls back the entire batch. Existing larger libraries still support search and updates to existing IDs, subject to any explicit license quota. Each upsert batch commits or rolls back as a whole; the last duplicate ID wins. Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid. Metadata updates preserve a field for `NULL` and clear it for empty.
+
+`hiface_search_delete_features_v1` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `hiface_search_delete_by_group_v1` requires an exact, nonempty group name. `hiface_search_clear_all_v1` removes all records in the current library and keeps the connection open. Each call is atomic and reports the number of records removed through `out_deleted`.
 
 C capture produces floating-point features. Before saving, use `hiface_feature_encode_text_v1` with `HIFACE_FEATURE_TEXT_BUFFER_SIZE` capacity and preserve the returned text. Queries take float arrays; decode stored text with `hiface_feature_decode_text_v1` using `HIFACE_FACE_FEATURE_DIMENSION` elements. Set a write record's `feature_space_id` with `HIFACE_FEATURE_SPACE_ID`, rather than spelling its value yourself.
 

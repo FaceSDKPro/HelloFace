@@ -1,6 +1,7 @@
 package com.hiface.sdk.demo.recognition;
 
 import android.app.Dialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -79,7 +80,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
     private FaceRequest photoRequest;
     // The shared confirmation holds the album sample until the user saves or dismisses it.
     private Dialog photoConfirmation;
-    // Holds either the playback prompt or the video player so onStop can dismiss the active dialog.
+    // Holds either the recording actions or the video player so onStop can dismiss the active dialog.
     private AlertDialog videoDialog;
 
     private View resultCard;
@@ -279,7 +280,6 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
             resultPreview.bitmap = FaceFlowContract.readPreview(data, resultFrameMaxWidth, resultFrameMaxHeight);
             String videoStatus = data.getStringExtra(FaceFlowContract.VIDEO_SAVE_STATUS);
             if (FaceFlowContract.VIDEO_SAVED.equals(videoStatus)) {
-                // The host can open this file for an upload as soon as the result arrives.
                 savedVideoPath = data.getStringExtra(FaceFlowContract.VIDEO_PATH);
             } else if (FaceFlowContract.VIDEO_SAVE_FAILED.equals(videoStatus)) {
                 Toast.makeText(this, R.string.recognition_video_save_failed, Toast.LENGTH_SHORT).show();
@@ -299,16 +299,25 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
             }
         });
         if (savedVideoPath != null) {
-            askToPreviewVideo(savedVideoPath);
+            showVideoActions(new File(savedVideoPath));
         }
     }
 
-    /** Offer playback once the child returns a saved file path. Skipping playback keeps the file. */
-    private void askToPreviewVideo(String path) {
+    /** Only an explicit delete removes the recording returned by this camera run. */
+    private void showVideoActions(File video) {
+        if (!FaceFlowVideoStore.isRecording(this, video)) {
+            Toast.makeText(this, R.string.recognition_video_save_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
         AlertDialog prompt = new AlertDialog.Builder(this)
                 .setMessage(R.string.recognition_video_saved_prompt)
-                .setNegativeButton(R.string.recognition_video_skip, null)
-                .setPositiveButton(R.string.recognition_video_preview, (dialog, which) -> previewVideo(path))
+                .setNeutralButton(R.string.search_ui_delete_confirm, (dialog, which) -> {
+                    if (!video.delete()) {
+                        Toast.makeText(this, R.string.recognition_video_delete_failed, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.recognition_video_preview, (dialog, which) -> previewVideo(video))
+                .setPositiveButton(R.string.recognition_video_share, (dialog, which) -> shareVideo(video))
                 .create();
         prompt.setOnDismissListener(dialog -> {
             if (videoDialog == prompt) videoDialog = null;
@@ -317,9 +326,17 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         prompt.show();
     }
 
+    private void shareVideo(File video) {
+        try {
+            startActivity(Intent.createChooser(FaceFlowVideoStore.shareIntent(this, video), null));
+        } catch (ActivityNotFoundException | IllegalArgumentException | SecurityException unavailable) {
+            Toast.makeText(this, R.string.recognition_video_share_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
     /** Play the app-owned MP4 by absolute path and release the player when the dialog closes. */
-    private void previewVideo(String path) {
-        if (!new File(path).isFile()) {
+    private void previewVideo(File video) {
+        if (!video.isFile()) {
             Toast.makeText(this, R.string.recognition_video_preview_failed, Toast.LENGTH_SHORT).show();
             return;
         }
@@ -332,7 +349,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
                 heightPx, Gravity.CENTER));
 
         AlertDialog preview = new AlertDialog.Builder(this)
-                .setTitle(R.string.recognition_video_preview)
+                .setTitle(R.string.recognition_video_preview_title)
                 .setView(container)
                 .setPositiveButton(android.R.string.ok, null)
                 .create();
@@ -347,7 +364,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         });
         videoDialog = preview;
         preview.show();
-        player.setVideoPath(path);
+        player.setVideoPath(video.getPath());
         player.start();
     }
 

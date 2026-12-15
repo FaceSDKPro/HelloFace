@@ -62,6 +62,25 @@ final class ModelResourceTests: XCTestCase {
         XCTAssertFalse(DemoFaceStore.isValidFeature(prefix + body.dropLast() + "="))
     }
 
+    func testReferencesKeepEnrollmentOrderAcrossReplacementsAndReEnrollment() throws {
+        let selection = try DemoFaceStore.selectedFaceID(among: DemoFaceStore.faceIDs())
+        let first = "a-" + UUID().uuidString, second = "z-" + UUID().uuidString
+        defer {
+            try? DemoFaceStore.delete(faceID: first)
+            try? DemoFaceStore.delete(faceID: second)
+            if let selection { try? DemoFaceStore.select(faceID: selection) }
+        }
+        let prefix = FaceFeatureFormat.prefix
+        let feature = prefix + String(repeating: "A", count: FaceFeatureFormat.textLength - prefix.utf8.count)
+        _ = try DemoFaceStore.save(feature: feature, faceID: first)
+        _ = try DemoFaceStore.save(feature: feature, faceID: second)
+        _ = try DemoFaceStore.save(feature: feature, faceID: first)
+        XCTAssertEqual(try DemoFaceStore.faceIDs().prefix(2), [second, first])
+        try DemoFaceStore.delete(faceID: first)
+        _ = try DemoFaceStore.save(feature: feature, faceID: first)
+        XCTAssertEqual(try DemoFaceStore.faceIDs().prefix(2), [first, second])
+    }
+
     func testVerificationSummaryFollowsConfiguredChecks() throws {
         let comparison = try FaceVerificationConfiguration(referenceFeature: "sample", threshold: 0.75)
         let threshold = String(format: DemoL10n.text("相似度阈值 %.2f"), comparison.threshold)

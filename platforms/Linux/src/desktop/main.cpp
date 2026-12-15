@@ -6,6 +6,9 @@
 #include <iostream>
 #include <cstdlib>
 #include <csignal>
+#include <cinttypes>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 using namespace hiface_linux_demo;
 namespace {
@@ -14,6 +17,45 @@ void interrupt(int) { interrupted = 1; }
 void logMessage(HiFaceLogLevel level, const char* tag, const char* message, void*) {
     if (level >= HIFACE_LOG_WARNING) std::fprintf(stderr, "[%s] %s\n", tag, message);
 }
+
+// The board supervisor owns the directory and creates a new tmpfs file per
+// launch. Only publish numeric progress, never frame pixels or search results.
+class SearchHealth {
+public:
+    explicit SearchHealth(bool embedded) {
+        const auto* enabled = std::getenv("HIFACE_SEARCH_WATCHDOG");
+        if (!embedded || !enabled || std::string_view(enabled) != "1") return;
+        fd_ = open("/run/hiface-search.health", O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        struct stat info{};
+        if (fd_ < 0) return;
+        if (fstat(fd_, &info) || !S_ISREG(info.st_mode) || info.st_uid != geteuid() || info.st_nlink != 1) {
+            close(fd_);
+            fd_ = -1;
+        }
+    }
+    ~SearchHealth() { if (fd_ >= 0) close(fd_); }
+    void report(const ViewState* state = nullptr, uint64_t presented = 0) {
+        if (fd_ < 0) return;
+        const int mode = state ? (state->rgbir ? 2 : 1) : 0;
+        const auto now = monotonicMilliseconds();
+        if (mode == mode_ && (mode == 0 || now < next_)) return;
+        const uint64_t analysis = state ? (state->rgbir ? state->rgbir->analysis_sequence : state->analysis_sequence) : 0;
+        char record[160];
+        const int n = std::snprintf(record, sizeof(record),
+            "%ld %s %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRId64 "\n",
+            static_cast<long>(getpid()), mode == 2 ? "rgbir" : mode ? "rgb" : "off",
+            epoch_ + (mode != mode_), presented, analysis, now);
+        // A single write replaces the first line. Readers ignore any old suffix.
+        if (n <= 0 || n >= int(sizeof(record)) || pwrite(fd_, record, n, 0) != n) return;
+        if (mode != mode_) ++epoch_;
+        mode_ = mode;
+        next_ = now + 1000;
+    }
+private:
+    int fd_ = -1, mode_ = -1;
+    uint64_t epoch_ = 0;
+    int64_t next_ = 0;
+};
 }
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--capabilities") {
@@ -81,6 +123,7 @@ int main(int argc, char** argv) {
         if (error) executable = std::filesystem::absolute(argv[0]);
         const auto assets = assets_env ? std::string(assets_env) : (executable.parent_path().parent_path() / "assets").string();
         DesktopApp app(argv[1], argv[2], argc == 4 && !smoke ? argv[3] : "/dev/video0", smoke, assets);
+        SearchHealth health(!smoke && embeddedDisplay());
         const char* start_search = std::getenv("HIFACE_START_SEARCH");
         if (!smoke && start_search && std::string(start_search) == "1")
             app.post({"page", {"camera"}, {}});
@@ -91,11 +134,13 @@ int main(int argc, char** argv) {
         int64_t next_preview = start, next_idle_paint = start, last_performance_log = start, paint_ms = 0;
         unsigned paints = 0;
         unsigned rgbir_preview_frames = 0;
-        std::shared_ptr<const CameraFrame> last_rgbir_preview;
+        uint64_t last_rgbir_preview = 0;
         while (window.open() && !interrupted) {
             const auto state = app.snapshot();
             auto commands = window.events(*state);
             const bool user_command = !commands.empty();
+            const bool watch = !user_command && window.watchingSearch(*state);
+            if (!watch) health.report();
             for (auto& command : commands) {
                 if (command.type == "restart") { restart = true; break; }
                 app.post(std::move(command));
@@ -106,10 +151,11 @@ int main(int argc, char** argv) {
             const bool search_idle = state->search_idle || (state->rgbir && state->rgbir->idle);
             const bool painted = !search_idle || user_command || paint_now >= next_idle_paint;
             if (painted) { window.paint(*state); next_idle_paint = paint_now + kSearchIdlePreviewIntervalMs; }
+            if (watch) health.report(state.get(), window.presentedSequence());
             if (performance_log && painted) {
                 paint_ms += monotonicMilliseconds() - paint_start; ++paints;
                 const auto& rgbir = state->rgbir;
-                const auto rgbir_preview = rgbir ? rgbir->rgb : nullptr;
+                const auto rgbir_preview = rgbir && rgbir->rgb ? window.presentedSequence() : 0;
                 if (rgbir_preview && rgbir_preview != last_rgbir_preview) ++rgbir_preview_frames;
                 last_rgbir_preview = rgbir_preview;
                 if (monotonicMilliseconds() - last_performance_log >= 5000) {

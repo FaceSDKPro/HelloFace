@@ -214,6 +214,7 @@ struct FaceRecognitionView: View {
                 }
             }
         }
+        .id(references.first)
     }
 
     /// Reload confirmed references and thumbnails while keeping the inline camera result.

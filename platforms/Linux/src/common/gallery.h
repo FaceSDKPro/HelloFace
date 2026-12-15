@@ -18,7 +18,7 @@ struct GalleryEntry {
 using SearchResults = std::unique_ptr<HiFaceSearchResultsOpaque, decltype(&hiface_search_results_destroy_v1)>;
 std::vector<GalleryEntry> readResults(HiFaceSearchResultsHandle results);
 std::vector<GalleryEntry> listGallery(Database& db, const std::string& group, const std::string& tag,
-    uint32_t offset, uint32_t limit, bool features = false);
+    uint32_t offset, uint32_t limit, decltype(&hiface_search_list_v1) query = hiface_search_list_v1);
 GalleryEntry getEntry(Database& db, const std::string& id);
 void saveEntries(Database& db, const std::vector<GalleryEntry>& entries, size_t offset, size_t count, bool overwrite);
 void saveEntry(Database& db, const GalleryEntry& entry, bool overwrite = false);

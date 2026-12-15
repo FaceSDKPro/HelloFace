@@ -6,11 +6,11 @@
 
 使用 Android 6.0 / API 23 或更高版本的 ARM64 或 ARMv7 设备。
 
-当前接入示例版本为 `0.8.40`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
+当前接入示例版本为 `0.8.41`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.40")
+    implementation("io.github.facesdkpro:hiface-android:0.8.41")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -166,6 +166,8 @@ sdk.liveness().startCameraLiveness(FaceLivenessConfig.builder().build(), listene
 用 `HiFaceSdk.openSearchDatabase(context)` 打开独立人脸库。通过 `saveFeature` 或 `saveFeatures` 按 Face ID 新增或更新，单批可保存 1–1,000 条。用 `search(feature, config)` 按特征查库。`list` / `listRecent` 返回元数据，`listFeatures` 分页读取含特征的记录。由调用方关闭显式打开的人脸库。在工作线程执行人脸库操作。
 
 单库最多 50,000 条。`saveFeatures` 每批全部成功或全部回滚；同一批重复 Face ID 以最后一条为准。`contains` 成功值为是否存在，`get` 不存在时返回 `NOT_FOUND`，`delete` 成功值为是否实际删除。
+
+`deleteFeatures` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`deleteByGroup` 按非空组名精确匹配，`clearAll()` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时返回实际删除条数。
 
 分页的 `offset` 从 0 开始，`limit` 为 1–1,000；`list` / `listFeatures` 按 Face ID 排序，`listRecent` 按更新时间倒序。`updateTimeMillis` 为 Unix 毫秒时间，0 使用当前时间，负数无效。`updateMetadata` 的分组或标签传 `null` 表示保留、空串表示清空，至少指定一项。
 

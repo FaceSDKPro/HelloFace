@@ -1,6 +1,7 @@
 #include "demo_service.h"
 #include "data_exchange.h"
 #include "enrollment_draft.h"
+#include "workflow_state.h"
 #include "search_overlay.h"
 #ifdef _WIN32
 #include "win_util.h"
@@ -239,6 +240,16 @@ void runSelfTest() {
         const auto matches = reopened.query(feature);
         require(reopened.count() == 1 && matches.size() == 1 && matches[0].first == u8"测试人员_001"
             && matches[0].second > .999f, "Persisted HF1 self-match failed");
+    }
+    {
+        const auto path = temporary.path / "references.db";
+        const auto raw = encodeFeature(feature);
+        Gallery(path).save({{"alice", "", "", raw, 1}, {"bob", "", "", raw, 2}}, false);
+        CapturedReferences references(path);
+        references.save("zach", raw);
+        references.save("alice", raw);
+        require(references.ids() == std::vector<std::string>{"zach", "bob", "alice"},
+            "New references must appear first and replacements must keep their position");
     }
     {
         Gallery gallery(temporary.path / std::filesystem::u8path("管理库.db"));

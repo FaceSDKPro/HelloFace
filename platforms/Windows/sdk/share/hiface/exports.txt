@@ -33,6 +33,9 @@ hiface_set_log_callback_v1
 hiface_search_close_v1
 hiface_search_count_v1
 hiface_search_delete_v1
+hiface_search_delete_features_v1
+hiface_search_delete_by_group_v1
+hiface_search_clear_all_v1
 hiface_search_get_v1
 hiface_search_contains_v1
 hiface_search_update_metadata_v1

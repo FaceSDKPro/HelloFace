@@ -321,8 +321,11 @@
     <string name="recognition_invalid_options">检测参数无效，请返回重新选择。</string>
     <string name="enroll_single_photo">请选择只有一张人脸的照片。</string>
     <string name="recognition_video_save_failed">视频保存失败。</string>
-    <string name="recognition_video_saved_prompt">视频已保存。要预览吗？</string>
-    <string name="recognition_video_preview">预览视频</string>
-    <string name="recognition_video_skip">暂不预览</string>
+    <string name="recognition_video_saved_prompt">视频已录制，请选择操作</string>
+    <string name="recognition_video_preview">预览</string>
+    <string name="recognition_video_share">分享</string>
+    <string name="recognition_video_preview_title">预览视频</string>
+    <string name="recognition_video_delete_failed">视频删除失败。</string>
+    <string name="recognition_video_share_failed">视频分享失败。</string>
     <string name="recognition_video_preview_failed">视频无法播放。</string>
 </resources>

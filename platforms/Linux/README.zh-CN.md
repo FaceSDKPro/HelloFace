@@ -96,6 +96,8 @@ HIFACE_PREVIEW_OUTPUT_WIDTH=576 HIFACE_PREVIEW_OUTPUT_HEIGHT=1024 \
 
 ## 桌面功能
 
+在验证或活体检测中开启「录制视频」后，录制成功时可选择「删除」「预览」或「分享」。预览使用默认播放器，分享通过桌面应用选择器打开本次 MP4，需要 `libsystemd.so.0`、用户 D-Bus 会话和支持应用选择器的 XDG 桌面门户。按 Esc 可关闭弹窗并保留录像。
+
 Live Detection 仅绘制检测五点以及嘴唇、双眼、脸部外轮廓、鼻部连线；连线索引及双眼 1.4 倍显示比例与 Android 相同。不绘制眉毛、完整 468 点点云、人脸框、置信度或头姿标签。人脸搜索和图片搜索保留各自的识别框与结果标签。
 
 在 **Live Detection → Settings** 中可直接选择每帧最多检测 1–10 张人脸，并预览轮廓开关的效果。**Restore defaults** 将草稿恢复为默认值。**Apply and return** 保存后返回实时检测。

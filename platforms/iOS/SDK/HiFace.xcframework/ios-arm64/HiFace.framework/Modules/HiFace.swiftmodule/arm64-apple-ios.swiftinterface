@@ -439,6 +439,9 @@ public struct FaceSearchConfiguration : Swift.Sendable, Swift.Equatable {
   public func recentEntries(group: Swift.String? = nil, tag: Swift.String? = nil, offset: Swift.Int = 0, limit: Swift.Int = 100) throws -> [HiFace.FaceSearchMetadata]
   public func featureEntries(group: Swift.String? = nil, tag: Swift.String? = nil, offset: Swift.Int = 0, limit: Swift.Int = 100) throws -> [HiFace.FaceSearchEntry]
   public func delete(faceID: Swift.String) throws -> Swift.Bool
+  public func deleteFeatures(_ faceIDs: [Swift.String]) throws -> Swift.UInt64
+  public func deleteByGroup(_ group: Swift.String) throws -> Swift.UInt64
+  public func clearAll() throws -> Swift.UInt64
   public func count(group: Swift.String? = nil, tag: Swift.String? = nil) throws -> Swift.UInt64
   public func warmUp(group: Swift.String? = nil, tag: Swift.String? = nil) throws
   public func releaseMemory() throws

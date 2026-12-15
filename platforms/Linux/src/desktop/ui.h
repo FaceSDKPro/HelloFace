@@ -63,6 +63,7 @@ public:
     // 将待执行 UI 命令交给应用循环并清空本地队列；循环把各值命令提交给 DesktopApp，绘制过程本身不执行这些操作。
     std::vector<Command> takeCommands();
     bool open() const { return running_; }
+    bool watchingSearch(const ViewState& state) const;
     // Apply close protection to both locally queued saves and worker-reported pending writes. Running
     // imports require graceful-stop confirmation; unsaved settings may require a discard prompt before
     // marking the UI closed.
@@ -71,7 +72,7 @@ public:
     void requestClose(const ViewState& state);
     void pageForSmoke(unsigned index);
     void reportError(const std::string& message) { notice_ = message; }
-    void reportVideoPreviewError();
+    void reportVideoOpenError(bool sharing);
     void showWebsiteToast(bool visible) { website_toast_visible_ = visible; }
     void setSoftKeyboardEnabled(bool enabled) { soft_keyboard_enabled_ = enabled; if (!enabled) soft_keyboard_open_ = false; }
     void rejectSettings(const std::string& message) { settings_pending_ = false; reportError(message); }
@@ -192,6 +193,7 @@ private:
     int home_scroll_ = 0, home_max_scroll_ = 0;
     // The result and option cards scroll vertically. Only the confirmed-reference strip scrolls horizontally.
     int recognition_scroll_ = 0, recognition_max_scroll_ = 0;
+    size_t reference_count_ = 0;
     int reference_scroll_ = 0, reference_max_scroll_ = 0;
     Rect recognition_viewport_, recognition_reference_area_;
     // Keep the inline result and the launched Face ID separate from the worker's live preview.

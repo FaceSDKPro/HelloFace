@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.41]
+
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
+
 ## [0.8.40]
 
 - 精简离线授权存储。应用更新到本版后会新建授权库，原有业务数据保留。使用正式授权的应用需要重新导入有效证书。
@@ -32,11 +38,15 @@
 
 ## [0.8.17]
 
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.16]
 
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.15]
 
@@ -49,12 +59,16 @@
 
 ## [0.8.13]
 
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.12]
 
 - Store authorization in hiface-runtime-v2/runtime_v2.db and preserve the existing authorization directory and app data on upgrade.
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.11]
 
@@ -69,30 +83,42 @@
 ## [0.8.8]
 
 - Authorization state uses hiface-runtime-v1/runtime_v1.db; prototype state is never read, migrated or deleted.
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.7]
 
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.6]
 
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.5]
 
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.3]
 
 - Unified trial and commercial authorization in the shared Core/SQLite runtime.db; old state is not migrated.
 - Fixed inconsistent status at feature expiry and startup error 14 during concurrent activation/renewal; identical certificate import remains idempotent.
 - Simplified the two-line face-search status, retaining complete face IDs and liveness scores.
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.2]
 
-- 本地候选准备中；构建、验收及发布批准待完成。
+- 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
+- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.1]
 

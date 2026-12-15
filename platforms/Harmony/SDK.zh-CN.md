@@ -9,12 +9,12 @@
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.40.har"
+    "hiface": "file:../libs/hiface-0.8.41.har"
   }
 }
 ```
 
-在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.40`，或把依赖改为 `"hiface": "0.8.40"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
+在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.41`，或把依赖改为 `"hiface": "0.8.41"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -134,6 +134,8 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和�
 用 `await HiFaceSdk.openSearchDatabase(context)` 打开独立人脸库。通过 `saveFeature` 或 `saveFeatures` 按 Face ID 新增或更新，单批可保存 1–1,000 条。用 `search` 按特征查库。`list` / `listRecent` 返回元数据，`listFeatures` 分页读取含特征的记录。由调用方关闭显式打开的人脸库。等待写入完成再关闭人脸库。
 
 单库最多 50,000 条。批量保存全部成功或全部回滚，重复 ID 以本批最后一条为准。`contains` 返回是否存在，`get` 不存在时返回 `NOT_FOUND`，`delete` 返回是否实际删除。
+
+`deleteFeatures` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`deleteByGroup` 按非空组名精确匹配，`clearAll()` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时返回实际删除条数。
 
 分页 `offset` 为 0–2,147,483,647，默认 0；`limit` 为 1–1,000，默认 100。`list` / `listFeatures` 按 Face ID 排序，`listRecent` 按更新时间倒序。`updateTimeMillis` 为非负安全整数的 Unix 毫秒时间，默认 0 使用当前时间。`updateMetadata` 传 `undefined` 保留分组或标签，空串清空，至少指定一项。独立连接须由调用方 `close()`，SDK 关闭不代替该操作。
 

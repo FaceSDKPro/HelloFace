@@ -36,6 +36,10 @@ public:
     // 单次原子批量写入；false 拒绝已有 ID，true 按 ID 新增或覆盖。
     void save(const std::vector<Person>& people, bool overwrite);
     uint64_t remove(const std::string& id);
+    // 以下操作原子提交，返回实际删除条数。每批 1..1000 个 ID，分组名必须非空且精确匹配。
+    uint64_t deleteFeatures(const std::vector<std::string>& ids);
+    uint64_t deleteByGroup(const std::string& group);
+    uint64_t clearAll();
     void updateMetadata(const std::string& id, const std::string& group, const std::string& tag);
     void releaseMemory();
     bool contains(const std::string& id) const;

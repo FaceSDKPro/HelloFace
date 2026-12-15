@@ -56,19 +56,31 @@ void DesktopSearch::run(const std::string& database, const RgbIrSettings& settin
             callbacks.lighting = [&](bool active) {
                 require(infrared_light.setActive(active), "Infrared light GPIO write failed; search stopped");
             };
+        PreviewGap preview_gap;
         callbacks.preview = [&](const RawCameraFrame& rgb, const RawCameraFrame&) {
-            // Drop a preview if the renderer still holds all display buffers.
             auto color = rgb_pool.acquire();
-            if (!color) return;
-            try {
+            if (color) try {
                 Camera::decodePreview(rgb, *color);
             } catch (const DemoError&) {
-                return; // Inference handles decode failures separately.
+                color.reset();
             }
+            if (!color) {
+                const auto gap = preview_gap.miss(nowMs());
+                if (gap >= pair_timeout_ms) throw CameraStreamError{"No usable RGB preview for 5 seconds"};
+                if (gap >= pair_gap_ms && preview_gap.hideOnce())
+                    update([&] { state.rgb.reset(); });
+                return;
+            }
+            preview_gap.reset();
             update([&] {
                 if (!state.rgb) state.guidance = "Searching...";
                 state.rgb = std::move(color);
+                ++state.preview_sequence;
             });
+        };
+        callbacks.analyzed = [&] {
+            std::lock_guard<std::mutex> lock(mutex);
+            ++state.analysis_sequence;
         };
         callbacks.sample = [&](const Sample& sample, bool idle) {
             recovery.retry(nowMs(), true);
@@ -96,6 +108,7 @@ void DesktopSearch::run(const std::string& database, const RgbIrSettings& settin
         callbacks.interrupted = [&] { clear_preview("Waiting for RGB/IR frames"); };
         while (!stop_.load(std::memory_order_relaxed)) {
             try {
+                preview_gap.reset();
                 runSearch(database, settings, CameraRotation::settings, stop_, diagnostics, callbacks);
                 break;
             } catch (const CameraStreamError& error) {

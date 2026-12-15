@@ -119,11 +119,11 @@ export class FaceFeatureStore {
     if (feature.length !== FEATURE_LENGTH || !feature.startsWith('HF1:')) {
       throw new Error('Feature must be a 604-character HF1 value');
     }
-    const next: FaceReference[] = this.references
-      .filter((entry: FaceReference): boolean => entry.faceId !== normalizedId)
-      .concat([new FaceReference(normalizedId, feature)])
-      .sort((left: FaceReference, right: FaceReference): number =>
-        left.faceId.localeCompare(right.faceId));
+    const next: FaceReference[] = Array.from(this.references);
+    const index: number = next.findIndex((entry: FaceReference): boolean => entry.faceId === normalizedId);
+    const reference = new FaceReference(normalizedId, feature);
+    if (index < 0) next.unshift(reference);
+    else next[index] = reference;
     if (next.length > MAX_REFERENCE_COUNT) {
       throw new Error(`At most ${MAX_REFERENCE_COUNT} verification references may be stored`);
     }
@@ -383,7 +383,6 @@ export class FaceFeatureStore {
       result.push(new FaceReference(faceId, feature));
     }
     if (offset !== payload.byteLength) throw new Error('Face reference snapshot has trailing data');
-    return result.sort((left: FaceReference, right: FaceReference): number =>
-      left.faceId.localeCompare(right.faceId));
+    return result;
   }
 }

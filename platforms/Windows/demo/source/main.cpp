@@ -21,6 +21,8 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <wrl/client.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -55,6 +57,59 @@ int uiMessageBox(HWND window, LPCWSTR text, LPCWSTR caption, UINT type) {
                                      : MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US);
     return MessageBoxExW(window, text, caption, type, language);
 }
+
+// Invoke Explorer's ModernSharing handler directly so other context-menu verbs cannot run.
+bool shareVideo(HWND window, const std::filesystem::path& video) {
+    using Microsoft::WRL::ComPtr;
+    constexpr CLSID modernSharing{0xe2bf9676, 0x5f8f, 0x435c, {0x97, 0xeb, 0x11, 0x60, 0x7a, 0x5b, 0xed, 0xf7}};
+    ComPtr<IShellItem> item;
+    ComPtr<IDataObject> data;
+    ComPtr<IShellExtInit> handler;
+    ComPtr<IContextMenu> commands;
+    if (FAILED(SHCreateItemFromParsingName(video.c_str(), nullptr, IID_PPV_ARGS(&item))) ||
+        FAILED(item->BindToHandler(nullptr, BHID_SFUIObject, IID_PPV_ARGS(&data))) ||
+        FAILED(CoCreateInstance(modernSharing, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&handler))) ||
+        FAILED(handler->Initialize(nullptr, data.Get(), nullptr)) || FAILED(handler.As(&commands))) return false;
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return false;
+    const auto result = commands->QueryContextMenu(menu, 0, 1, 0x7fff, CMF_NORMAL);
+    const bool available = SUCCEEDED(result) && HRESULT_CODE(result) == 1 &&
+        !(GetMenuState(menu, 1, MF_BYCOMMAND) & (MF_DISABLED | MF_GRAYED));
+    CMINVOKECOMMANDINFO invoke{};
+    invoke.cbSize = sizeof(invoke);
+    invoke.hwnd = window;
+    invoke.lpVerb = MAKEINTRESOURCEA(0);
+    invoke.nShow = SW_SHOWNORMAL;
+    const bool opened = available && SUCCEEDED(commands->InvokeCommand(&invoke));
+    DestroyMenu(menu);
+    return opened;
+}
+
+void showVideoActions(HWND window, const std::filesystem::path& video) {
+    const auto title = uiText(L"录制视频");
+    const auto warn = [&](LPCWSTR message) { uiMessageBox(window, message, title, MB_OK | MB_ICONWARNING); };
+    if (video.empty()) { warn(uiText(L"视频保存失败。")); return; }
+    enum { DeleteVideo = 100, PreviewVideo, ShareVideo };
+    const TASKDIALOG_BUTTON buttons[] = {
+        {DeleteVideo, uiText(L"删除")}, {PreviewVideo, uiText(L"预览")}, {ShareVideo, uiText(L"分享")}
+    };
+    TASKDIALOGCONFIG dialog{};
+    dialog.cbSize = sizeof(dialog);
+    dialog.hwndParent = window;
+    dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    dialog.pszWindowTitle = title;
+    dialog.pszMainInstruction = uiText(L"视频已录制，请选择操作");
+    dialog.cButtons = static_cast<UINT>(std::size(buttons));
+    dialog.pButtons = buttons;
+    dialog.nDefaultButton = PreviewVideo;
+    int choice = IDCANCEL;
+    if (FAILED(TaskDialogIndirect(&dialog, &choice, nullptr, nullptr))) return;
+    if (choice == DeleteVideo && !DeleteFileW(video.c_str())) warn(uiText(L"视频删除失败。"));
+    if (choice == PreviewVideo && reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", video.c_str(),
+            nullptr, nullptr, SW_SHOWNORMAL)) <= 32) warn(uiText(L"视频无法播放。"));
+    if (choice == ShareVideo && !shareVideo(window, video)) warn(uiText(L"视频分享失败。"));
+}
+
 int importChoice(HWND window, const std::wstring& details) {
     const TASKDIALOG_BUTTON buttons[] = {
         {IDNO,uiText(L"保留已有记录\n跳过重复 Face ID（推荐）")},
@@ -1431,6 +1486,7 @@ void update(Ui& ui, bool worker_notification = false) {
     if (ui.page == Page::Gallery) setVisible(child(window,People),current_view && !import_panel && !state->gallery_rows->people.empty());
     const bool preview = current_view && ((ui.page == Page::Enrollment && state->pending_enrollment) || (ui.page == Page::Reference && state->pending_reference));
     if(ui.rendered_reference_ids!=state->reference_ids){
+        if (state->reference_ids->size() > ui.rendered_reference_ids->size()) ui.recognition_offset = 0;
         const bool creating=ui.creating;ui.creating=true;
         const int previous=selection(window,ReferenceChoice);
         const auto id=previous>=0&&static_cast<size_t>(previous)<ui.rendered_reference_ids->size()?(*ui.rendered_reference_ids)[static_cast<size_t>(previous)]:std::string();
@@ -2710,15 +2766,7 @@ void action(Ui& ui, int id, int notification) try {
                 showFaceFlowResult(ui, outcome, *state->recognition_result, state->flow_frame);
             if (outcome == DemoFlowOutcome::Passed && state->settings.flow.recordVideo &&
                 ui.page == Page::Recognition && !ui.app.cameraSuspended()) {
-                const auto title = uiText(L"录制视频");
-                if (state->flow_video.empty()) {
-                    uiMessageBox(window, uiText(L"视频保存失败。"), title, MB_OK | MB_ICONWARNING);
-                } else if (uiMessageBox(window, uiText(L"视频已保存。要使用系统播放器预览吗？"), title,
-                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) {
-                    if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", state->flow_video.c_str(),
-                            nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
-                        uiMessageBox(window, uiText(L"视频无法播放。"), title, MB_OK | MB_ICONWARNING);
-                }
+                showVideoActions(window, state->flow_video);
             }
             break;
         }

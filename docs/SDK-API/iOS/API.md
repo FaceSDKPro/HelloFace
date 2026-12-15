@@ -107,6 +107,8 @@ Open an independent library with `HiFaceSDK.openSearchDatabase()`. Use `saveFeat
 
 A library holds at most 50,000 records. A batch succeeds or rolls back as a whole; the last duplicate ID in the batch wins. `contains(faceID:)` reports existence, `entry(faceID:)` throws `.notFound` if absent, and `delete(faceID:)` reports whether a record was removed.
 
+`deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
+
 Pagination uses `offset` from 0 through `Int32.max` (default 0) and `limit` from 1–1,000 (default 100). `entries` and `featureEntries` sort by Face ID; `recentEntries` sorts newest first. `updateTimeMilliseconds` uses Unix milliseconds; the default 0 selects the current time and negative values are invalid. For `updateMetadata`, nil preserves and empty clears a group or tag; supply at least one. Use `await database.close()` to close the connection; closing the SDK does not close independently opened connections.
 
 **Face records and filters**

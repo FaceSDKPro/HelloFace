@@ -14,10 +14,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <sys/wait.h>
+#include <unistd.h>
 #include <utility>
 #include <sstream>
 
@@ -51,6 +53,48 @@ struct SharedMemorySegmentInfo {
 };
 constexpr int kPictOpSrc = 1;
 RenderFixed fixed(double value) { return static_cast<RenderFixed>(std::llround(value * 65536)); }
+
+// Load sd-bus only for sharing and keep the connection alive while the chooser is visible.
+struct VideoChooser {
+    struct Bus;
+    struct Error;
+    struct Message;
+    using Open = int (*)(Bus**);
+    using Property = int (*)(Bus*, const char*, const char*, const char*, const char*, Error*, char, void*);
+    using Call = int (*)(Bus*, const char*, const char*, const char*, const char*, Error*, Message**, const char*, ...);
+    using Close = Bus* (*)(Bus*);
+    void* library = dlopen("libsystemd.so.0", RTLD_NOW | RTLD_LOCAL);
+    Open openBus = library ? reinterpret_cast<Open>(dlsym(library, "sd_bus_open_user")) : nullptr;
+    Property property = library ? reinterpret_cast<Property>(dlsym(library, "sd_bus_get_property_trivial")) : nullptr;
+    Call call = library ? reinterpret_cast<Call>(dlsym(library, "sd_bus_call_method")) : nullptr;
+    Close closeBus = library ? reinterpret_cast<Close>(dlsym(library, "sd_bus_flush_close_unref")) : nullptr;
+    Bus* bus = nullptr;
+
+    bool show(Window window, const std::string& path) {
+        constexpr auto service = "org.freedesktop.portal.Desktop", object = "/org/freedesktop/portal/desktop";
+        constexpr auto interface = "org.freedesktop.portal.OpenURI";
+        if (!openBus || !property || !call || !closeBus || (!bus && openBus(&bus) < 0)) return false;
+        // Older portals may ignore "ask" and send the file straight to the default player.
+        uint32_t version = 0;
+        if (property(bus, service, object, interface, "version", nullptr, 'u', &version) < 0 || version < 3) {
+            bus = closeBus(bus);
+            return false;
+        }
+        std::ostringstream parent;
+        parent << "x11:" << std::hex << window;
+        const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        if (fd < 0) return false;
+        const int status = call(bus, service, object, interface, "OpenFile", nullptr, nullptr, "sha{sv}",
+            parent.str().c_str(), fd, 1, "ask", "b", 1);
+        ::close(fd);
+        if (status < 0) bus = closeBus(bus);
+        return status >= 0;
+    }
+    ~VideoChooser() {
+        if (bus) closeBus(bus);
+        if (library) dlclose(library);
+    }
+};
 }
 // UI-thread X11 backend owner for loaded libraries, window/render resources, image buffers, fonts, and
 // input contexts. SDK work stays outside this native event/render adapter.
@@ -110,7 +154,7 @@ struct DesktopWindow::Impl {
                 accessToastUntil = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         } else noticeReceipt = ticket << 2;
     }
-    uint64_t painted_revision = 0, painted_preview = 0;
+    uint64_t painted_revision = 0, painted_preview = 0, presented_sequence = 0;
     const CameraFrame* painted_frame = nullptr;
     std::shared_ptr<const std::vector<Box>> painted_camera_boxes;
     std::string paste_target, clipboard_text;
@@ -468,7 +512,7 @@ struct DesktopWindow::Impl {
         // work than copying the complete image through the X11 socket.
         //
         // XShm 上传是异步的；复用共享缓冲前先完成上一帧，本地往返仍比经 X11 套接字复制完整图像更省。
-        if (shared_image_attached) XSync_fn(display, False);
+        if (shared_image_attached && !shared_memory_disabled) XSync_fn(display, False);
         const bool native = d.x11_bgrx && d.source_width == w && d.source_height == h &&
             visual->red_mask == 0xff0000 && visual->green_mask == 0xff00 && visual->blue_mask == 0xff;
         if (native && !d.mirror) {
@@ -485,9 +529,12 @@ struct DesktopWindow::Impl {
                     : pixel(uint32_t(p[0]) << 16 | uint32_t(p[1]) << 8 | p[2]);
             }
         }
-        if (shared_image_attached)
-            XShmPutImage_fn(display, back_buffer, gc, image, 0, 0, d.bounds.x, d.bounds.y, w, h, False);
-        else XPutImage_fn(display, back_buffer, gc, image, 0, 0, d.bounds.x, d.bounds.y, w, h);
+        if (shared_image_attached && !shared_memory_disabled) {
+            if (XShmPutImage_fn(display, back_buffer, gc, image, 0, 0, d.bounds.x, d.bounds.y, w, h, False))
+                return;
+            shared_memory_disabled = true;
+        }
+        XPutImage_fn(display, back_buffer, gc, image, 0, 0, d.bounds.x, d.bounds.y, w, h);
     }
     void paint(const ViewState& state) {
         if (!window || !ui.open()) return;
@@ -510,6 +557,8 @@ struct DesktopWindow::Impl {
             }
         }
         const auto& scene = ui.render(state, width, height);
+        const auto* camera = state.rgbir ? state.rgbir->rgb.get() : state.frame.get();
+        bool drew_camera = false;
         Rect previous_clip{};
         std::array<XSegment,256> segments{};
         std::array<XRectangle,256> rectangles{};
@@ -542,7 +591,11 @@ struct DesktopWindow::Impl {
                 else if (count) XFillRectangles_fn(display, back_buffer, gc, rectangles.data(), count);
             }
             else if (d.kind == Draw::Box) box(d);
-            else if (d.kind == Draw::Image) picture(d);
+            else if (d.kind == Draw::Image) {
+                picture(d);
+                if (camera && d.pixels && d.pixels == camera->rgba.data() && d.bounds.w > 0 && d.bounds.h > 0)
+                    drew_camera = true;
+            }
             else paintText(d, clip);
         }
         XSetClipMask_fn(display, gc, None);
@@ -559,6 +612,8 @@ struct DesktopWindow::Impl {
             for (const auto& draw : cursor.draws) box(draw, window);
         }
         XFlush_fn(display);
+        // A redraw of the same pixels must not count as a new camera frame.
+        if (drew_camera) presented_sequence = state.rgbir ? state.rgbir->preview_sequence : state.preview_sequence;
         painted_revision = state.visual_revision; painted_preview = state.preview_sequence;
         painted_camera_boxes = state.camera_boxes;
         painted_frame = state.frame.get(); redraw = false;
@@ -622,6 +677,8 @@ DesktopWindow::~DesktopWindow() {
     impl_->notices.setPresenter(nullptr, nullptr, nullptr);
 }
 bool DesktopWindow::open() const { return impl_->window && impl_->ui.open(); }
+bool DesktopWindow::watchingSearch(const ViewState& state) const { return open() && impl_->ui.watchingSearch(state); }
+uint64_t DesktopWindow::presentedSequence() const { return impl_->presented_sequence; }
 void DesktopWindow::paint(const ViewState& state) {
     impl_->receiveNotice();
     impl_->paint(state);
@@ -642,7 +699,7 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
         ui.redraw = true;
     }
     const auto launchFailed = [&](bool video) {
-        if (video) { ui.ui.reportVideoPreviewError(); ui.redraw = true; }
+        if (video) { ui.ui.reportVideoOpenError(false); ui.redraw = true; }
         else showWebsiteToast();
     };
     auto& launches = ui.launches;
@@ -754,6 +811,12 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
     }
     auto commands = ui.ui.takeCommands();
     commands.erase(std::remove_if(commands.begin(), commands.end(), [&](const Command& command) {
+        if (command.type == "share-video") {
+            static VideoChooser chooser;
+            if (!chooser.show(ui.window, command.values.front())) ui.ui.reportVideoOpenError(true);
+            ui.redraw = true;
+            return true;
+        }
         if (command.type == "open-website" || command.type == "open-video") {
             const bool video = command.type == "open-video";
             char opener[] = "xdg-open";
