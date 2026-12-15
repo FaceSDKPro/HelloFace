@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.hiface.sdk.public",
     "vendor": "HiFace",
-    "versionCode": 1008030,
-    "versionName": "0.8.30",
+    "versionCode": 1008040,
+    "versionName": "0.8.40",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

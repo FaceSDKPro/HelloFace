@@ -49,7 +49,7 @@ enum class RecognitionActions { Disabled, Selected, Empty };
 // 单张验证/活体选项卡的逻辑矩形，含基准列表及动作控件。
 struct RecognitionCardLayout {
     static constexpr int tile_width = 104, tile_step = 112;
-    UiRect bounds, title, passive, action_toggle, choices[4], hint;
+    UiRect bounds, title, passive, action_toggle, choices[4], hint, record_video, video_hint;
     UiRect start, album_reference, add_reference, reference_help, strip, strip_scroll;
 
     RecognitionCardLayout(int x, int y, int width, bool verification, RecognitionActions actions, bool has_references = false) {
@@ -77,6 +77,8 @@ struct RecognitionCardLayout {
             }
         }
         if (actions != RecognitionActions::Selected) hint = place(52, 10);
+        record_video = place(44, 0);
+        video_hint = place(right - left < 310 ? 62 : 44, 8);
         if (verification) {
             reference_help = place(has_references ? 52 : 32, 4);
             if (has_references) {

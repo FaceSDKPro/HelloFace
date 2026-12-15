@@ -10,6 +10,7 @@ import { DemoTheme } from '../ui/DemoTheme';
 export struct FaceFlowOptionsPanel {
   @Link silent: boolean;
   @Link actionsEnabled: boolean;
+  @Link recordVideo: boolean;
   // Bit positions match the displayed titles and the SDK action order in Index.flowActions.
   @Link actionMask: number;
   // Standalone liveness always runs the passive stage and hides its switch.
@@ -62,6 +63,15 @@ export struct FaceFlowOptionsPanel {
           .fontSize(12).fontColor(DemoTheme.contentSecondary).width('100%').padding(10)
           .backgroundColor('#EFF7F3').borderRadius(10)
       }
+      Row({ space: 12 }) {
+        Column({ space: 3.3 }) {
+          Text(DemoL10n.text('录制视频')).fontSize(17).fontWeight(FontWeight.Medium).fontColor(DemoTheme.contentText)
+          Text(DemoL10n.text('将识别检测过程录制无声音视频')).fontSize(12).fontColor(DemoTheme.contentSecondary)
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.recordVideo }).selectedColor(DemoTheme.contentAccent)
+          .onChange((checked: boolean): void => { this.recordVideo = checked; })
+          .accessibilityText(DemoL10n.text('录制视频'))
+      }.width('100%')
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 }

@@ -135,11 +135,14 @@ public abstract class BaseFaceFlowActivity extends CameraFlowActivity implements
         // 未执行活体步骤时分数为空，不把缺失分数显示成 0。
         if (score != null) message = getString(R.string.liveness_score_format, message, score);
         Intent data = FaceFlowContract.result(message, result);
-        if (video == null) {
+        if (!result.isPassed() || !getIntent().getBooleanExtra(FaceFlowContract.RECORD_VIDEO, false)) {
+            closeVideo(video);
             complete(data);
-            return;
+        } else if (video == null) {
+            complete(FaceFlowContract.withVideoSave(data, null));
+        } else {
+            saveVideo(data, video);
         }
-        saveVideo(data, video);
     }
 
     /**

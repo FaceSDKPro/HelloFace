@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fcntl.h>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -46,7 +47,7 @@ inline std::string readInputFile(const char* path, const std::string& kind) {
     return bytes;
 }
 
-inline void atomicWrite(const std::string& path, const std::string& contents, bool replace = true) {
+inline void atomicWrite(const std::string& path, std::string_view contents, bool replace = true) {
     if (path.find('\0') != std::string::npos)
         throw std::filesystem::filesystem_error("Invalid file path", std::make_error_code(std::errc::invalid_argument));
     std::string pattern = path + ".tmp-XXXXXX";

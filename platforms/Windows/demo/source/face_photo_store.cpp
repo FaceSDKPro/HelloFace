@@ -4,6 +4,8 @@
 #include <aclapi.h>
 #include <sddl.h>
 #include <algorithm>
+#include <cwctype>
+#include <string_view>
 
 namespace hiface_demo {
 std::filesystem::path FacePhotoStore::databasePath(Library library) {
@@ -84,6 +86,75 @@ std::filesystem::path file(const std::string& id, FacePhotoStore::Library librar
     while (key.size() > 120) { descend(widen(key.substr(0, 120))); key.erase(0, 120); }
     return root / widen(key + ".png");
 }
+
+// StringFromGUID2 writes a braced GUID. Only collect files using this store's exact naming scheme.
+bool isFlowVideoName(std::wstring_view name) noexcept {
+    constexpr std::wstring_view pattern = L"HiFace-{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}.mp4";
+    if (name.size() != pattern.size()) return false;
+    for (size_t i = 0; i < pattern.size(); ++i) {
+        if (pattern[i] == L'x' ? !std::iswxdigit(name[i]) : name[i] != pattern[i]) return false;
+    }
+    return true;
+}
+
+void removeExpiredFlowVideos(const std::filesystem::path& folder, std::wstring_view saved) noexcept {
+    const auto ticks = [](FILETIME value) {
+        return (static_cast<uint64_t>(value.dwHighDateTime) << 32) | value.dwLowDateTime;
+    };
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    constexpr uint64_t lifetime = 31ULL * 24 * 60 * 60 * 10000000;
+    if (ticks(now) <= lifetime) return;
+    const auto cutoff = ticks(now) - lifetime;
+    try {
+        checkDirectory(folder);
+        WIN32_FIND_DATAW data{};
+        HANDLE search = FindFirstFileW((folder / L"HiFace-*.mp4").c_str(), &data);
+        if (search == INVALID_HANDLE_VALUE) return;
+        struct CloseSearch { HANDLE handle; ~CloseSearch() { FindClose(handle); } } close{search};
+        do {
+            if (data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+            const std::wstring_view name = data.cFileName;
+            const auto modified = ticks(data.ftLastWriteTime);
+            if (name != saved && isFlowVideoName(name) && modified && modified < cutoff)
+                DeleteFileW((folder / data.cFileName).c_str());
+        } while (FindNextFileW(search, &data));
+    } catch (...) {
+        // Retry on the next save without changing this result.
+    }
+}
+}
+std::filesystem::path saveFlowVideo(const std::vector<uint8_t>& mp4) noexcept {
+    if (mp4.empty() || mp4.size() > MAXDWORD) return {};
+    try {
+        Security security;
+        const auto root = demoDataDirectory();
+        checkDirectory(root);
+        const auto folder = root / HIFACE_DEMO_TEXT(L"face-videos");
+        security.directory(folder);
+        GUID guid{};
+        checkHr(CoCreateGuid(&guid), "Create video ID");
+        wchar_t unique[40]{};
+        if (!StringFromGUID2(guid, unique, 40)) return {};
+        const auto name = std::wstring(L"HiFace-") + unique + L".mp4";
+        const auto target = folder / name;
+        auto partial = target;
+        partial += L".part";
+        HANDLE file = CreateFileW(partial.c_str(), GENERIC_WRITE, 0, &security.attributes,
+            CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return {};
+        DWORD count = 0;
+        const bool complete = WriteFile(file, mp4.data(), static_cast<DWORD>(mp4.size()), &count, nullptr)
+            && count == mp4.size() && FlushFileBuffers(file);
+        if (CloseHandle(file) && complete && MoveFileExW(partial.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
+            removeExpiredFlowVideos(folder, name);
+            return target;
+        }
+        DeleteFileW(partial.c_str());
+    } catch (...) {
+        // Recording failure leaves the SDK verdict intact.
+    }
+    return {};
 }
 bool FacePhotoStore::save(const std::string& id, const Image* image, Library library) noexcept {
     std::filesystem::path temporary;

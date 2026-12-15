@@ -114,7 +114,8 @@ struct DesktopWindow::Impl {
     const CameraFrame* painted_frame = nullptr;
     std::shared_ptr<const std::vector<Box>> painted_camera_boxes;
     std::string paste_target, clipboard_text;
-    std::vector<pid_t> website_launches;
+    struct Launch { pid_t pid; bool video; };
+    std::vector<Launch> launches;
     std::chrono::steady_clock::time_point website_toast_until{};
     bool reference_press_pending = false;
     int reference_press_x = 0, reference_press_y = 0;
@@ -640,12 +641,16 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
         ui.ui.showWebsiteToast(false);
         ui.redraw = true;
     }
-    auto& launches = ui.website_launches;
-    launches.erase(std::remove_if(launches.begin(), launches.end(), [&](pid_t pid) {
+    const auto launchFailed = [&](bool video) {
+        if (video) { ui.ui.reportVideoPreviewError(); ui.redraw = true; }
+        else showWebsiteToast();
+    };
+    auto& launches = ui.launches;
+    launches.erase(std::remove_if(launches.begin(), launches.end(), [&](const auto& launch) {
         int status = 0;
-        const auto result = waitpid(pid, &status, WNOHANG);
+        const auto result = waitpid(launch.pid, &status, WNOHANG);
         if (result == 0 || (result < 0 && errno == EINTR)) return false;
-        if (result < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) showWebsiteToast();
+        if (result < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) launchFailed(launch.video);
         return true;
     }), launches.end());
     ui.syncRotation(state);
@@ -749,18 +754,19 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
     }
     auto commands = ui.ui.takeCommands();
     commands.erase(std::remove_if(commands.begin(), commands.end(), [&](const Command& command) {
-        if (command.type == "open-website") {
+        if (command.type == "open-website" || command.type == "open-video") {
+            const bool video = command.type == "open-video";
             char opener[] = "xdg-open";
             std::string url = command.values.front();
             char* args[] = {opener, url.data(), nullptr};
             pid_t pid = 0;
             if (posix_spawnp(&pid, opener, nullptr, nullptr, args, environ) == 0) {
-                launches.push_back(pid);
+                launches.push_back({pid, video});
                 ui.website_toast_until = {};
                 ui.ui.showWebsiteToast(false);
                 ui.redraw = true;
             } else {
-                showWebsiteToast();
+                launchFailed(video);
             }
             return true;
         }

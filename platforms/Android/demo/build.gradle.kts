@@ -32,8 +32,8 @@ android {
         val sdkMinimum = libs.versions.minSdk.get().toInt()
         minSdk = if (googlePlayBuild) maxOf(24, sdkMinimum) else sdkMinimum
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 8030
-        versionName = "0.8.30"
+        versionCode = 8040
+        versionName = "0.8.40"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -121,7 +121,7 @@ dependencies {
     //Powered By https://github.com/FaceSDKPro/UVCAndroidCamera
     implementation(files("libs/uvc-android-camera-0.6.5.aar"))
 
-    implementation("io.github.facesdkpro:hiface-android:0.8.30")
+    implementation("io.github.facesdkpro:hiface-android:0.8.40")
 
     implementation(libs.androidx.core)
     implementation(libs.androidx.activity)

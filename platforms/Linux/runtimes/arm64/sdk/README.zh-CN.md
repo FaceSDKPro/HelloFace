@@ -64,6 +64,8 @@ cmake --build build --target hiface_sdk_image_search
 
 ### 活体与 1:1 验证
 
+开启 `record_video` 后，请在使用完录像时及时删除文件。Demo 每次成功保存新视频后，自动删除专用目录中最后修改时间超过 31 天的录像。接入方另存的副本由接入方自行清理。
+
 用 `hiface_session_face_flow_start_v1` 选择流程并持续送帧。独立静默或动作活体用 `HIFACE_FLOW_ACTION_LIVENESS`；1:1 用 `HIFACE_FLOW_FACE_VERIFICATION`，需要叠加静默活体时用 `HIFACE_FLOW_FACE_AUTHENTICATION`。已有两份特征可用 `hiface_feature_compare_v1` 取得 0–1 相似度。
 
 | `HiFaceFlowConfigV1` 参数 | 范围与建议值 | 用途 |

@@ -86,11 +86,13 @@ final class CameraDemoModel: ObservableObject {
     // nil uses the camera screen’s default challenge. An empty array explicitly requests no actions.
     private let flowActions: [FaceAction]?
     private let flowSilentLiveness: Bool
+    private let flowRecordVideo: Bool
     private let verificationReferenceID: String?
     private var promptSpeech: DemoPromptSpeech?
     @Published private(set) var completedPassed = false
-    // Only the terminal image follows the camera result back to the recognition page.
+    // Hand off optional media before the camera is closed.
     private(set) var completedFrameJPEG: Data?
+    private(set) var completedVideoMP4: Data?
     private let mode: CameraDemoMode
     let enrollsInSearchLibrary: Bool
     // Capture, liveness, and verification finish once. Search keeps its session across scene pauses.
@@ -118,9 +120,10 @@ final class CameraDemoModel: ObservableObject {
     /// 为当前页面创建一份 SDK 与相机管线，固定流程选项并绑定弱引用回调；构造时不申请相机权限，由 start() 处理进入可见页面。
     init(mode: CameraDemoMode, enrollsInSearchLibrary: Bool = false,
          flowActions: [FaceAction]? = nil, flowSilentLiveness: Bool = true,
-         verificationReferenceID: String? = nil) {
+         flowRecordVideo: Bool = false, verificationReferenceID: String? = nil) {
         self.flowActions = flowActions
         self.flowSilentLiveness = flowSilentLiveness
+        self.flowRecordVideo = flowRecordVideo
         self.verificationReferenceID = verificationReferenceID
         self.mode = mode
         self.enrollsInSearchLibrary = enrollsInSearchLibrary
@@ -235,11 +238,12 @@ final class CameraDemoModel: ObservableObject {
     }
 
     /// Leave the page: cancel tasks and guided requests, close search, stop the camera, and clear the
-    /// terminal JPEG. The model keeps its SDK until deinit, where the SDK is closed.
+    /// terminal media. The model keeps its SDK until deinit, where the SDK is closed.
     ///
-    /// 离页时取消任务与单次请求、关闭搜索、停止相机并清除结束帧 JPEG；SDK 随模型保留，模型析构时统一关闭。
+    /// 离页时取消任务与单次请求、关闭搜索、停止相机并清除终态媒体；SDK 随模型保留，模型析构时统一关闭。
     func stop() {
         completedFrameJPEG = nil
+        completedVideoMP4 = nil
         guard started else { return }
         started = false
         suspended = false
@@ -312,6 +316,7 @@ final class CameraDemoModel: ObservableObject {
         searchSession = nil
         clearPendingCapture()
         completedFrameJPEG = nil
+        completedVideoMP4 = nil
         detection = nil
         clearSearchDisplay()
         resetActionProgress()
@@ -475,14 +480,14 @@ final class CameraDemoModel: ObservableObject {
             resetActionProgress()
             pipeline.resumeAnalysis()
             status = DemoL10n.text("准备 1:1 验证")
-            // Set recordVideo to true or supply a FaceResultEncryption as resultEncryption, or use both.
+            // Result encryption can be configured independently of recording.
             // Use a backend-issued sessionId and encryptionKey. site is reserved and currently requires
             // a non-empty UTF-8 placeholder such as "reserved".
             let configuration = try FaceVerificationConfiguration(
                 referenceFeature: reference,
                 requiresSilentLiveness: flowSilentLiveness,
                 actions: actions,
-                allowsMultipleFaces: true
+                allowsMultipleFaces: false, recordVideo: flowRecordVideo
             )
             actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
             detail = FaceFlowPresentation.verificationSummary(configuration)
@@ -646,12 +651,12 @@ final class CameraDemoModel: ObservableObject {
             do {
                 phase = .running
                 let actions = flowActions ?? FaceFlowPresentation.randomChallenge(count: 3)
-                // Set recordVideo to true or supply a FaceResultEncryption as resultEncryption, or use both.
+                // Result encryption can be configured independently of recording.
                 // Use a backend-issued sessionId and encryptionKey. site is reserved and currently requires
                 // a non-empty UTF-8 placeholder such as "reserved".
                 let configuration = try FaceLivenessConfiguration(
                     actions: actions,
-                    allowsMultipleFaces: true
+                    allowsMultipleFaces: false, recordVideo: flowRecordVideo
                 )
                 actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
                 status = DemoL10n.text("准备活体检测")
@@ -807,6 +812,7 @@ final class CameraDemoModel: ObservableObject {
         pipeline.pauseAnalysis()
         resetActionProgress()
         completedFrameJPEG = result.frameJPEG
+        completedVideoMP4 = flowRecordVideo && result.passed ? result.videoMP4 : nil
         switch mode {
         case .liveness:
             let outcomeMessage = result.passed ? DemoL10n.text("活体检测通过") : FaceFlowPresentation.outcomeText(result.outcome)

@@ -111,6 +111,8 @@ struct FaceSearchDemoImportProgress { let processed: Int; let total: Int; let im
     }
 
     @MainActor static func main() async throws {
+        // Load the command-line language override before Foundation first reads the system locale.
+        precondition(UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first == "en")
         try await retriesFailedOpen()
         try await staleOpeningCannotClearNewConnection()
         try await stopWaitsForImportBeforeClosingAndReopening()

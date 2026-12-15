@@ -7,7 +7,7 @@ Ubuntu 22.04 / glibc 2.35 baseline; Ubuntu 24.04 compatibility target. X11 or Wa
 **Please keep the SDK version up to date. The current model does not support face recognition for people under 12 and must not be used in financial scenarios.**
 Target-device desktop, fonts, USB camera and recognition acceptance remains pending; cross-builds are not device acceptance.
 
-Face Recognition offers direct 1:1 verification from the enrolled portraits and a separate Start liveness detection button. Set liveness options directly in each card. Verification lets you toggle passive liveness, and independent liveness always uses it. Turn on action liveness and select the required actions for each mode. Each launch uses that card’s choices. Both flows require a single face in view. 1:1 verification uses a fixed similarity threshold of 0.80. Capture, enrollment, verification and liveness previews show guidance above the circle. The verification result shows the selected Face ID. Both flows show the latest result at the top of Face Recognition. Retry an available result to repeat the same check. Confirmed captures save a private portrait; older references without photos show a placeholder. On Face Recognition, select Add from Album on the left to open the file picker directly, or Use Camera on the right for guided capture. The photo must contain exactly one detected face. Review the portrait and confirm the Face ID to save. Capture new references from Face Recognition; Home has no separate capture card.
+Face Recognition offers direct 1:1 verification from the enrolled portraits and a separate **Start liveness check** button. Set liveness options directly in each card. Verification lets you toggle passive liveness, and independent liveness always uses it. Use **Action liveness** to select actions for each mode. Each launch uses that card’s choices. Both flows require a single face in view. 1:1 verification uses a fixed similarity threshold of 0.80. Capture, enrollment, verification and liveness previews show guidance above the circle. The verification result shows the selected Face ID. Both flows show the latest result at the top of Face Recognition. Retry an available result to repeat the same check. Confirmed captures save a private portrait; older references without photos show a placeholder. On Face Recognition, select Add from Album on the left to open the file picker directly, or Use Camera on the right for guided capture. The photo must contain exactly one detected face. Review the portrait and confirm the Face ID to save. Capture new references from Face Recognition; Home has no separate capture card.
 
 ## Landscape desktop behavior
 
@@ -17,7 +17,7 @@ Ordinary Linux desktops open a resizable landscape window (960×600 logical mini
 
 Use arrow keys and Enter on Home, Ctrl+O to choose a photo, F5 to refresh the library/repeat photo search, Ctrl+C to copy a selected photo-search/comparison result, and Esc to return. Ctrl+F5 retains the image-search page shortcut. Returning from search settings preserves a previously paused search. Back supersedes queued read-only work; admitted saves are completed before navigation.
 
-Ctrl+Home returns to Home from desktop feature pages. In RGB-Camera Face Search, use Back to leave and P to pause or resume the search. Returning Home restores the original card focus, and left/right arrows stop at grid edges. Startup shows loading, details and retry states. An empty verification-reference picker can launch capture and return to reference selection. Search also stays paused when returning from library management or enrollment.
+Ctrl+Home returns to Home from desktop feature pages. In Face Search, use Back to leave and P to pause or resume the search. Returning Home restores the original card focus, and left/right arrows stop at grid edges. Startup shows loading, details and retry states. An empty verification-reference picker can launch capture and return to reference selection. Search also stays paused when returning from library management or enrollment.
 
 Use camera restores live input after photo detection; interrupted cameras can reconnect directly, and guided workflows can restart or stop. Invalid photos/paths retain the last usable photo. Click a face inside a search photo to select its result, or blank space to choose another photo. Copying results or a complete Face ID shows Copied. Ctrl+O in comparison prefers the empty second slot. Settings scroll on short windows; the file picker supports arrows, Home/End, paging and Enter. The library can launch enrollment/import directly and enrollment returns to it. Going Home during import confirms stopping first. Capture fields lock during saving; closing waits for all admitted writes.
 
@@ -40,7 +40,7 @@ HIFACE_CAMERA_ROTATE=left ./run-demo.sh /dev/video2
 # Keep Xorg landscape and rotate the full-screen portrait UI inside HiFace:
 HIFACE_DISPLAY_MODE=embedded HIFACE_DISPLAY_ROTATE=left ./run-demo.sh /dev/video2
 
-# Kiosk/service mode: open RGB-Camera Face Search and start continuous search after SDK initialization:
+# Kiosk/service mode: open Face Search and start continuous search after SDK initialization:
 HIFACE_START_SEARCH=1 ./run-demo.sh /dev/video2
 ```
 
@@ -99,15 +99,15 @@ Live Detection draws only the detector's five landmarks and selected lip, eye, f
 
 In **Live Detection → Settings**, choose a maximum of 1 to 10 faces per frame and preview the facial contours option. **Restore defaults** updates the draft. **Apply and return** saves it and reopens Live Detection.
 
-Ordinary desktop follows Android feature order with six cards: detection, Face Recognition, RGB-Camera Face Search, photo comparison, image search and SDK Settings. Face Recognition shows 1:1 verification and standalone liveness on one page. Back from either camera mode returns to Face Recognition, then Home. Embedded mode adds dual-camera RGB/IR search as its fourth entry and keeps its seven-entry scrolling home. Only embedded mode can open RGB/IR settings or start its backend; ordinary mode does not read or rewrite `rgbir.conf`. Enrollment and Face library open from Face Search; Image Search also opens Face library. Every page has a Back button at the top. Child pages return to the feature that opened them, and top-level features return Home. Scrolling uses the wheel or Page Up/Down. Opening an implemented camera feature connects the selected device and automatically starts its workflow. Leaving closes the camera and cancels the current flow. No camera is opened on startup. Back closes an open camera menu before leaving the feature. Use Tab and Enter to activate the header controls.
+The desktop home page lists Live Detection, Face Recognition, Face Search, 1:1 Photo Comparison, Photo Search and SDK Settings in the same order as Android. Face Recognition shows 1:1 verification and standalone liveness on one page. Back from either camera mode returns to Face Recognition, then Home. Embedded mode adds dual-camera RGB/IR search as its fourth entry and keeps its seven-entry scrolling home. Only embedded mode can open RGB/IR settings or start its backend; ordinary mode does not read or rewrite `rgbir.conf`. Enrollment and Face library open from Face Search; Photo Search also opens Face library. Every page has a Back button at the top. Child pages return to the feature that opened them, and top-level features return Home. Scrolling uses the wheel or Page Up/Down. Opening an implemented camera feature connects the selected device and automatically starts its workflow. Leaving closes the camera and cancels the current flow. No camera is opened on startup. Back closes an open camera menu before leaving the feature. Use Tab and Enter to activate the header controls.
 
 | Page | Features |
 |---|---|
-| F1 RGB-Camera Face Search | Continuous 1:N/M:N; use Home for the other independent camera features |
+| F1 Face Search | Continuous 1:N/M:N; use Home for the other independent camera features |
 | F2 Photo comparison | Two-photo comparison with input previews; detection/reference/enrollment photos belong to their own feature pages |
 | F3 Face Capture | Capture a reference feature; search enrollment and library management stay inside Face Search |
 | F4 SDK Settings | Video format, FPS, mirror and camera/display rotation; feature parameters belong to their own Settings entry |
-| Ctrl+F5 Image search | Up to ten faces, independent status, Top-1 ID/score, aligned thumbnails and selectable boxes |
+| Ctrl+F5 Photo Search | Up to ten faces, independent status, Top-1 ID/score, aligned thumbnails and selectable boxes |
 
 Mouse operation: left-click feature cards, Back, buttons, switches and input fields; use the wheel to scroll Home and select photo-search results. Clicks do not require a preceding pointer-motion event, including after resizing or rotating the UI. Left-click also gives the window keyboard focus for text entry in embedded sessions without a window manager.
 
@@ -125,10 +125,10 @@ HIFACE_MOUSE_CURSOR=software ./run-demo.sh /dev/video0
 Camera keys choose pages: D detection, C capture, L liveness, V verify, E enroll, S search, P pause/resume,
 X cancel, M mirror, N reconnect, Q quit. Text inputs support UTF-8, Tab/Shift+Tab, copy/paste and Enter submit.
 Back returns to the previous page, cancelling an active photo search or confirming that an import should stop first. Esc closes a dialog/input/menu before returning. F1..F4 and Ctrl+F5 switch primary features; dialogs retain focus. Settings preserve drafts and ask before discarding changes. RGB camera search starts when its page opens. Use Menu to reconnect or Back to leave the search.
-Detection, liveness, verification and face search expose only their own feature settings. Face Recognition opens the file picker directly or starts guided capture. Both sources stage a draft. After the user confirms the preview and Face ID, the Demo saves the HF1 feature in the reference library, attempts to save the aligned portrait and returns to Face Recognition. Verification first selects a captured ID before opening its camera; an empty store asks the user to capture first. Choose Face ID changes that reference. Original HF1 text is retained without requantization. Returning from Face library to Image Search restores the existing photo and results.
+Detection, liveness, verification and face search expose only their own feature settings. Face Recognition opens the file picker directly or starts guided capture. Both sources stage a draft. After the user confirms the preview and Face ID, the Demo saves the HF1 feature in the reference library, attempts to save the aligned portrait and returns to Face Recognition. Verification first selects a captured ID before opening its camera; an empty store asks the user to capture first. Choose Face ID changes that reference. Original HF1 text is retained without requantization. Returning from Face library to Photo Search restores the existing photo and results.
 Search enrollment stages a preview and ID/group/tag. An existing ID requires a separate Replace confirmation; keeping it preserves the draft. Capture updates an existing reference ID like Android. Batch replacement and deletion require confirmation.
-Face Recognition starts with action challenges enabled for verification and standalone liveness, with Blink and Nod Head selected. You can turn them off or change the checked actions, which run in the order shown on this page. Verification also has an independent passive-liveness switch, enabled by default. Action instructions stay above the circle until the step changes. Camera flows started from Face Recognition return their result to that page.
-1:N search can use silent liveness; M:N omits it. Spoof rejection takes priority over a matching ID/score.
+In **Face Recognition**, **Action liveness** defaults to **Blink** and **Nod** for both verification and standalone liveness. You can turn it off or select other actions. Actions run in the order shown. Verification also has an independent passive-liveness switch, enabled by default. Action instructions stay above the circle until the step changes. Camera flows started from Face Recognition return their result to that page.
+Passive liveness is optional for 1:N search and off for M:N. Spoof rejection takes priority over a matching ID/score.
 
 The full-screen search page requests up to 20 FPS for capture and preview, capped by the configured camera FPS. Recognition consumes only the newest
 available frame on a separate worker and is capped at 20 FPS, so slow inference does not stall preview. The overlay
@@ -150,7 +150,7 @@ matches use gray, red and green overlays; liveness rejection overrides identity 
 Pause stops recognition scheduling while preview stays live; resume consumes the newest frame. SDK-skipped frames
 do not count toward Recognition FPS. Preview snapshots share immutable overlays, and X11 batches adjacent frame
 edges, contour segments and landmark dots without changing their drawing order.
-Set `HIFACE_START_SEARCH=1` for an unattended kiosk/service deployment that should enter RGB-Camera Face Search and start the
+Set `HIFACE_START_SEARCH=1` for an unattended kiosk/service deployment that should enter Face Search and start the
 continuous search flow immediately after SDK initialization. The default remains the Home page with the camera closed.
 
 ## Photo search and demo data

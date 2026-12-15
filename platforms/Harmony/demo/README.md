@@ -5,7 +5,7 @@
 
 See the [SDK API](../SDK.md) for integration requirements and API details.
 
-On Face Recognition, action challenges start enabled for both 1:1 verification and standalone liveness, with Blink and Nod Head selected. You can turn them off or choose other actions.
+In **Face Recognition**, **Action liveness** defaults to **Blink** and **Nod** for both 1:1 verification and **Liveness Only**. You can turn it off or select other actions.
 
 Camera verification and standalone liveness use system text-to-speech for face-position and action prompts. The Demo supplies English (`en-US`) and Chinese (`zh-CN`) prompts, and playback depends on a matching voice on the device. Repeated prompt text leaves playback uninterrupted. A new prompt replaces it. The camera guidance stays visible throughout.
 
@@ -13,7 +13,7 @@ The Demo returns as soon as a camera flow completes and lets an already-playing 
 
 ## 1:1 reference enrollment
 
-Face Recognition owns the ordered action choices and the 1:1 passive-liveness switch. Swipe through the enrolled portraits and select a Face ID to start verification directly. A thin indicator shows the scroll position while browsing the list. Independent liveness always performs passive checks, with optional actions. Both camera flows return their outcomes to this page without a result dialog. Confirmed captures save a private portrait; older references without photos show a placeholder. Add from Album opens the system photo picker directly from Face Recognition. Cancel to return to the same page, or select a photo with exactly one face and confirm the preview and Face ID to save it. **Use Camera** starts guided capture. Both sources reuse the same confirmation before saving a reference.
+In Face Recognition, select actions and set **Passive liveness** for 1:1 verification. Swipe through the enrolled portraits and select a Face ID to start verification directly. A thin indicator shows the scroll position while browsing the list. **Liveness Only** always runs a passive check. Actions are optional. Both camera flows return their outcomes to this page without a result dialog. Confirmed captures save a private portrait; older references without photos show a placeholder. Add from Album opens the system photo picker directly from Face Recognition. Cancel to return to the same page, or select a photo with exactly one face and confirm the preview and Face ID to save it. **Use Camera** starts guided capture. Both sources reuse the same confirmation before saving a reference.
 
 [Index](src/main/ets/pages/Index.ets) opens the picker and discards results after navigation. [RealtimeCameraDemo](src/main/ets/pages/RealtimeCameraDemo.ets) handles confirmation for both input sources.
 

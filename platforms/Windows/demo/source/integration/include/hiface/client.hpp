@@ -24,6 +24,8 @@ struct FlowOptions {
     bool silent_liveness = true, allow_multiple = false;
     float threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
     std::string reference;
+    /// 请在使用后及时删除录像。Demo 每次保存成功后自动删除专用目录内超过 31 天的录像。
+    /// 接入方另存的副本由接入方自行清理。
     bool recordVideo = false;
     // 未指定时沿用当前模式的 Core 默认值；显式值须为非负毫秒数。
     std::optional<int64_t> frontal_hold_ms;

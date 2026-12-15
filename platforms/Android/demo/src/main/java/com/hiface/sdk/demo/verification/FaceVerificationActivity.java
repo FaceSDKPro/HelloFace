@@ -54,15 +54,17 @@ public final class FaceVerificationActivity extends BaseFaceFlowActivity {
             completeError(getString(R.string.verification_feature_missing));
             return 0;
         }
-        // Use recordVideo(true) to request a video. Enable resultEncryption(sessionId, encryptionKey, site)
-        // separately with a backend-issued session and key. site is reserved and accepts a non-empty UTF-8
-        // placeholder such as "reserved".
         // Use the SDK default of 0.80 for the 1:1 identity check. Scores at or above it meet the similarity requirement.
         config = FaceVerificationConfig.builder().referenceFeature(feature)
                 .threshold(FaceVerificationConfig.DEFAULT_THRESHOLD)
                 .actions(FaceFlowContract.actions(getIntent()))
                 .enableSilentLiveness(getIntent().getBooleanExtra(FaceFlowContract.SILENT, true))
-                .allowMultipleFaces(true)
+                .recordVideo(getIntent().getBooleanExtra(FaceFlowContract.RECORD_VIDEO, false))
+                // resultEncryption (Beta) uses public test values in this Demo.
+                // In production, request a fresh session ID and key from the backend for each verification.
+                .resultEncryption("AAECAwQFBgcICQoLDA0ODw",
+                        "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8", "reserved")
+                .allowMultipleFaces(false)
                 .build();
         return config.getActionTimeoutMillis();
     }

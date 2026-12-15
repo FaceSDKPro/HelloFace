@@ -53,6 +53,7 @@ struct Snapshot {
     std::string reference_id;
     std::optional<RecognitionResultText> recognition_result;
     std::shared_ptr<const Image> flow_frame; // Full terminal frame in display-ready BGRA.
+    std::filesystem::path flow_video; // Only the saved path crosses the worker boundary.
     std::optional<float> comparison_similarity;
     std::array<ComparisonPhoto, 2> comparison_photos;
     bool enrollment_photo = false;

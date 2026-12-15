@@ -6,6 +6,10 @@ import HiFace
 ///
 /// 采集、活体及验证共用的阶段、动作和业务终态本地化文案，仅映射 SDK 值供展示，不重复实现通过逻辑。
 enum FaceFlowPresentation {
+    private static var usesChinesePunctuation: Bool {
+        DemoL10n.language(for: nil) == "zh-Hans"
+    }
+
     static func guidance(for progress: FaceFlowProgress, capture: Bool) -> (title: String, speech: String?) {
         let title: String
         switch progress.stage {
@@ -18,7 +22,8 @@ enum FaceFlowPresentation {
             title = DemoL10n.text(capture ? "请保持不动" : "请正对镜头")
         case .performAction:
             let labels = progress.action.map(actionLabels)
-            let suffix = progress.stepCount > 0 ? "（\(progress.stepNumber)/\(progress.stepCount)）" : ""
+            let step = "\(progress.stepNumber)/\(progress.stepCount)"
+            let suffix = progress.stepCount > 0 ? (usesChinesePunctuation ? "（\(step)）" : " (\(step))") : ""
             let actionTitle = DemoL10n.text(labels?.title ?? "请完成动作{0}", [suffix])
             return (actionTitle, capture ? nil : labels.map { DemoL10n.text($0.name) })
         @unknown default: return (DemoL10n.text("正在处理，请稍候"), nil)
@@ -49,7 +54,8 @@ enum FaceFlowPresentation {
     }
 
     static func actionList(_ actions: [FaceAction]) -> String {
-        actions.map { DemoL10n.text(actionLabels($0).name) }.joined(separator: "、")
+        actions.map { DemoL10n.text(actionLabels($0).name) }
+            .joined(separator: usesChinesePunctuation ? "、" : ", ")
     }
 
     static func verificationSummary(_ configuration: FaceVerificationConfiguration) -> String {

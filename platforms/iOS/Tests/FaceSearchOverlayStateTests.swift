@@ -37,6 +37,8 @@ struct FaceSearchResult {
 @main
 struct FaceSearchOverlayStateTests {
     static func main() {
+        // Load the command-line language override before Foundation first reads the system locale.
+        precondition(UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first == "en")
         let a = FaceBounds(x: 20, y: 30, width: 100, height: 100)
         let b = FaceBounds(x: 25, y: 30, width: 100, height: 100)
         let pending = FaceSearchFace(bounds: a, thresholdPassed: false, similarity: nil, faceID: nil)

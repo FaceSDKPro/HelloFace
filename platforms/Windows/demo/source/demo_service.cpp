@@ -101,7 +101,7 @@ DemoService::DemoService(const std::filesystem::path& database)
 void DemoService::startFlow(const FlowOptions& options) {
     auto configured = options;
     if (configured.kind == FlowKind::Capture) configured.frontal_hold_ms = kCaptureHoldMs;
-    // For liveness or verification, set configured.recordVideo to true and/or pass a FaceResultEncryption
+    // Recording follows the selected card. Optionally pass a FaceResultEncryption
     // as the second argument to beginFlow. Use a backend-issued sessionId and encryptionKey. site is
     // reserved and currently requires a non-empty UTF-8 placeholder such as "reserved".
     client_.beginFlow(configured);

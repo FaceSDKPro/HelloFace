@@ -71,6 +71,7 @@ public:
     void requestClose(const ViewState& state);
     void pageForSmoke(unsigned index);
     void reportError(const std::string& message) { notice_ = message; }
+    void reportVideoPreviewError();
     void showWebsiteToast(bool visible) { website_toast_visible_ = visible; }
     void setSoftKeyboardEnabled(bool enabled) { soft_keyboard_enabled_ = enabled; if (!enabled) soft_keyboard_open_ = false; }
     void rejectSettings(const std::string& message) { settings_pending_ = false; reportError(message); }

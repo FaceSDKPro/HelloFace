@@ -24,4 +24,11 @@
         </LinearLayout>
     </LinearLayout>
     <TextView android:id="@+id/optionsHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8.8dp" android:padding="10dp" android:background="@drawable/bg_recognition_hint" android:textSize="12sp" android:textColor="@color/content_text_secondary"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="6.6dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/recognition_record_video" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/content_text"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/recognition_record_video_hint" android:textSize="12sp" android:textColor="@color/content_text_secondary" android:layout_marginTop="3.3dp"/>
+        </LinearLayout>
+        <androidx.appcompat.widget.SwitchCompat android:id="@+id/recordVideoSwitch" android:layout_width="wrap_content" android:layout_height="48dp" android:checked="false" android:saveEnabled="false" android:contentDescription="@string/recognition_record_video"/>
+    </LinearLayout>
 </LinearLayout>

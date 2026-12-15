@@ -21,11 +21,12 @@ public final class FaceFlowContract {
     public static final String FACE_ID = "recognition.faceId";
     public static final String ACTIONS = "recognition.actions";
     public static final String SILENT = "recognition.silent";
+    public static final String RECORD_VIDEO = "recognition.recordVideo";
     public static final String MESSAGE = "recognition.result.message";
     public static final String STATUS = "recognition.result.status";
     // Optional full view of the SDK's terminal frame, including on business rejection.
     public static final String FRAME_JPEG = "recognition.result.frameJpeg";
-    // Absent if the SDK returned no video. Independent of the business outcome in STATUS.
+    // Reported only for an opted-in pass. A missing video or a failed write leaves STATUS unchanged.
     public static final String VIDEO_SAVE_STATUS = "recognition.result.videoSaveStatus";
     // Absolute path readable by the host app, present only after a successful save.
     public static final String VIDEO_PATH = "recognition.result.videoPath";
@@ -38,12 +39,12 @@ public final class FaceFlowContract {
     private FaceFlowContract() {
     }
 
-    public static Intent configure(Intent intent, List<FaceAction> actions, boolean silent) {
+    public static Intent configure(Intent intent, List<FaceAction> actions, boolean silent, boolean recordVideo) {
         String[] names = new String[actions.size()];
         for (int i = 0; i < actions.size(); i++) {
             names[i] = actions.get(i).name();
         }
-        return intent.putExtra(ACTIONS, names).putExtra(SILENT, silent);
+        return intent.putExtra(ACTIONS, names).putExtra(SILENT, silent).putExtra(RECORD_VIDEO, recordVideo);
     }
 
     public static List<FaceAction> actions(Intent intent) {

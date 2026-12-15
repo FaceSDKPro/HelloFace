@@ -20,6 +20,7 @@ struct Command {
     uint64_t request_id = 0;
     // Navigation generation captured when the worker command was queued.
     uint64_t page_generation = 0;
+    bool record_video = false;
 };
 inline bool writesData(const Command& command) {
     const auto& type=command.type;

@@ -17,18 +17,18 @@ struct DemoPage {
 inline constexpr DemoPage demo_pages[] = {
     {"detection", "Live Detection", "View facial landmarks and contours", 'D'},
     {"capture", "Face Capture", "Capture a face and save its feature", 'C'},
-    {"verification", "1:1 Face Recognition + Liveness", "Select a Face ID, then verify with liveness", 'V'},
+    {"verification", "1:1 Verification + Liveness", "Choose a Face ID for liveness and verification", 'V'},
     {"liveness", "Liveness Detection", "Passive liveness with optional actions", 'L'},
-    {"camera", "RGB-Camera Face Search", "RGB camera search and recognition; 1:N liveness also uses the RGB camera", 'S'},
-    {RgbIrSearchPage::route, RgbIrSearchPage::title, "RGB camera search and recognition. The IR camera checks liveness.", 0},
-    {"images", "Photo 1:1 Comparison", "Compare faces in two photos", 0},
-    {"image-search", "Image Face Search", "Find faces in a photo and search the face library", 0},
+    {"camera", "Face Search", "RGB search and 1:N liveness checks", 'S'},
+    {RgbIrSearchPage::route, RgbIrSearchPage::title, "RGB search and IR liveness checks", 0},
+    {"images", "1:1 Photo Comparison", "Compare faces in two photos", 0},
+    {"image-search", "Photo Search", "Search the library for faces in a photo", 0},
     {"camera-settings", "SDK Settings", "Choose camera resolution, mirroring and rotation", 0},
-    {"enrollment", "Face enrollment", "Capture, review the preview, then confirm saving to the library", 'E'},
+    {"enrollment", "Face enrollment", "Capture a face, review it and confirm enrollment", 'E'},
     {"gallery", "Face library", "Manage identities and import or export HF1 JSON", 0},
     {"settings", "Feature settings", "Adjust parameters, then apply to save", 0},
     {"references", "Select a Face ID", "Choose a reference saved by Face Capture", 0},
-    {"recognition", "Face Recognition", "Camera-based 1:1 face recognition and liveness detection", 0},
+    {"recognition", "Face Recognition", "1:1 verification and liveness checks", 0},
 };
 // Recognition owns capture/verification/liveness; ordinary desktop omits RGB/IR.
 inline constexpr int home_page_indices[] = {0, 13, 4, 5, 6, 7, 8};

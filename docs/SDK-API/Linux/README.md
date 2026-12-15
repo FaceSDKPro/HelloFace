@@ -64,6 +64,8 @@ On the server, cap the upload size and decoded pixel count before decoding. Vali
 
 ### Liveness and 1:1 verification
 
+When you enable `record_video`, delete recordings promptly after use. After each successful save, the Demo deletes recordings in its dedicated folder that were last modified more than 31 days ago. Your app is responsible for deleting any copies it saves elsewhere.
+
 Choose a mode with `hiface_session_face_flow_start_v1` and keep feeding frames. Use `HIFACE_FLOW_ACTION_LIVENESS` for standalone passive or action liveness, `HIFACE_FLOW_FACE_VERIFICATION` for 1:1, and `HIFACE_FLOW_FACE_AUTHENTICATION` for 1:1 with passive liveness. Compare two existing features with `hiface_feature_compare_v1` to get a similarity score from 0 to 1.
 
 | `HiFaceFlowConfigV1` parameter | Range and suggested value | Purpose |

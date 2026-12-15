@@ -107,9 +107,9 @@ bool comparisonResultAvailable(const ViewState& state) {
     return comparisonReady(state) && !state.busy && !state.failed && state.comparison_similarity.has_value();
 }
 const char* faceFlowTitle(bool verification) { return verification ? "1:1 Face Verification" : "Liveness Detection"; }
-struct FaceFlowFields { const char* action_liveness; const char* actions; };
-constexpr FaceFlowFields verification_fields{"verification_action_liveness", "verification_actions"};
-constexpr FaceFlowFields liveness_fields{"action_liveness", "actions"};
+struct FaceFlowFields { const char* action_liveness; const char* actions; const char* record_video; };
+constexpr FaceFlowFields verification_fields{"verification_action_liveness", "verification_actions", "verification_record_video"};
+constexpr FaceFlowFields liveness_fields{"action_liveness", "actions", "record_video"};
 constexpr std::string_view face_options_action = "face-options:";
 constexpr std::pair<const char*, const char*> face_actions[] = {
     {"blink", "Blink"}, {"mouth", "Open mouth"}, {"shake", "Shake head"}, {"nod", "Nod"}};
@@ -380,6 +380,9 @@ void DemoUi::picture(Rect r, const Image* image, const CameraFrame* camera, bool
     }
     scene_.clip = old_clip;
 }
+void DemoUi::reportVideoPreviewError() {
+    if (page_ == "recognition") notice_ = chineseLabels() ? u8"无法预览视频。" : "Could not preview the video.";
+}
 // Lay out the local option drafts and result alongside confirmed references from the worker snapshot.
 void DemoUi::recognition(const ViewState& state, Rect bounds) {
     scene_.box(bounds, background);
@@ -394,15 +397,20 @@ void DemoUi::recognition(const ViewState& state, Rect bounds) {
     const bool chinese = chineseLabels();
     const auto hint_font = touch ? Font::Body : Font::Small;
     const std::string reference_hint = chinese ? u8"点头像开始验证，长按可删除。"
-                                               : "Select a portrait to verify. Press and hold to remove it.";
+                                               : "Select a portrait to verify. Hold to delete.";
     const auto action_rows = [&](int card_width, const FaceFlowFields& keys) {
         return values_[recognitionKey(keys.action_liveness)] == "1" ? (card_width >= 440 ? 1 : 2) : 0;
     };
     const int verify_rows = action_rows(verify_width, verification_fields);
     const int live_rows = action_rows(live_width, liveness_fields);
     constexpr int choices_y = 140, choice_step = 42;
-    const int verify_options = choices_y + verify_rows * choice_step;
-    const int live_options = choices_y + live_rows * choice_step + 6;
+    const std::string video_hint = chinese ? u8"将识别检测过程录制无声音视频"
+                                           : "Record the recognition and liveness check without audio.";
+    const auto video_height = [&](int card_width) {
+        return measure_(video_hint, hint_font) > card_width - 2 * inset ? 84 : 65;
+    };
+    const int verify_options = choices_y + verify_rows * choice_step + video_height(verify_width);
+    const int live_options = choices_y + live_rows * choice_step + video_height(live_width) + 6;
     const bool has_references = !state.captured_faces.empty();
     const int strip_width = verify_width - 2 * inset;
     const int hint_lines = has_references && !state.failed && measure_(reference_hint, hint_font) > strip_width ? 2 : 1;
@@ -468,6 +476,9 @@ void DemoUi::recognition(const ViewState& state, Rect bounds) {
                         (column + 1) * available / columns - left, 38}, label, prefix + key, checked ? 2 : 0, enabled);
             }
         }
+        const int video_y = y + choices_y + rows * choice_step;
+        toggle(x, video_y, w, recognitionKey(keys.record_video), chinese ? u8"录制视频" : "Record video", enabled, Font::Large);
+        wrap(x, video_y + 55, video_hint, muted, w, 2, hint_font);
     };
     text(verify.x + inset, verify.y + 34, chinese ? u8"1:1 人脸验证" : faceFlowTitle(true),
          ink, strip_width, Font::LargeBold);
@@ -532,7 +543,7 @@ void DemoUi::recognition(const ViewState& state, Rect bounds) {
          ink, live.w - 2 * inset, Font::LargeBold);
     options(live, false, live_rows);
     button({live.x + inset, live.y + live_options, live.w - 2 * inset, 48},
-           "Start liveness detection", "recognition-liveness", 1, enabled, Font::Body);
+           "Start liveness check", "recognition-liveness", 1, enabled, Font::Body);
     if (recognition_result_) {
         const auto& result = *recognition_result_;
         const int result_top = top;
@@ -1979,12 +1990,14 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force, c
         notice_="This feature is available only in the embedded Demo.";return;
     }
     std::vector<FormField> flow_fields;
+    bool record_video = false;
     if (recognition_request || !face_id.empty()) flow_fields = settingsFields(state.settings);
     if (recognition_request) {
         // Snapshot only the selected card's settings. Send an empty action list when its switch is off.
         const bool verification = next == "verification";
         const auto& keys = verification ? verification_fields : liveness_fields;
         const bool action_liveness = values_.at(recognitionKey(keys.action_liveness)) == "1";
+        record_video = values_.at(recognitionKey(keys.record_video)) == "1";
         const auto& actions = values_.at(recognitionKey(keys.actions));
         if (action_liveness && actions.empty()) {
             notice_ = "Select an action or turn off action liveness.";
@@ -2013,6 +2026,8 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force, c
     // X11 may relayout before the worker receives this navigation. Ignore the old snapshot's result.
     flow_result_generation_ = std::max(flow_result_generation_, state.flow_result_generation);
     if (recognition_request || next == "home") recognition_result_.reset();
+    if (next == "home")
+        for (const auto& keys : {verification_fields, liveness_fields}) values_[recognitionKey(keys.record_video)] = "0";
     cancelNavigationPress();
     page_ = next; camera_menu_ = library_menu_ = soft_keyboard_open_ = false; focused_.clear(); keyboard_focus_.clear(); select_all_ = false;
     verification_face_id_ = next == "verification" ? (face_id.empty() ? state.reference : face_id) : "";
@@ -2029,6 +2044,7 @@ void DemoUi::page(const std::string& next, const ViewState& state, bool force, c
     if (recognition_request || !face_id.empty()) {
         // The worker receives the accepted option snapshot and the selected reference ID in one command.
         Command command{"page", {page_}, std::move(flow_fields)};
+        command.record_video = record_video;
         if (!face_id.empty()) command.values.push_back(face_id);
         commands_.push_back(std::move(command));
         notice_.clear();
@@ -2100,9 +2116,9 @@ DemoUi::FaceFlowInlineResult DemoUi::faceFlowResult(const ViewState& state) cons
             ? (chinese ? u8"验证通过" : "Verification passed") : (chinese ? u8"验证未通过" : "Verification failed");
         display.similarity = result.similarity ? number(*result.similarity * 100.f, 2) + "%" : u8"—";
     } else if (result.outcome == HIFACE_FLOW_OUTCOME_PASSED) {
-        display.message = chinese ? u8"活体检测通过" : "Liveness detection passed";
+        display.message = chinese ? u8"活体检测通过" : "Liveness check passed";
     } else {
-        display.message = chinese ? u8"活体检测未通过" : "Liveness detection failed";
+        display.message = chinese ? u8"活体检测未通过" : "Liveness check failed";
         switch (result.outcome) {
             case HIFACE_FLOW_OUTCOME_SPOOF_DETECTED:
                 display.reason = chinese ? u8"疑似非真人" : "Suspected spoof"; break;
@@ -2115,7 +2131,7 @@ DemoUi::FaceFlowInlineResult DemoUi::faceFlowResult(const ViewState& state) cons
             case HIFACE_FLOW_OUTCOME_ACTION_TIMEOUT:
                 display.reason = chinese ? u8"指定动作超时" : "Action timed out"; break;
             case HIFACE_FLOW_OUTCOME_FINAL_CAPTURE_TIMEOUT:
-                display.reason = chinese ? u8"最终采样未完成，请保持正脸并重试" : "Final capture incomplete. Keep your face forward and try again."; break;
+                display.reason = chinese ? u8"最终采样未完成，请保持正脸并重试" : "Final capture incomplete. Face forward and retry."; break;
             case HIFACE_FLOW_OUTCOME_NOT_MATCHED:
                 display.message = chinese ? u8"验证未通过" : "Verification failed";
                 display.reason = chinese ? u8"不是同一个人" : "Different people"; break;
@@ -2966,6 +2982,11 @@ void DemoUi::modal(const ViewState& state) {
         button({x + w - 224, y + h - 62, 200, 38}, enrollment_saving_ ? "Saving..." : state.pending_capture_kind == 'C' ? "Done" : "Confirm and save", "enrollment-start", 1, content_enabled_ && state.pending_enrollment && !enrollment_saving_);
     } else {
         wrap(x + 24, y + 82, confirm_message_, muted, w - 48, 5);
+        if (pending_.type == "open-video") {
+            button({x + w - 184, y + h - 62, 160, 38}, chineseLabels() ? u8"预览视频" : "Preview video", "confirm", 1, !state.busy);
+            button({x + 24, y + h - 62, 108, 38}, chineseLabels() ? u8"暂不预览" : "Not now", "cancel", 0, true);
+            return;
+        }
         button({x + w - 184, y + h - 62, 160, 38}, pending_.type == "ui-quit" ? "Exit" : pending_.type == "delete" ? "Delete" : "Confirm", "confirm",
             pending_.type == "delete" || pending_.type == "delete-captured-reference" ? 3 : 1, !state.busy);
     }
@@ -2994,8 +3015,10 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
         for (const auto& field : settingsFields(state.settings))
             if (faceFlowField(field.key, true) || faceFlowField(field.key, false))
                 values_[recognitionKey(field.key.c_str())] = field.value;
-        for (const auto& keys : {verification_fields, liveness_fields})
+        for (const auto& keys : {verification_fields, liveness_fields}) {
             values_[recognitionKey(keys.action_liveness)] = values_.at(recognitionKey(keys.actions)).empty() ? "0" : "1";
+            values_[recognitionKey(keys.record_video)] = "0";
+        }
         const char* start_search = std::getenv("HIFACE_START_SEARCH");
         const std::string_view start_mode = start_search ? start_search : "";
         const bool dual_camera = embeddedDisplay() && start_mode == "rgbir" && state.rgbir_available;
@@ -3058,8 +3081,15 @@ const Scene& DemoUi::render(const ViewState& state, int width, int height) {
     }
     if (cameraPage(page_) && state.flow_result_pending && state.flow_result_generation > flow_result_generation_) {
         if (faceFlowCamera(page_)) {
-            if (showFaceFlowResult(state, faceFlowResult(state)))
+            if (showFaceFlowResult(state, faceFlowResult(state))) {
                 flow_result_generation_ = state.flow_result_generation;
+                if (!state.failed && state.flow_result_passed && state.recognition_result && state.recognition_result->video) {
+                    const auto& file = *state.recognition_result->video;
+                    if (file.empty()) notice_ = chineseLabels() ? u8"视频保存失败。" : "Could not save the video.";
+                    else confirm({"open-video", {file}, {}}, chineseLabels() ? u8"视频已保存" : "Video saved",
+                        chineseLabels() ? u8"要使用系统默认播放器预览视频吗？" : "Preview the video in your default player?");
+                }
+            }
         } else {
             flow_result_generation_ = state.flow_result_generation;
             beginOverlay(); result_dialog_ = true;

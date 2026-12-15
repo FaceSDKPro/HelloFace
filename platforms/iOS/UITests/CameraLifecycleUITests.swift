@@ -359,6 +359,25 @@ final class RecognitionLayoutUITests: XCTestCase {
     }
 
     @MainActor
+    func testRecognitionRecordingIsOffByDefaultAndIndependent() {
+        continueAfterFailure = false
+        let app = openRecognition()
+        let verification = app.switches["verification.recordVideo"].firstMatch
+        let liveness = app.switches["liveness.recordVideo"].firstMatch
+        XCTAssertTrue(verification.waitForExistence(timeout: 5))
+        XCTAssertEqual(verification.value as? String, "0")
+        if !verification.isHittable { app.swipeUp() }
+        verification.tap()
+        XCTAssertEqual(verification.value as? String, "1")
+        if !liveness.isHittable { app.swipeUp() }
+        XCTAssertEqual(liveness.value as? String, "0")
+        liveness.tap()
+        XCTAssertEqual(liveness.value as? String, "1")
+        if !verification.isHittable { app.swipeDown() }
+        XCTAssertEqual(verification.value as? String, "1")
+    }
+
+    @MainActor
     func testRecognitionActionsUseOneReadableRow() {
         continueAfterFailure = false
         let app = openRecognition()

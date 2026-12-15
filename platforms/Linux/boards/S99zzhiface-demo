@@ -75,7 +75,7 @@ prepare_runtime_storage() {
         chmod 0700 "$runtime_dir" || return 1
     done
     if ! grep -Fq " $runtime_target " /proc/mounts; then
-        if [ -e "$runtime_target/runtime_v2.db" ]; then
+        if [ -e "$runtime_target/runtime_v3.db" ]; then
             log "Unexpected runtime state under mount point; preserving it"
             return 1
         fi

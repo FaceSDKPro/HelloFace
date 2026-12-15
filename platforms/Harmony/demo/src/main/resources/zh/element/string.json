@@ -2477,6 +2477,34 @@
       "value": "勾选需要完成的动作"
     },
     {
+      "name": "demo_da768a1af4f4",
+      "value": "录制视频"
+    },
+    {
+      "name": "demo_8a04acd00fc8",
+      "value": "将识别检测过程录制无声音视频"
+    },
+    {
+      "name": "demo_a9e5e1e99cec",
+      "value": "视频保存失败。"
+    },
+    {
+      "name": "demo_9f17b9152673",
+      "value": "视频已保存。要预览吗？"
+    },
+    {
+      "name": "demo_1ccff0a824fb",
+      "value": "预览视频"
+    },
+    {
+      "name": "demo_29d1e6122216",
+      "value": "暂不预览"
+    },
+    {
+      "name": "demo_7c777e2c8e6c",
+      "value": "视频无法播放。"
+    },
+    {
       "name": "demo_1e28701b09dd",
       "value": "请至少勾选一个动作"
     },

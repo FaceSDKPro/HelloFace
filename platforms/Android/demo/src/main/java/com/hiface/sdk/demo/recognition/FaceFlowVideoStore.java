@@ -2,13 +2,22 @@ package com.hiface.sdk.demo.recognition;
 
 import android.content.Context;
 import android.os.ParcelFileDescriptor;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 final class FaceFlowVideoStore {
+    private static final Pattern RECORDING = Pattern.compile(
+            "HiFace-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.mp4");
+
     private FaceFlowVideoStore() {}
 
     static File newDestination(Context context) {
@@ -41,11 +50,40 @@ final class FaceFlowVideoStore {
                     output.getFD().sync();
                 }
             }
-            return partial.renameTo(destination);
+            if (!partial.renameTo(destination)) return false;
+            partial = null;
+            removeExpired(destination, System.currentTimeMillis());
+            return true;
         } catch (IOException | RuntimeException failed) {
             return false;
         } finally {
             if (partial != null) partial.delete();
+        }
+    }
+
+    /** Run on the save worker. A failed cleanup must never turn a successful save into an error. */
+    static void removeExpired(File saved, long nowMillis) {
+        File folder = saved.getParentFile();
+        if (folder == null || !"face-videos".equals(folder.getName())) return;
+        long cutoff = TimeUnit.MILLISECONDS.toSeconds(nowMillis) - TimeUnit.DAYS.toSeconds(31);
+        try {
+            if (!OsConstants.S_ISDIR(Os.lstat(folder.getPath()).st_mode)) return;
+            String[] names = folder.list();
+            if (names == null) return;
+            for (String name : names) {
+                if (name.equals(saved.getName()) || !RECORDING.matcher(name).matches()) continue;
+                File file = new File(folder, name);
+                try {
+                    StructStat info = Os.lstat(file.getPath());
+                    if (OsConstants.S_ISREG(info.st_mode) && info.st_mtime > 0 && info.st_mtime < cutoff) {
+                        file.delete();
+                    }
+                } catch (ErrnoException | SecurityException ignored) {
+                    // Retry inaccessible recordings after the next save.
+                }
+            }
+        } catch (ErrnoException | SecurityException ignored) {
+            // The directory may have been removed or become unavailable.
         }
     }
 }

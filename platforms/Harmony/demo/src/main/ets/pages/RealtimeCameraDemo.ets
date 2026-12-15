@@ -112,8 +112,9 @@ export struct RealtimeCameraDemo {
   @Prop flowConfigured: boolean = false;
   @Prop flowActions: FaceAction[] = [];
   @Prop flowSilentLiveness: boolean = true;
+  @Prop flowRecordVideo: boolean = false;
   onFaceFlowResult: (message: string, outcome: DemoFlowOutcome,
-    frameJpeg?: ArrayBuffer) => void = () => {};
+    frameJpeg?: ArrayBuffer, videoMP4?: ArrayBuffer) => void = () => {};
   @Prop initialSearchConfig: FaceSearchSessionConfig = createDemoFaceSearchConfig();
   @Prop referenceFaceId: string = '';
   private readonly searchScreenPresentation: SearchScreenPresentation = new SearchScreenPresentation();
@@ -952,7 +953,7 @@ export struct RealtimeCameraDemo {
     // The FaceVerificationConfig constructor ends with resultEncryption and recordVideo. Use either or both.
     // Create FaceResultEncryption with a backend-issued sessionId and encryptionKey. site is reserved
     // and currently requires a non-empty UTF-8 placeholder such as "reserved".
-    const config = FaceVerificationFlow.config(referenceFeature, actions, this.flowSilentLiveness);
+    const config = FaceVerificationFlow.config(referenceFeature, actions, this.flowSilentLiveness, this.flowRecordVideo);
     await this.awaitFlowStart(
       () => this.sdk.verification().startCameraVerification(config,
         this.createFlowListener(RealtimeMode.VERIFICATION, generation)),
@@ -977,7 +978,7 @@ export struct RealtimeCameraDemo {
     // The FaceLivenessConfig constructor ends with resultEncryption and recordVideo. Use either or both.
     // Create FaceResultEncryption with a backend-issued sessionId and encryptionKey. site is reserved
     // and currently requires a non-empty UTF-8 placeholder such as "reserved".
-    const config = FaceLivenessFlow.config(actions);
+    const config = FaceLivenessFlow.config(actions, this.flowRecordVideo);
     await this.awaitFlowStart(
       () => this.sdk.liveness().startCameraLiveness(config,
         this.createFlowListener(RealtimeMode.LIVENESS, generation)),
@@ -1299,7 +1300,7 @@ export struct RealtimeCameraDemo {
       this.resultVisible = true;
     }
     if (this.returnFaceFlowResult(result.isPassed() ? DemoFlowOutcome.PASSED : DemoFlowOutcome.REJECTED,
-      result.frameJpeg)) return;
+      result.frameJpeg, this.flowRecordVideo ? result.videoMP4 : undefined)) return;
     this.promptSpeech?.stop();
     this.drawOverlay();
   }
@@ -1511,12 +1512,12 @@ export struct RealtimeCameraDemo {
 
   /**
    * Return configured liveness/verification results to the parent menu, including errors. Forward the
-   * optional terminal JPEG before parent navigation cleans up this page; false means this page uses its
+   * optional media before parent navigation cleans up this page; false means this page uses its
    * local result UI instead.
    *
-   * 将已配置的活体/验证结果（含错误）返回父级主页，在父级导航清理前交付可选结束帧 JPEG；返回 false 表示改由本页结果 UI 展示。
+   * 将已配置的活体/验证结果（含错误）返回父级主页，在父级导航清理前交付可选媒体；返回 false 表示改由本页结果 UI 展示。
    */
-  private returnFaceFlowResult(outcome: DemoFlowOutcome, frameJpeg?: ArrayBuffer): boolean {
+  private returnFaceFlowResult(outcome: DemoFlowOutcome, frameJpeg?: ArrayBuffer, videoMP4?: ArrayBuffer): boolean {
     if (!this.flowConfigured || (this.currentMode !== RealtimeMode.VERIFICATION &&
       this.currentMode !== RealtimeMode.LIVENESS)) return false;
     this.resultVisible = false;
@@ -1524,7 +1525,7 @@ export struct RealtimeCameraDemo {
       this.promptSpeech?.finish();
       this.promptSpeech = undefined;
     }
-    this.onFaceFlowResult(this.resultState, outcome, frameJpeg);
+    this.onFaceFlowResult(this.resultState, outcome, frameJpeg, videoMP4);
     return true;
   }
 

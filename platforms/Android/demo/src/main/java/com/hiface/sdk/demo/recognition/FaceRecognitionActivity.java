@@ -259,7 +259,8 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         resultMessage = resultStatus = null;
         resultPreview.bitmap = null;
         renderResult();
-        recognitionLauncher.launch(FaceFlowContract.configure(intent, actions, options.silentEnabled()));
+        recognitionLauncher.launch(FaceFlowContract.configure(intent, actions, options.silentEnabled(),
+                options.recordVideoSwitch.isChecked()));
     }
 
     /**
@@ -428,10 +429,10 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
     }
 
     /**
-     * One mode's editable action/silent-liveness controls and saved draft prefix. Validate actions
+     * One mode's liveness and recording controls and saved draft prefix. Validate actions
      * before creating the immutable next-run Intent payload.
      *
-     * 单个模式的动作/静默活体控件及状态草稿前缀；先校验动作，再创建固定的下一轮 Intent 参数。
+     * 单个模式的活体和录像控件及状态草稿前缀；先校验动作，再创建固定的下一轮 Intent 参数。
      */
     private static final class Options {
         private final View panel;
@@ -439,6 +440,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         private final String statePrefix;
         private final SwitchCompat silentSwitch;
         private final SwitchCompat actionsSwitch;
+        private final SwitchCompat recordVideoSwitch;
         private final CheckBox[] actionChoices;
 
         /**
@@ -453,6 +455,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
             this.statePrefix = statePrefix;
             silentSwitch = panel.findViewById(R.id.silentSwitch);
             actionsSwitch = panel.findViewById(R.id.actionsSwitch);
+            recordVideoSwitch = panel.findViewById(R.id.recordVideoSwitch);
             actionChoices = new CheckBox[]{panel.findViewById(R.id.blinkChoice), panel.findViewById(R.id.mouthChoice),
                     panel.findViewById(R.id.shakeChoice), panel.findViewById(R.id.nodChoice)};
             if (standaloneLiveness) {
@@ -463,6 +466,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
             if (state != null) {
                 silentSwitch.setChecked(state.getBoolean(statePrefix + "silent", true));
                 actionsSwitch.setChecked(state.getBoolean(statePrefix + "enabled", actionsSwitch.isChecked()));
+                recordVideoSwitch.setChecked(state.getBoolean(statePrefix + "recordVideo", false));
                 for (int i = 0; i < actionChoices.length; i++) {
                     FaceAction action = ACTION_ORDER[i];
                     boolean selectedByDefault = action == FaceAction.BLINK || action == FaceAction.NOD_HEAD;
@@ -522,6 +526,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         void save(Bundle state) {
             state.putBoolean(statePrefix + "silent", silentSwitch.isChecked());
             state.putBoolean(statePrefix + "enabled", actionsSwitch.isChecked());
+            state.putBoolean(statePrefix + "recordVideo", recordVideoSwitch.isChecked());
             for (int i = 0; i < actionChoices.length; i++) {
                 state.putBoolean(statePrefix + i, actionChoices[i].isChecked());
             }

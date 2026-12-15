@@ -1,5 +1,5 @@
-# HiFace 0.8.30
+# HiFace 0.8.40
 
-- Camera search supports an RGB liveness threshold and optional JPEG results. A failed liveness check no longer returns a matching identity.
-- Search still covers all records in galleries with more than 50,000 entries. Inserts that would exceed the limit return a gallery capacity error.
-- Fixed a premature success result from status queries when the database was busy during a commercial license update.
+- Offline authorization uses a new local database. Existing app data stays in place. Apps using a commercial license must import a valid certificate again after the update.
+- The SDK checks app identity, enabled features and gallery limits for commercial licenses. Expiration reminders retry at intervals when storage is busy.
+- Liveness and 1:1 verification demos require one face by default. You can enable silent recording and preview the video after a successful check and save. Each successful save removes demo recordings older than 31 days from the dedicated folder.

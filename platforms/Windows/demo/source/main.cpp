@@ -90,6 +90,7 @@ enum Control {
     DetectionBoxes, CameraZoom, CameraZoomLabel, CameraZoomReset, DefaultDevice, DefaultDeviceLabel, ImportImageUrls,
     GalleryAdd = 970, GalleryCopy, ImportHeading, ImportDetails, ImportBar, ImportAction,
     ComparisonClearA = 980, ComparisonClearB, ComparisonSummary, ComparisonNote, ComparisonThresholdHint, ParameterErrorHint,
+    RecognitionVerifyVideo = 4898, RecognitionLiveVideo,
     RecognitionSilent = 4900, RecognitionVerifyActions, RecognitionVerifyBlink, RecognitionVerifyMouth,
     RecognitionVerifyShake, RecognitionVerifyNod, RecognitionLiveActions, RecognitionLiveBlink, RecognitionLiveMouth,
     RecognitionLiveShake, RecognitionLiveNod, RecognitionStart, RecognitionAlbum, RecognitionAdd, RecognitionScroll, RecognitionPageScroll,
@@ -225,7 +226,7 @@ struct Ui {
     App app;
 };
 bool inRecognitionViewport(int id) {
-    return (id >= RecognitionSilent && id <= RecognitionScroll) ||
+    return (id >= RecognitionVerifyVideo && id <= RecognitionScroll) ||
         (id >= RecognitionReferenceBase && id < RecognitionReferenceBase + 24);
 }
 HWND child(HWND window, int id) {
@@ -400,6 +401,7 @@ Settings readSettings(Ui& ui) {
     settings.flow.allow_multiple = ui.page == Page::Verification && checked(window, Multiple);
     if (ui.page == Page::Verification) settings.flow.threshold = threshold(window, ui.page);
     if (ui.page == Page::Verification || ui.page == Page::Liveness) {
+        settings.flow.recordVideo = checked(window, ui.page == Page::Verification ? RecognitionVerifyVideo : RecognitionLiveVideo);
         const int preset = selection(window, Actions);
         if (preset == 1) {
             settings.flow.actions = {0, 1, 2, 3};
@@ -723,6 +725,8 @@ void arrangeRecognition(Ui& ui, const RecognitionLayout& view, std::unordered_se
     show(RecognitionSilent,v.passive);
     show(RecognitionVerifyActions,v.action_toggle);
     show(RecognitionLiveActions,l.action_toggle);
+    show(RecognitionVerifyVideo,v.record_video);
+    show(RecognitionLiveVideo,l.record_video);
     for (int i = 0; i < 4; ++i) {
         show(RecognitionVerifyBlink+i,v.choices[i]);
         show(RecognitionLiveBlink+i,l.choices[i]);
@@ -933,7 +937,7 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
         positionControl(ui.recognition_viewport, px(viewport.left), px(viewport.top),
             px(viewport.right) - px(viewport.left), px(viewport.bottom) - px(viewport.top));
         visible_controls.insert(ui.recognition_viewport);
-        for (int id = RecognitionSilent; id <= RecognitionStart; ++id) font(id,ui.theme.recognition);
+        for (int id = RecognitionVerifyVideo; id <= RecognitionStart; ++id) font(id,ui.theme.recognition);
         for(int first:{RecognitionVerifyBlink,RecognitionLiveBlink})
             for(int i=0;i<4;++i)font(first+i,ui.theme.body);
         font(RecognitionAlbum,ui.theme.enrollment);
@@ -1479,7 +1483,7 @@ void update(Ui& ui, bool worker_notification = false) {
     }
     const bool recognition_ready = can_navigate && !state->fatal;
     const bool live_actions_valid = !checked(window,RecognitionLiveActions) || hasRecognitionAction(window,false);
-    for (int id = RecognitionSilent; id <= RecognitionScroll; ++id)
+    for (int id = RecognitionVerifyVideo; id <= RecognitionScroll; ++id)
         EnableWindow(child(window,id),recognition_ready && (id != RecognitionStart || live_actions_valid));
     for(int i=0;i<24;++i)EnableWindow(child(window,RecognitionReferenceBase+i),can_navigate&&!state->fatal);
     EnableWindow(child(window, Back), !((ui.return_after_save || ui.return_after_reference) && ui.pending_command));
@@ -1750,6 +1754,7 @@ void paintRecognition(Ui& ui, HWND window, HDC supplied = nullptr) {
             passive.top = description_top;
             label(dc,uiText(L"始终开启，无需指定动作即可检测是否为真人。"),nativeRect(passive),ui.theme.body,colors::muted,wrapped);
         }
+        label(dc,uiText(L"将识别检测过程录制无声音视频"),nativeRect(a.video_hint),ui.theme.body,colors::muted,wrapped);
         if (a.hint.height()) {
             const bool missing = checked(ui.app.window,actionToggle(verification));
             const wchar_t* hint = missing ? uiText(L"请至少选择一个动作。")
@@ -1815,8 +1820,7 @@ void paint(Ui& ui, HDC supplied = nullptr) {
         const wchar_t* subtitle = uiText(page_info[static_cast<int>(ui.page)].description);
         if(ui.page==Page::Search)subtitle=uiText(L"实时搜索本机人脸库");
         if (ui.page == Page::CameraSettings)
-            subtitle = chineseUi() ? uiText(L"根据你的业务场景，配置合适的摄像头支持的分辨率。")
-                                  : L"Choose a camera-supported resolution that suits your use case.";
+            subtitle = uiText(L"根据你的业务场景，配置合适的摄像头支持的分辨率。");
         const int subtitle_left=ui.guide_subtitle_left?ui.guide_subtitle_left:live_view?title_left:ui.header_left+8;
         label(dc, subtitle, rect(subtitle_left, ui.guide_subtitle_left?12:live_view?38:56, std::max(1,ui.header_right-subtitle_left), 26),
             ui.theme.small, colors::muted,
@@ -2235,10 +2239,11 @@ void create(Ui& ui) {
     ui.layout_controls.push_back(ui.recognition_viewport);
     for (int i = 0; i < kFeatureCount; ++i) button(ui, HomeBase + i, uiText(home_info[i].title));
     for(const auto entry:{std::pair<int,const wchar_t*>{RecognitionSilent,uiText(L"启用静默活体")},
-        {RecognitionVerifyActions,uiText(L"要求动作挑战")},{RecognitionLiveActions,uiText(L"要求动作挑战")}}) {
+        {RecognitionVerifyActions,uiText(L"要求动作挑战")},{RecognitionLiveActions,uiText(L"要求动作挑战")},
+        {RecognitionVerifyVideo,uiText(L"录制视频")},{RecognitionLiveVideo,uiText(L"录制视频")}}) {
         const auto toggle=control(ui,L"BUTTON",entry.second,entry.first,BS_AUTOCHECKBOX|WS_TABSTOP);
         ui.theme.toggle(toggle);
-        checkBox(window,entry.first,true);
+        checkBox(window,entry.first,entry.first != RecognitionVerifyVideo && entry.first != RecognitionLiveVideo);
     }
     const wchar_t* action_labels[]={uiText(L"眨眼"),uiText(L"张嘴"),uiText(L"摇头"),uiText(L"点头")};
     for(int mode=0;mode<2;++mode)for(int i=0;i<4;++i){
@@ -2303,7 +2308,7 @@ void create(Ui& ui) {
     SetParent(detection_boxes,ui.pane);
     checkBox(window, DetectionBoxes, true);
     control(ui, L"BUTTON", uiText(L"启用静默活体"), Silent, form_checkbox); checkBox(window, Silent, true);
-    control(ui, L"BUTTON", uiText(L"允许多人（处理主目标）"), Multiple, form_checkbox); checkBox(window, Multiple, true);
+    control(ui, L"BUTTON", uiText(L"允许多人（处理主目标）"), Multiple, form_checkbox); checkBox(window, Multiple, false);
     combo(ui, SearchMode, {uiText(L"1:N 单人搜索"), uiText(L"M:N 多人搜索（无活体）")});
     combo(ui, Actions, {uiText(L"不要求动作"), uiText(L"随机动作（验证2步／活体3步）"), uiText(L"眨眼"), uiText(L"点头"), uiText(L"摇头"), uiText(L"张嘴"), uiText(L"眨眼 → 点头"), uiText(L"自定义：0摇头 1点头 2眨眼 3张嘴")}); send(window, Actions, CB_SETCURSEL, 1, 0);
     button(ui, StartFlow, uiText(L"开始本轮")); button(ui, Enroll, uiText(L"人脸录入"));
@@ -2359,11 +2364,14 @@ void create(Ui& ui) {
     tabStop(RecognitionViewport);
     after = HWND_TOP;
     for (int id = RecognitionSilent; id <= RecognitionVerifyNod; ++id) tabStop(id);
+    tabStop(RecognitionVerifyVideo);
     for (int i = 0; i < 24; ++i) tabStop(RecognitionReferenceBase+i);
     tabStop(RecognitionScroll);
     tabStop(RecognitionAlbum);
     tabStop(RecognitionAdd);
-    for (int id = RecognitionLiveActions; id <= RecognitionStart; ++id) tabStop(id);
+    for (int id = RecognitionLiveActions; id <= RecognitionLiveNod; ++id) tabStop(id);
+    tabStop(RecognitionLiveVideo);
+    tabStop(RecognitionStart);
     after = ui.recognition_viewport;
     const int tab_order[] = {Enroll, GoGallery, ReferenceChoice, QueryId, LookupPerson, ClearQuery, GalleryMenu, People, GalleryAdd, UpdatePerson, DeletePerson, GalleryCopy,
         Parameters, Device, RefreshDevices, Open, Close, Resolution, Rotation, Mirror,
@@ -2378,7 +2386,6 @@ void create(Ui& ui) {
     ui.drafts[static_cast<size_t>(Page::Enrollment)].id.clear();
     ui.drafts[static_cast<size_t>(Page::Reference)].id.clear();
     ui.drafts[static_cast<size_t>(Page::Detection)].max_faces=L"10";
-    ui.drafts[static_cast<size_t>(Page::Verification)].multiple=true;
     SetTimer(window,kSearchDisplayTimer,100,nullptr);
     ui.creating = false; layout(ui);
     ui.app.start();
@@ -2415,7 +2422,7 @@ bool configureFlowDraft(Ui& ui, bool verification) {
     draft.action_preset = actions_enabled ? kCustomActionPreset : kNoActionPreset;
     // Standalone liveness always includes the passive stage.
     draft.silent = verification ? checked(window, RecognitionSilent) : true;
-    draft.multiple = verification;
+    draft.multiple = false;
     ui.speech.stop();
     ui.recognition_result = {};
     ui.recognition_result_frame.reset();
@@ -2457,7 +2464,7 @@ void action(Ui& ui, int id, int notification) try {
     std::string recognition_reference;
     if(ui.page==Page::Recognition){
         if (inRecognitionViewport(id) && notification != BN_CLICKED) return;
-        if(id>=RecognitionSilent&&id<=RecognitionLiveNod){ui.parameter_notice.clear();layout(ui);revealFeatureFocus(ui);update(ui);return;}
+        if(id>=RecognitionVerifyVideo&&id<=RecognitionLiveNod){ui.parameter_notice.clear();layout(ui);revealFeatureFocus(ui);update(ui);return;}
         if (id == RecognitionAlbum) {
             if (ui.pending_command || ui.app.current()->busy) return;
             auto files = choose(window, false, false, kImages);
@@ -2521,6 +2528,8 @@ void action(Ui& ui, int id, int notification) try {
             setVisible(child(window,WebsiteToast),false);
         }
         if (old_page == Page::Recognition && next_page == Page::Home) {
+            checkBox(window, RecognitionVerifyVideo, false);
+            checkBox(window, RecognitionLiveVideo, false);
             ui.recognition_result = {};
             ui.recognition_result_frame.reset();
         }
@@ -2699,6 +2708,18 @@ void action(Ui& ui, int id, int notification) try {
                 showFaceFlowResult(ui, outcome, {uiText(u8"检测出错"), {}, state->update.message, {}, {}});
             else
                 showFaceFlowResult(ui, outcome, *state->recognition_result, state->flow_frame);
+            if (outcome == DemoFlowOutcome::Passed && state->settings.flow.recordVideo &&
+                ui.page == Page::Recognition && !ui.app.cameraSuspended()) {
+                const auto title = uiText(L"录制视频");
+                if (state->flow_video.empty()) {
+                    uiMessageBox(window, uiText(L"视频保存失败。"), title, MB_OK | MB_ICONWARNING);
+                } else if (uiMessageBox(window, uiText(L"视频已保存。要使用系统播放器预览吗？"), title,
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) {
+                    if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", state->flow_video.c_str(),
+                            nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+                        uiMessageBox(window, uiText(L"视频无法播放。"), title, MB_OK | MB_ICONWARNING);
+                }
+            }
             break;
         }
         case SaveReference: {
@@ -3283,7 +3304,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                 }break;
             case kRevealFocusedControl: {
                 const int id = GetDlgCtrlID(reinterpret_cast<HWND>(lparam));
-                if(ui->page==Page::Recognition&&((id>=RecognitionSilent&&id<=RecognitionScroll)||(id>=RecognitionReferenceBase&&id<RecognitionReferenceBase+24))){
+                if(ui->page==Page::Recognition && inRecognitionViewport(id)){
                     RECT area{};GetWindowRect(reinterpret_cast<HWND>(lparam),&area);MapWindowPoints(nullptr,window,reinterpret_cast<POINT*>(&area),2);
                     const auto view=recognitionGeometry(*ui);const int top=MulDiv(area.top,96,ui->theme.dpi),bottom=MulDiv(area.bottom,96,ui->theme.dpi);
                     int next = ui->scroll;
@@ -3450,7 +3471,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                 const auto state = ui->app.current();
                 const int id = GetDlgCtrlID(control);
                 const bool panel = GetParent(control) == ui->pane || GetParent(control) == ui->recognition_viewport || id == WebsiteToast || id==SearchCaption || id==SearchResults || id==ComparisonSummary || id==ComparisonNote || id==ComparisonThresholdHint || (ui->parameters_only&&id==Status)
-                    || (ui->page == Page::Recognition && id >= RecognitionSilent && id <= RecognitionLiveNod);
+                    || (ui->page == Page::Recognition && id >= RecognitionVerifyVideo && id <= RecognitionLiveNod);
                 if (ui->page == Page::Home && !panel) {
                     SetTextColor(dc, GetDlgCtrlID(control) == Status && (state->error || state->fatal) ? colors::error : home_colors::secondary);
                     SetBkColor(dc, home_colors::background);

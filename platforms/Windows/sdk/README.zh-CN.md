@@ -1,6 +1,6 @@
 [English](README.md) | **简体中文**
 
-# HiFace Windows SDK · 0.8.30
+# HiFace Windows SDK · 0.8.40
 
 
 ## 快速开始
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](../examples/model_consumer.cpp) 加载内置 CPU 模型并检测空白图。成功时输出 `Built-in CPU models and blank RGBA detection passed without external model files`。示例构建会把 DLL 复制到可执行文件所在目录。
 
-在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace 0.8.30 CONFIG REQUIRED COMPONENTS C)` 并链接 `HiFace::HiFace`。先用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，通过 `hiface_windows_session_load_model_v1` 加载需要的模型，最后调用 `hiface_session_prepare_loaded_models_v1`。部署时把 `bin/` 的 x64 DLL 放到程序旁，并部署应用所需的 CRT。
+在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace 0.8.40 CONFIG REQUIRED COMPONENTS C)` 并链接 `HiFace::HiFace`。先用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，通过 `hiface_windows_session_load_model_v1` 加载需要的模型，最后调用 `hiface_session_prepare_loaded_models_v1`。部署时把 `bin/` 的 x64 DLL 放到程序旁，并部署应用所需的 CRT。
 
 ## API 参考
 
@@ -56,6 +56,8 @@ cmake --build build --config Release --target hiface_model_consumer
 特征输出容量按 `HIFACE_FACE_FEATURE_DIMENSION` 个 `float` 计算，对齐图容量按 `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` 字节计算；两者单位不同。不要预览时传 `NULL/0`。严格单人录入用多脸接口、容量设为 10，并要求返回一张且该条状态为 `OK`；最大脸接口不会拒绝多人照片。
 
 ### 活体与 1:1 验证
+
+开启 `FlowOptions::recordVideo` 或 `record_video` 后，请在使用完录像时及时删除文件。Demo 每次成功保存新视频后，自动删除专用目录中最后修改时间超过 31 天的录像。接入方另存的副本由接入方自行清理。
 
 用 `hiface_session_face_flow_start_v1` 选择流程并持续送帧。独立静默或动作活体用 `HIFACE_FLOW_ACTION_LIVENESS`；1:1 用 `HIFACE_FLOW_FACE_VERIFICATION`，需要叠加静默活体时用 `HIFACE_FLOW_FACE_AUTHENTICATION`。已有两份特征可用 `hiface_feature_compare_v1` 取得 0–1 相似度。
 

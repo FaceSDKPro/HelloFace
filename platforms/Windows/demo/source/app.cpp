@@ -125,7 +125,7 @@ void App::run() {
             reference_draft.clear(); state.pending_reference = false;
         };
         auto clear_flow_result = [&] {
-            state.recognition_result.reset(); state.flow_frame.reset();
+            state.recognition_result.reset(); state.flow_frame.reset(); state.flow_video.clear();
         };
         GalleryListing listing;
         std::string enrollment_notice;
@@ -899,6 +899,9 @@ void App::run() {
                         state.flow_passed = update.matched;
                         state.recognition_result = recognitionResultText(update.result->metadata,
                             state.settings.page == Page::Verification, state.reference_id);
+                        state.flow_video.clear();
+                        if (state.settings.flow.recordVideo && state.flow_passed)
+                            state.flow_video = saveFlowVideo(update.result->videoMP4);
                         // Convert once on the worker and share the image with the inline result card.
                         state.flow_frame.reset();
                         if (!update.result->frame.rgba.empty()) {

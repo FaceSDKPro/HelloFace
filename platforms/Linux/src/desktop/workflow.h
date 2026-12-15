@@ -36,6 +36,8 @@ struct RecognitionResult {
     bool verification;
     std::string reference_id;
     std::optional<float> similarity, liveness;
+    // Missing when recording was off, empty when the requested video could not be saved.
+    std::optional<std::string> video = std::nullopt;
 };
 // Worker-thread coordinator owning the SDK session and search/reference database connections. UI code
 // reads published state and submits commands through DesktopApp; all methods here are serialized on its
@@ -51,7 +53,7 @@ class FaceWorkflow {
 public:
     FaceWorkflow(const std::string& models, const std::string& database);
     ~FaceWorkflow();
-    void action(char key);
+    void action(char key, bool record_video = false);
     // Borrow one camera frame synchronously and complete SDK search/flow work before exposing boxes or
     // status. Return false when paused, awaiting confirmation/result acknowledgment, importing, or skipped
     // by the SDK; no new analysis result is implied in those cases.
@@ -172,7 +174,7 @@ private:
     // Camera ownership stays with DesktopApp; successful capture still requires explicit confirmation.
     //
     // 先结束旧流程，再配置并启动本轮 SDK 采集/活体/验证；相机仍由 DesktopApp 持有，采集成功后仍须明确确认保存。
-    void startFlow(char mode);
+    void startFlow(char mode, bool record_video);
     void stageEnrollment(const Feature& feature, char kind);
     void saveReference(const Feature& feature, const std::string& id);
     void recount();
@@ -186,6 +188,7 @@ private:
     // The source flag tells each store's deletion handler whether to clear the selected reference.
     bool has_reference_ = false, reference_from_captured_ = false;
     char mode_ = 'D';
+    bool recording_ = false;
     DemoSettings settings_;
     std::string enrollment_id_, enrollment_group_, enrollment_tag_;
     EnrollmentDraft enrollment_;

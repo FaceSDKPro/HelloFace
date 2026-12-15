@@ -1,6 +1,7 @@
 #include "workflow.h"
 #include "image_decode.h"
 #include "face_photo_store.h"
+#include "face_flow_video.h"
 #include "hiface/hiface_result_envelope.h"
 #include <algorithm>
 #include <chrono>
@@ -34,18 +35,18 @@ std::shared_ptr<const Image> copyFlowFrame(HiFaceSessionHandle session) {
 std::string score(float value) { std::ostringstream out; out << std::fixed << std::setprecision(3) << value; return out.str(); }
 const char* actionInstruction(HiFaceFlowActionV1 action) {
     switch (action) {
-        case HIFACE_ACTION_BLINK: return "blink";
-        case HIFACE_ACTION_NOD_HEAD: return "nod your head";
-        case HIFACE_ACTION_SHAKE_HEAD: return "shake your head";
-        case HIFACE_ACTION_MOUTH_OPEN: return "open your mouth";
-        default: return "follow the action";
+        case HIFACE_ACTION_BLINK: return "Blink";
+        case HIFACE_ACTION_NOD_HEAD: return "Nod";
+        case HIFACE_ACTION_SHAKE_HEAD: return "Shake head";
+        case HIFACE_ACTION_MOUTH_OPEN: return "Open mouth";
+        default: return "Follow the prompt";
     }
 }
 std::string stage(HiFaceFlowStageV1 value) {
     switch (value) {
         case HIFACE_STAGE_MULTIPLE_FACES: return "One person at a time";
         case HIFACE_STAGE_FACE_TOO_LARGE: return "Move back a little";
-        case HIFACE_STAGE_FACE_TOO_SMALL: return "Move closer to the camera";
+        case HIFACE_STAGE_FACE_TOO_SMALL: return "Move closer";
         case HIFACE_STAGE_FACE_NOT_FRONTAL: return "Face the camera";
         case HIFACE_STAGE_HOLD_STILL:
         case HIFACE_STAGE_FACE_UNSTABLE: return "Hold still";
@@ -152,6 +153,7 @@ FaceWorkflow::~FaceWorkflow() {
 }
 void FaceWorkflow::recount() { check(hiface_search_count_v1(database_.handle, nullptr, nullptr, &gallery_count), "count gallery"); }
 void FaceWorkflow::stop() {
+    recording_ = false;
     search_frame_image.reset();
     recognition_result.reset();
     result_frame.reset();
@@ -273,7 +275,7 @@ void FaceWorkflow::clearReference() {
     std::fill(reference_.begin(), reference_.end(), 0); reference_id.clear(); has_reference_ = reference_from_captured_ = false;
     aligned_preview.reset(); status = "Verification reference cleared";
 }
-void FaceWorkflow::startFlow(char mode) {
+void FaceWorkflow::startFlow(char mode, bool record_video) {
     const bool verification = mode == 'V', liveness = mode == 'L';
     const bool guided_capture = mode == 'C' || mode == 'E';
     if (verification) require(has_reference_, "Capture, load a photo, or select a gallery reference first");
@@ -314,15 +316,16 @@ void FaceWorkflow::startFlow(char mode) {
         config.verification_reference = reference_.data();
         config.verification_reference_count = reference_.size();
     }
-    // For optional media in liveness or verification, call hiface_session_face_flow_start_with_media_v1.
-    // Set record_video to 1 for recording. For encryption, pass the backend-issued session ID and key
-    // with their byte lengths. site is reserved and currently requires a non-empty UTF-8 placeholder
-    // such as "reserved". For recording alone, pass null pointers and zero lengths for the encryption inputs.
-    check(hiface_session_face_flow_start_v1(session_.handle, &config, monotonicMilliseconds()), "start flow");
+    const bool record = record_video && (verification || liveness);
+    // Delete recordings promptly after use. After each successful save, the Demo removes its own
+    // recordings older than 31 days. The host manages any copies it saves elsewhere.
+    check(hiface_session_face_flow_start_with_media_v1(session_.handle, &config, monotonicMilliseconds(),
+        nullptr, 0, nullptr, 0, nullptr, 0, record ? 1u : 0u), "start flow");
+    recording_ = record;
     mode_ = mode;
     status = "Look at the camera and hold still";
 }
-void FaceWorkflow::action(char key) {
+void FaceWorkflow::action(char key, bool record_video) {
     if (key == 'X' || key == 'D') {
         cancelImport();
         stop();
@@ -330,7 +333,7 @@ void FaceWorkflow::action(char key) {
         return;
     }
     require(!importing_, "Stop the import before starting another operation");
-    if (key == 'C' || key == 'E' || key == 'L' || key == 'V') { startFlow(key); return; }
+    if (key == 'C' || key == 'E' || key == 'L' || key == 'V') { startFlow(key, record_video); return; }
     if (key != 'S') return;
 
     stop();
@@ -364,6 +367,7 @@ void FaceWorkflow::finishFlow() {
     // When encryption is enabled, replace nullptr and 0 with an envelope buffer of
     // HIFACE_RESULT_ENVELOPE_BUFFER_BYTES and its size. Read media.video_mp4 before releasing media.
     const char finished_mode = mode_;
+    const bool recorded = recording_;
     const bool verification = finished_mode == 'V', liveness = finished_mode == 'L';
     const bool guided_capture = finished_mode == 'C' || finished_mode == 'E';
     std::shared_ptr<const Image> frame;
@@ -393,6 +397,8 @@ void FaceWorkflow::finishFlow() {
     if (result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) message += " | similarity " + score(result.similarity);
     if (verification || liveness) {
         RecognitionResult display{result.outcome, verification, verification ? reference_id : "", {}, {}};
+        if (recorded && result.outcome == HIFACE_FLOW_OUTCOME_PASSED)
+            display.video = saveFlowVideo(data_directory_, media.video_mp4, media.video_size);
         if ((result.flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY) && std::isfinite(result.similarity))
             display.similarity = result.similarity;
         if ((result.flags & HIFACE_FLOW_RESULT_HAS_LIVENESS) && std::isfinite(result.liveness_score))
@@ -519,7 +525,7 @@ bool FaceWorkflow::process(const CameraFrame& input) {
         if (mode_ != 'D' && event.kind != HIFACE_FLOW_EVENT_NONE) {
             status = stage(event.stage);
             if (event.has_action && event.stage == HIFACE_STAGE_PERFORM_ACTION) {
-                status = "Please " + std::string(actionInstruction(event.action)) + " (" + std::to_string(event.step_number) + "/" + std::to_string(event.step_count) + ")";
+                status = std::string(actionInstruction(event.action)) + " (" + std::to_string(event.step_number) + "/" + std::to_string(event.step_count) + ")";
             }
             if (event.kind == HIFACE_FLOW_EVENT_ERROR) { stop(); check(event.flow_status, "face flow"); }
             else if (event.kind == HIFACE_FLOW_EVENT_RESULT_AVAILABLE) finishFlow();

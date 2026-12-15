@@ -546,11 +546,12 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
             const auto capture = captureSnapshot();
             return !capture.active || !capture.hasFreshFrames(monotonicMilliseconds());
         };
+        bool page_record_video = false;
         auto start_page_camera = [&] {
             const auto* feature=demoPage(page);
             if(!feature || !feature->camera_mode)return;
             if(feature->camera_mode=='S' && workflow.mode()=='P')workflow.enterPausedSearch();
-            else if(feature->camera_mode!='D')workflow.action(feature->camera_mode);
+            else if(feature->camera_mode!='D')workflow.action(feature->camera_mode, page_record_video);
         };
         auto reconnect_page_camera = [&] {
             const bool photo = bool(workflow.image_first);
@@ -626,6 +627,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                         if ((next_page == "verification" || next_page == "liveness") && !command.fields.empty())
                             workflow.applyFaceFlowOptions(parseSettings(command.fields));
                         page = next_page;
+                        page_record_video = command.record_video && (page == "verification" || page == "liveness");
                         analysis_fps = 0;
                         analysis_frames = 0;
                         comparison_completed[0] = comparison_generations_[0];
@@ -643,7 +645,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                             const auto mode = demoPage(page)->camera_mode;
                             if (mode != 'D') {
                                 if (mode == 'S' && v.size() > 1 && v[1] == "paused") workflow.enterPausedSearch();
-                                else workflow.action(mode);
+                                else workflow.action(mode, page_record_video);
                             }
                         } else configureCapture(device, workflow.settings(), false);
                         if (page == "gallery") {
@@ -668,7 +670,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                     } else if (command.type == "action") {
                         search_power.reset();
                         if (v.at(0).at(0) != 'X' && camera_needs_reconnect()) connect(false);
-                        workflow.action(v.at(0).at(0));
+                        workflow.action(v.at(0).at(0), page_record_video);
                     } else if (command.type == "connect") {
                         require(!v.at(0).empty(), "Choose a camera device before connecting");
                         require(fixed_camera.empty() || v.at(0) == fixed_camera, "This board uses the fixed camera " + fixed_camera);

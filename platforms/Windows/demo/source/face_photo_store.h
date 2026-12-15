@@ -3,6 +3,9 @@
 #include <memory>
 #include <optional>
 namespace hiface_demo {
+// Save a successful recording under the same private media permissions as the portraits.
+std::filesystem::path saveFlowVideo(const std::vector<uint8_t>& mp4) noexcept;
+
 // Confirmed crops in the Demo data directory with a protected current-user/SYSTEM DACL. Ordinary
 // processes under the same account remain outside this isolation boundary; separate reference/search
 // namespaces avoid cross-store portrait reuse.

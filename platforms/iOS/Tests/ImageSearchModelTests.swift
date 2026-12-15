@@ -87,6 +87,8 @@ final class HiFaceSDK: Sendable {
     }
 
     @MainActor static func main() async throws {
+        // Load the command-line language override before Foundation first reads the system locale.
+        precondition(UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first == "en")
         try await pickerFailureRejectsPendingSearch()
         try await replacingPhotoRejectsOldResult()
         try await stopRejectsPendingSearch()

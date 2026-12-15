@@ -1,6 +1,6 @@
 [English](API.md) | **简体中文**
 
-# HiFace iOS 0.8.30 SDK API 指南
+# HiFace iOS 0.8.40 SDK API 指南
 
 ## 快速开始
 

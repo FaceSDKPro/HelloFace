@@ -3,6 +3,7 @@ import { DemoErrorUi } from '../ui/DemoErrorUi';
 import { DemoPageHeader } from '../ui/DemoPageHeader';
 import { PixelMapResource } from '../ui/PixelMapResource';
 import { FaceFlowOptionsPanel } from '../recognition/FaceFlowOptionsPanel';
+import { FaceFlowVideoStore } from '../recognition/FaceFlowVideoStore';
 import { FacePhoto, FacePhotoLibrary, FacePhotoStore, FacePhotoThumbnail } from '../verification/FacePhotoStore';
 import { FaceReference, FaceFeatureStore } from '../verification/FaceFeatureStore';
 import { DemoTheme } from '../ui/DemoTheme';
@@ -71,10 +72,13 @@ struct Index {
   // Keep verification and standalone liveness drafts independent of the camera page.
   @State private verificationSilent: boolean = true;
   @State private verificationActionsEnabled: boolean = true;
+  @State private verificationRecordVideo: boolean = false;
   // Bits select blink, mouth open, head shake, and head nod in that order. 9 preselects blink and nod.
   @State private verificationActionMask: number = 9;
   @State private livenessSilent: boolean = true;
   @State private livenessActionsEnabled: boolean = true;
+  @State private livenessRecordVideo: boolean = false;
+  @State private videoPreviewUri: string = '';
   // Keep a separate action mask for standalone liveness, with the same bit order as verification.
   @State private livenessActionMask: number = 9;
   // Text and verdict can be displayed before the optional terminal image finishes decoding.
@@ -109,6 +113,7 @@ struct Index {
   private savingReference: boolean = false;
   // Ordered actions copied from the chosen card when a camera flow starts.
   private selectedActions: FaceAction[] = [];
+  private selectedRecordVideo: boolean = false;
   private readonly cameraLifecycle: CameraPageLifecycle = new CameraPageLifecycle();
   private readonly recognitionScroller: Scroller = new Scroller();
   // Late decodes must not attach to another run or retain a released page.
@@ -244,9 +249,16 @@ struct Index {
   }
 
   onPageShow(): void { this.cameraLifecycle.resume(); }
-  onPageHide(): void { this.cameraLifecycle.pause(); }
+  onPageHide(): void {
+    this.videoPreviewUri = '';
+    this.cameraLifecycle.pause();
+  }
 
   onBackPress(): boolean {
+    if (this.videoPreviewUri.length > 0) {
+      this.videoPreviewUri = '';
+      return true;
+    }
     if (this.activePage === DemoPage.HOME) return false;
     if (this.cameraLifecycle.handleBack()) return true;
     if (this.albumCandidate !== undefined) {
@@ -282,7 +294,11 @@ struct Index {
     this.cameraLifecycle.leave();
     this.activePage = this.backStack.pop() ?? DemoPage.HOME;
     this.cameraPageKey += 1;
-    if (previous === DemoPage.RECOGNITION) this.clearRecognitionResult();
+    if (previous === DemoPage.RECOGNITION) {
+      this.verificationRecordVideo = false;
+      this.livenessRecordVideo = false;
+      this.clearRecognitionResult();
+    }
     if (this.activePage === DemoPage.RECOGNITION && this.recognitionMessage.length === 0 &&
       (previous === DemoPage.VERIFICATION || previous === DemoPage.LIVENESS)) {
       this.recognitionOutcome = DemoFlowOutcome.CANCELED;
@@ -294,6 +310,7 @@ struct Index {
   /** Release the current preview and invalidate pending decode and scroll callbacks. */
   private clearRecognitionResult(): void {
     ++this.recognitionGeneration;
+    this.videoPreviewUri = '';
     const previous: image.PixelMap | undefined = this.recognitionFrame;
     this.recognitionFrame = undefined;
     this.recognitionMessage = '';
@@ -308,7 +325,7 @@ struct Index {
    * 仅接纳当前活体/验证页面编号返回的终态，再回到主页；可选 JPEG 独立解码，缺图或不可读时文案和状态仍可使用。
    */
   private receiveFaceFlowResult(pageKey: number, message: string, outcome: DemoFlowOutcome,
-    frameJpeg?: ArrayBuffer): void {
+    frameJpeg?: ArrayBuffer, videoMP4?: ArrayBuffer): void {
     // The same camera mode can already be open for a retry when an older page returns.
     if (pageKey !== this.cameraPageKey ||
       (this.activePage !== DemoPage.VERIFICATION && this.activePage !== DemoPage.LIVENESS)) return;
@@ -318,6 +335,35 @@ struct Index {
     const token: number = this.recognitionGeneration;
     this.scrollToRecognitionResult(token);
     if (frameJpeg !== undefined) this.showRecognitionFrame(frameJpeg, token);
+    if (this.selectedRecordVideo && outcome === DemoFlowOutcome.PASSED) {
+      this.saveRecognitionVideo(videoMP4, this.cameraPageKey, token).catch((): void => {
+        // The UI context may have been released while the file was being written.
+      });
+    }
+  }
+
+  /** A completed write may outlive the menu visit. Never open a preview over another camera run. */
+  private async saveRecognitionVideo(video: ArrayBuffer | undefined, page: number, token: number): Promise<void> {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    if (context === undefined) return;
+    const uri = await FaceFlowVideoStore.save(context.filesDir, video);
+    if (token !== this.recognitionGeneration || page !== this.cameraPageKey || this.activePage !== DemoPage.RECOGNITION ||
+      this.albumCandidate !== undefined || this.pickingAlbumForPage === page) return;
+    if (uri === undefined) {
+      this.showToast(DemoL10n.text('视频保存失败。'));
+      return;
+    }
+    this.getUIContext().showAlertDialog({
+      message: DemoL10n.text('视频已保存。要预览吗？'),
+      primaryButton: {
+        value: DemoL10n.text('预览视频'),
+        action: (): void => {
+          if (token === this.recognitionGeneration && page === this.cameraPageKey &&
+            this.activePage === DemoPage.RECOGNITION) this.videoPreviewUri = uri;
+        }
+      },
+      secondaryButton: { value: DemoL10n.text('暂不预览'), action: (): void => {} }
+    });
   }
 
   /**
@@ -410,7 +456,17 @@ struct Index {
         this.Home()
       } else if (this.activePage === DemoPage.RECOGNITION) {
         this.RecognitionPage()
-        if (this.albumCandidate !== undefined && this.sdk !== undefined) {
+        if (this.videoPreviewUri.length > 0) {
+          Column() {
+            DemoPageHeader({ title: DemoL10n.text('预览视频'), onBack: (): void => { this.videoPreviewUri = ''; } })
+            Video({ src: this.videoPreviewUri }).width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
+              .autoPlay(true).muted(true).controls(true)
+              .onError((): void => {
+                this.videoPreviewUri = '';
+                this.showToast(DemoL10n.text('视频无法播放。'));
+              })
+          }.width('100%').height('100%').backgroundColor(DemoTheme.contentBackground)
+        } else if (this.albumCandidate !== undefined && this.sdk !== undefined) {
           RealtimeCameraDemo({
             sdk: this.sdk, cameraLifecycle: this.cameraLifecycle, initialMode: RealtimeMode.CAPTURE,
             albumCandidate: this.albumCandidate,
@@ -435,8 +491,11 @@ struct Index {
             flowConfigured: this.activePage === DemoPage.VERIFICATION || this.activePage === DemoPage.LIVENESS,
             flowActions: this.selectedActions,
             flowSilentLiveness: this.verificationSilent,
+            flowRecordVideo: this.selectedRecordVideo &&
+              (this.activePage === DemoPage.VERIFICATION || this.activePage === DemoPage.LIVENESS),
             onFaceFlowResult: (message: string, outcome: DemoFlowOutcome,
-              frameJpeg?: ArrayBuffer): void => this.receiveFaceFlowResult(key, message, outcome, frameJpeg),
+              frameJpeg?: ArrayBuffer, videoMP4?: ArrayBuffer): void =>
+              this.receiveFaceFlowResult(key, message, outcome, frameJpeg, videoMP4),
             referenceFaceId: this.selectedFaceId, initialSearchConfig: this.searchConfig,
             onReferenceConfirmed: (id: string, feature: string, photo?: FacePhoto): Promise<boolean> =>
               this.saveReference(id, feature, photo),
@@ -532,6 +591,7 @@ struct Index {
       return;
     }
     this.selectedActions = actions;
+    this.selectedRecordVideo = verification ? this.verificationRecordVideo : this.livenessRecordVideo;
     this.clearRecognitionResult();
     if (reference !== undefined) {
       this.selectedFaceId = reference.faceId;
@@ -635,7 +695,7 @@ struct Index {
           Text(DemoL10n.text('1:1人脸验证+活体检测')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(DemoTheme.contentText)
             .margin({ bottom: 7 })
           FaceFlowOptionsPanel({ silent: $verificationSilent, actionsEnabled: $verificationActionsEnabled,
-            actionMask: $verificationActionMask })
+            actionMask: $verificationActionMask, recordVideo: $verificationRecordVideo })
           Column({ space: 4 }) {
             Text(DemoL10n.text(this.references.length === 0 ? '暂无已录入的人脸。' :
               '点击头像开始验证，长按删除（左右滑动列表）')).fontSize(12).fontColor(DemoTheme.contentSecondary)
@@ -670,7 +730,7 @@ struct Index {
         Column({ space: 11 }) {
           Text(DemoL10n.text('独立活体检测')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(DemoTheme.contentText)
           FaceFlowOptionsPanel({ silent: $livenessSilent, actionsEnabled: $livenessActionsEnabled,
-            actionMask: $livenessActionMask, standalone: true })
+            actionMask: $livenessActionMask, recordVideo: $livenessRecordVideo, standalone: true })
           Button(DemoL10n.text('开始活体检测')).width('100%').height(48)
             .backgroundColor(DemoTheme.contentAccent).fontColor(DemoTheme.textOnDark)
             .onClick(() => this.startFaceFlow())
@@ -693,7 +753,8 @@ struct Index {
         }.padding({ left: 12, right: 12, top: 8, bottom: 16 }).width('100%')
       }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
     }.width('100%').height('100%').backgroundColor(DemoTheme.contentBackground)
-      .enabled(this.albumCandidate === undefined && this.pickingAlbumForPage !== this.cameraPageKey)
+      .enabled(this.videoPreviewUri.length === 0 && this.albumCandidate === undefined &&
+        this.pickingAlbumForPage !== this.cameraPageKey)
   }
 
   @Builder

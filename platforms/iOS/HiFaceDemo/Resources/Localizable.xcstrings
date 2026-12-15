@@ -58,7 +58,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a camera-supported resolution that suits your use case."
+            "value": "Choose a supported camera resolution."
           }
         },
         "zh-Hans": {
@@ -75,7 +75,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live face search defaults to High. Other camera features default to Low."
+            "value": "Face Search defaults to High. Other modes use Low."
           }
         },
         "zh-Hans": {
@@ -92,7 +92,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The camera uses a compatible size if it cannot provide the selected dimensions."
+            "value": "The camera falls back to a supported resolution."
           }
         },
         "zh-Hans": {
@@ -1350,7 +1350,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face Search and Recognition"
+            "value": "Face Search"
           }
         },
         "zh-Hans": {
@@ -1741,7 +1741,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep your face forward and still"
+            "value": "Face forward and hold still"
           }
         },
         "zh-Hans": {
@@ -2370,7 +2370,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Action {0}/{1}; passive liveness follows"
+            "value": "Action {0}/{1} → Passive liveness"
           }
         },
         "zh-Hans": {
@@ -2387,7 +2387,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actions complete. Face forward and hold still."
+            "value": "Done. Face forward and hold still."
           }
         },
         "zh-Hans": {
@@ -2404,7 +2404,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Action challenge timed out"
+            "value": "Action timed out"
           }
         },
         "zh-Hans": {
@@ -2438,7 +2438,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actions: %@; liveness and verification follow (threshold %.2f%%)"
+            "value": "%@ → Liveness → Verification (threshold %.2f%%)"
           }
         },
         "zh-Hans": {
@@ -2455,7 +2455,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actions: {0}; passive liveness follows"
+            "value": "{0} → Passive liveness"
           }
         },
         "zh-Hans": {
@@ -2727,7 +2727,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Image Face Search"
+            "value": "Photo Search"
           }
         },
         "zh-Hans": {
@@ -3628,7 +3628,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open your mouth"
+            "value": "Open mouth"
           }
         },
         "zh-Hans": {
@@ -3696,7 +3696,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This resolution is unavailable. Trying a compatible size."
+            "value": "Resolution unavailable. Trying a compatible size."
           }
         },
         "zh-Hans": {
@@ -4427,7 +4427,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shake your head"
+            "value": "Shake head"
           }
         },
         "zh-Hans": {
@@ -4495,7 +4495,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Total action time limit: {0} seconds"
+            "value": "Time limit: {0} s"
           }
         },
         "zh-Hans": {
@@ -5073,7 +5073,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "View face boxes, landmarks, contours and pose"
+            "value": "Face boxes, landmarks, contours and pose"
           }
         },
         "zh-Hans": {
@@ -5294,7 +5294,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Find faces in a photo and search the face library"
+            "value": "Search the library for faces in a photo"
           }
         },
         "zh-Hans": {
@@ -5668,7 +5668,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Processing. Please wait."
+            "value": "Processing…"
           }
         },
         "zh-Hans": {
@@ -6331,7 +6331,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection is available only in 1:N mode."
+            "value": "Liveness is only available in 1:N mode."
           }
         },
         "zh-Hans": {
@@ -6348,7 +6348,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection error"
+            "value": "Liveness check error"
           }
         },
         "zh-Hans": {
@@ -6365,7 +6365,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unable to run liveness detection"
+            "value": "Could not run the liveness check"
           }
         },
         "zh-Hans": {
@@ -6382,7 +6382,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection failed"
+            "value": "Liveness check failed"
           }
         },
         "zh-Hans": {
@@ -6399,7 +6399,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection failed: {0}"
+            "value": "Liveness failed: {0}"
           }
         },
         "zh-Hans": {
@@ -6416,7 +6416,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection failed: action timed out"
+            "value": "Liveness failed: action timed out"
           }
         },
         "zh-Hans": {
@@ -6433,7 +6433,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection failed: final capture incomplete. Keep your face forward and try again."
+            "value": "Liveness failed: final capture incomplete. Face forward and retry."
           }
         },
         "zh-Hans": {
@@ -6450,7 +6450,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection failed: multiple faces detected"
+            "value": "Liveness failed: multiple faces"
           }
         },
         "zh-Hans": {
@@ -6467,7 +6467,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection failed: suspected spoof"
+            "value": "Liveness failed: suspected spoof"
           }
         },
         "zh-Hans": {
@@ -6484,7 +6484,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection failed: the face left the frame"
+            "value": "Liveness failed: face left the frame"
           }
         },
         "zh-Hans": {
@@ -6501,7 +6501,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection failed: timed out waiting for a face"
+            "value": "Liveness failed: timed out waiting for a face"
           }
         },
         "zh-Hans": {
@@ -6518,7 +6518,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liveness detection passed"
+            "value": "Liveness check passed"
           }
         },
         "zh-Hans": {
@@ -6705,7 +6705,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nod your head"
+            "value": "Nod"
           }
         },
         "zh-Hans": {
@@ -8150,7 +8150,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "RGB camera search and recognition; 1:N liveness also uses the RGB camera"
+            "value": "RGB search and 1:N liveness checks"
           }
         },
         "zh-Hans": {
@@ -8235,7 +8235,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recognize the largest face. Passive liveness is enabled by default."
+            "value": "Match the largest face. Passive liveness is on by default."
           }
         },
         "zh-Hans": {
@@ -8303,7 +8303,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Please {0} ({1}/{2})"
+            "value": "{0} ({1}/{2})"
           }
         },
         "zh-Hans": {
@@ -8337,7 +8337,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep your face still"
+            "value": "Hold still"
           }
         },
         "zh-Hans": {
@@ -8388,7 +8388,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face forward and hold still until verification completes."
+            "value": "Face forward and hold still during verification."
           }
         },
         "zh-Hans": {
@@ -8405,7 +8405,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Complete action {0}"
+            "value": "Follow the prompt{0}"
           }
         },
         "zh-Hans": {
@@ -8439,7 +8439,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open your mouth{0}"
+            "value": "Open mouth{0}"
           }
         },
         "zh-Hans": {
@@ -8456,7 +8456,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open your mouth ({0}/{1})"
+            "value": "Open mouth ({0}/{1})"
           }
         },
         "zh-Hans": {
@@ -8490,7 +8490,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Follow the action prompts"
+            "value": "Follow the prompt"
           }
         },
         "zh-Hans": {
@@ -8524,7 +8524,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shake your head{0}"
+            "value": "Shake head{0}"
           }
         },
         "zh-Hans": {
@@ -8541,7 +8541,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shake your head ({0}/{1})"
+            "value": "Shake head ({0}/{1})"
           }
         },
         "zh-Hans": {
@@ -8626,7 +8626,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nod your head{0}"
+            "value": "Nod{0}"
           }
         },
         "zh-Hans": {
@@ -8643,7 +8643,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nod your head ({0}/{1})"
+            "value": "Nod ({0}/{1})"
           }
         },
         "zh-Hans": {
@@ -8694,7 +8694,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep only one person in the frame"
+            "value": "One person at a time"
           }
         },
         "zh-Hans": {
@@ -8711,7 +8711,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep only one person in the frame"
+            "value": "One person at a time"
           }
         },
         "zh-Hans": {
@@ -8728,7 +8728,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep only one face in view."
+            "value": "One face at a time"
           }
         },
         "zh-Hans": {
@@ -8830,7 +8830,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wait for the camera preview and analysis pipeline to be ready"
+            "value": "Wait for the camera to be ready"
           }
         },
         "zh-Hans": {
@@ -9017,7 +9017,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face too large. Move farther from the camera."
+            "value": "Face too close. Move back."
           }
         },
         "zh-Hans": {
@@ -9119,7 +9119,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Move closer to the camera"
+            "value": "Move closer"
           }
         },
         "zh-Hans": {
@@ -9408,7 +9408,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Select a Face ID, then verify with liveness"
+            "value": "Choose a Face ID for liveness and verification"
           }
         },
         "zh-Hans": {
@@ -9493,7 +9493,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Select an enrolled Face ID to start verification."
+            "value": "Select a Face ID to verify."
           }
         },
         "zh-Hans": {
@@ -9510,7 +9510,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Select clear front-facing photos. The largest face is selected automatically."
+            "value": "Choose clear, front-facing photos. The largest face is used."
           }
         },
         "zh-Hans": {
@@ -9765,7 +9765,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Random action challenges and passive liveness detection with both models"
+            "value": "Random actions and dual-model passive liveness"
           }
         },
         "zh-Hans": {
@@ -9850,7 +9850,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Photo 1:1 Comparison"
+            "value": "1:1 Photo Comparison"
           }
         },
         "zh-Hans": {
@@ -9867,7 +9867,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Still-image Face Comparison"
+            "value": "Photo Comparison"
           }
         },
         "zh-Hans": {
@@ -10224,7 +10224,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "1:1 Face Recognition + Liveness"
+            "value": "1:1 Verification + Liveness"
           }
         },
         "zh-Hans": {
@@ -10275,7 +10275,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Camera-based 1:1 face recognition and liveness detection"
+            "value": "1:1 verification and liveness checks"
           }
         },
         "zh-Hans": {
@@ -10292,7 +10292,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a flow and liveness options. Results appear here."
+            "value": "Set up the check. Results appear here."
           }
         },
         "zh-Hans": {
@@ -10309,7 +10309,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "1:1 Face Verification + Liveness"
+            "value": "1:1 Verification + Liveness"
           }
         },
         "zh-Hans": {
@@ -10326,7 +10326,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Independent Liveness"
+            "value": "Liveness Only"
           }
         },
         "zh-Hans": {
@@ -10360,7 +10360,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check for a live person without requiring an action"
+            "value": "Check liveness without an action"
           }
         },
         "zh-Hans": {
@@ -10377,7 +10377,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Always on. Checks for a live person without requiring an action."
+            "value": "Always on. No action needed."
           }
         },
         "zh-Hans": {
@@ -10394,7 +10394,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Action challenges"
+            "value": "Action liveness"
           }
         },
         "zh-Hans": {
@@ -10411,7 +10411,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose the actions to perform"
+            "value": "Select actions"
           }
         },
         "zh-Hans": {
@@ -10422,13 +10422,132 @@
         }
       }
     },
+    "录制视频": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record video"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录制视频"
+          }
+        }
+      }
+    },
+    "将识别检测过程录制无声音视频": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record the recognition and liveness check without audio."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将识别检测过程录制无声音视频"
+          }
+        }
+      }
+    },
+    "视频保存失败。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save the video."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频保存失败。"
+          }
+        }
+      }
+    },
+    "视频已保存。要预览吗？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video saved. Preview it?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频已保存。要预览吗？"
+          }
+        }
+      }
+    },
+    "预览视频": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview video"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览视频"
+          }
+        }
+      }
+    },
+    "暂不预览": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不预览"
+          }
+        }
+      }
+    },
+    "视频无法播放。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not play the video."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频无法播放。"
+          }
+        }
+      }
+    },
     "请至少勾选一个动作": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose at least one action"
+            "value": "Select at least one action"
           }
         },
         "zh-Hans": {
@@ -10445,7 +10564,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face the camera; no action challenge is required."
+            "value": "Face the camera. No action needed."
           }
         },
         "zh-Hans": {
@@ -10462,7 +10581,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compare identity only, without liveness detection."
+            "value": "1:1 match only. Liveness is off."
           }
         },
         "zh-Hans": {
@@ -10496,7 +10615,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap a portrait to verify; touch and hold to delete (swipe the list sideways)"
+            "value": "Tap to verify. Hold to delete. Swipe to browse."
           }
         },
         "zh-Hans": {
@@ -10513,7 +10632,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verify {0}; touch and hold to delete"
+            "value": "Verify {0}. Hold to delete."
           }
         },
         "zh-Hans": {
@@ -10547,7 +10666,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No faces enrolled yet."
+            "value": "No faces enrolled."
           }
         },
         "zh-Hans": {
@@ -10581,7 +10700,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start liveness detection"
+            "value": "Start liveness check"
           }
         },
         "zh-Hans": {

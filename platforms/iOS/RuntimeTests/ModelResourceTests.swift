@@ -11,6 +11,48 @@ import XCTest
 ///
 /// 在真实 Demo App 内针对二进制 SDK 运行，无需相机即可验证模型资源与 HF1 存储。
 final class ModelResourceTests: XCTestCase {
+    func testRecordingCleanupKeepsBoundaryAndSkipsUnrelatedFiles() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("face-videos")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let boundary = now.addingTimeInterval(-31 * 24 * 60 * 60)
+        func fixture(_ date: Date, name: String = "HiFace-\(UUID().uuidString).mp4") throws -> URL {
+            let url = folder.appendingPathComponent(name)
+            try Data([1]).write(to: url)
+            try manager.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+            return url
+        }
+        let older = boundary.addingTimeInterval(-1)
+        let expired = try fixture(older)
+        let saved = try fixture(older)
+        let keep = try fixture(boundary)
+        let other = try fixture(older, name: "HiFace-export.mp4")
+        let link = folder.appendingPathComponent("HiFace-\(UUID().uuidString).mp4")
+        try manager.createSymbolicLink(at: link, withDestinationURL: other)
+        FaceFlowVideo.removeExpired(in: folder, keeping: saved, now: now)
+        XCTAssertFalse(manager.fileExists(atPath: expired.path))
+        for url in [saved, keep, other, link] { XCTAssertTrue(manager.fileExists(atPath: url.path)) }
+    }
+
+    func testRecognitionVideoKeepsOriginalBytesInPrivateStorage() async throws {
+        let missing = await FaceFlowVideo.save(nil)
+        let empty = await FaceFlowVideo.save(Data())
+        XCTAssertNil(missing.url)
+        XCTAssertNil(empty.url)
+        let bytes = Data([0, 1, 0, 2])
+        let saved = await FaceFlowVideo.save(bytes)
+        let file = try XCTUnwrap(saved.url)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(file.pathExtension, "mp4")
+        let directory = file.deletingLastPathComponent()
+        XCTAssertEqual(directory.lastPathComponent, "face-videos")
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
     func testReferenceFeatureUsesSDKFormat() {
         let prefix = FaceFeatureFormat.prefix
         let body = String(repeating: "A", count: FaceFeatureFormat.textLength - prefix.utf8.count)

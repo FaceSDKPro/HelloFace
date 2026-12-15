@@ -306,6 +306,8 @@
     <string name="recognition_standalone_silent_hint">始终开启，无需指定动作即可检测是否为真人。</string>
     <string name="recognition_actions">动作活体</string>
     <string name="recognition_actions_hint">勾选需要完成的动作</string>
+    <string name="recognition_record_video">录制视频</string>
+    <string name="recognition_record_video_hint">将识别检测过程录制无声音视频</string>
     <string name="recognition_choose_action">请至少勾选一个动作</string>
     <string name="recognition_passive_hint">正对镜头即可，无需做指定动作。</string>
     <string name="recognition_identity_hint">仅进行 1:1 人脸比对，不进行活体检测。</string>

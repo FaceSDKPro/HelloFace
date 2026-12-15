@@ -101,16 +101,17 @@ private final class CameraScreenBrightnessPresentation: ObservableObject {
 /// Shared SwiftUI camera-page host. Own the model with StateObject, compose the selected feature view, and
 /// connect visibility/scene transitions to camera cleanup and brightness/keep-awake restoration.
 ///
-/// A supplied result callback returns liveness/verification text and the terminal JPEG to the recognition
+/// A supplied result callback returns liveness/verification text and optional media to the recognition
 /// menu before cleanup clears the model copy. SDK configuration and outcome decisions remain in the model
 /// and SDK.
 ///
 /// 共用的 SwiftUI 相机页面宿主；以 StateObject 持有模型，组合所选能力 View，并将可见性/前后台变化连接到相机清理、亮度及防锁屏恢复。
 ///
-/// 提供结果回调时，在清理模型副本前将活体/验证文案及结束帧 JPEG 返回识别主页；SDK 配置与终态判断仍由模型和 SDK 负责。
+/// 提供结果回调时，在清理模型副本前将活体/验证文案及可选媒体返回识别主页；SDK 配置与终态判断仍由模型和 SDK 负责。
+@MainActor
 struct CameraDemoView: View {
     let mode: CameraDemoMode
-    private let onFaceFlowResult: (@MainActor (FaceFlowInlineResult) -> Void)?
+    private let onFaceFlowResult: (@MainActor (FaceFlowInlineResult, Data?) -> Void)?
     @StateObject private var model: CameraDemoModel
     @StateObject private var searchScreenPresentation = SearchScreenPresentation()
     @StateObject private var cameraScreenBrightness = CameraScreenBrightnessPresentation()
@@ -124,13 +125,13 @@ struct CameraDemoView: View {
 
     init(mode: CameraDemoMode, enrollsInSearchLibrary: Bool = false,
          flowActions: [FaceAction]? = nil, flowSilentLiveness: Bool = true,
-         verificationReferenceID: String? = nil,
-         onFaceFlowResult: (@MainActor (FaceFlowInlineResult) -> Void)? = nil) {
+         flowRecordVideo: Bool = false, verificationReferenceID: String? = nil,
+         onFaceFlowResult: (@MainActor (FaceFlowInlineResult, Data?) -> Void)? = nil) {
         self.mode = mode
         self.onFaceFlowResult = onFaceFlowResult
         _model = StateObject(wrappedValue: CameraDemoModel(mode: mode, enrollsInSearchLibrary: enrollsInSearchLibrary,
             flowActions: flowActions, flowSilentLiveness: flowSilentLiveness,
-            verificationReferenceID: verificationReferenceID))
+            flowRecordVideo: flowRecordVideo, verificationReferenceID: verificationReferenceID))
     }
 
     private var isGuidedFlow: Bool { mode != .detection && mode != .search }
@@ -218,11 +219,11 @@ struct CameraDemoView: View {
             guard ready else { presentsResultAlert = false; return }
             if let onFaceFlowResult {
                 let completed = model.phase == .completed
-                // Transfer the terminal image before closing the camera clears its copy.
+                // The inline result keeps only the still image. Hand the MP4 directly to the save task.
                 let message = [model.status, model.detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
                 onFaceFlowResult(FaceFlowInlineResult(message: message,
                     outcome: completed ? (model.completedPassed ? .passed : .rejected) : .error,
-                    frameJPEG: completed ? model.completedFrameJPEG : nil))
+                    frameJPEG: completed ? model.completedFrameJPEG : nil), completed ? model.completedVideoMP4 : nil)
                 closePage()
             } else { presentsResultAlert = true }
         }

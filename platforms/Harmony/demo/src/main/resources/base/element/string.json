@@ -38,15 +38,15 @@
     },
     {
       "name": "demo_3c47bbb91fb5",
-      "value": "Choose a camera-supported resolution that suits your use case."
+      "value": "Choose a supported camera resolution."
     },
     {
       "name": "demo_a0179ad1baaf",
-      "value": "Live face search defaults to High. Other camera features default to Low."
+      "value": "Face Search defaults to High. Other modes use Low."
     },
     {
       "name": "demo_729b2928fb41",
-      "value": "The camera uses a compatible size if it cannot provide the selected dimensions."
+      "value": "The camera falls back to a supported resolution."
     },
     {
       "name": "demo_6cd27fcc01ef",
@@ -342,7 +342,7 @@
     },
     {
       "name": "demo_4373f0a2fbca",
-      "value": "Face Search and Recognition"
+      "value": "Face Search"
     },
     {
       "name": "demo_62cc4a5b0e0c",
@@ -434,7 +434,7 @@
     },
     {
       "name": "demo_5658d20963cf",
-      "value": "Keep your face forward and still"
+      "value": "Face forward and hold still"
     },
     {
       "name": "demo_ccb8d61cc265",
@@ -582,15 +582,15 @@
     },
     {
       "name": "demo_a9707d8212a6",
-      "value": "Action {0}/{1}; passive liveness follows"
+      "value": "Action {0}/{1} → Passive liveness"
     },
     {
       "name": "demo_3aa7940a8037",
-      "value": "Actions complete. Face forward and hold still."
+      "value": "Done. Face forward and hold still."
     },
     {
       "name": "demo_16cd0cbc2a15",
-      "value": "Action challenge timed out"
+      "value": "Action timed out"
     },
     {
       "name": "demo_dba7c4ab38a2",
@@ -598,11 +598,11 @@
     },
     {
       "name": "demo_34a10181138e",
-      "value": "Actions: %@; liveness and verification follow (threshold %.2f%%)"
+      "value": "%@ → Liveness → Verification (threshold %.2f%%)"
     },
     {
       "name": "demo_4195d5d7058d",
-      "value": "Actions: {0}; passive liveness follows"
+      "value": "{0} → Passive liveness"
     },
     {
       "name": "demo_0aaaf4016710",
@@ -666,7 +666,7 @@
     },
     {
       "name": "demo_344663973ff2",
-      "value": "Image Face Search"
+      "value": "Photo Search"
     },
     {
       "name": "demo_66c7c38c1b99",
@@ -878,7 +878,7 @@
     },
     {
       "name": "demo_03de1d313956",
-      "value": "Open your mouth"
+      "value": "Open mouth"
     },
     {
       "name": "demo_8f5e7b70fe3e",
@@ -894,7 +894,7 @@
     },
     {
       "name": "demo_2e453ae95814",
-      "value": "This resolution is unavailable. Trying a compatible size."
+      "value": "Resolution unavailable. Trying a compatible size."
     },
     {
       "name": "demo_fd33b11455f9",
@@ -1066,7 +1066,7 @@
     },
     {
       "name": "demo_8be7156a778f",
-      "value": "Shake your head"
+      "value": "Shake head"
     },
     {
       "name": "demo_0c3b4cf7aa25",
@@ -1082,7 +1082,7 @@
     },
     {
       "name": "demo_f7e7183cbf30",
-      "value": "Total action time limit: {0} seconds"
+      "value": "Time limit: {0} s"
     },
     {
       "name": "demo_c6444db4dcb4",
@@ -1218,7 +1218,7 @@
     },
     {
       "name": "demo_0a0038a2314d",
-      "value": "View face boxes, landmarks, contours and pose"
+      "value": "Face boxes, landmarks, contours and pose"
     },
     {
       "name": "demo_6bea77acefb3",
@@ -1270,7 +1270,7 @@
     },
     {
       "name": "demo_7a2047b81844",
-      "value": "Find faces in a photo and search the face library"
+      "value": "Search the library for faces in a photo"
     },
     {
       "name": "demo_02bdfdeb6a71",
@@ -1358,7 +1358,7 @@
     },
     {
       "name": "demo_8eda4e7c06a0",
-      "value": "Processing. Please wait."
+      "value": "Processing…"
     },
     {
       "name": "demo_faa6e323d497",
@@ -1514,51 +1514,51 @@
     },
     {
       "name": "demo_b133729acd1d",
-      "value": "Liveness detection is available only in 1:N mode."
+      "value": "Liveness is only available in 1:N mode."
     },
     {
       "name": "demo_975ce5bdf06b",
-      "value": "Liveness detection error"
+      "value": "Liveness check error"
     },
     {
       "name": "demo_cf5dbf062af9",
-      "value": "Unable to run liveness detection"
+      "value": "Could not run the liveness check"
     },
     {
       "name": "demo_98f9a5971b04",
-      "value": "Liveness detection failed"
+      "value": "Liveness check failed"
     },
     {
       "name": "demo_24df5fb74071",
-      "value": "Liveness detection failed: {0}"
+      "value": "Liveness failed: {0}"
     },
     {
       "name": "demo_94bdcf888464",
-      "value": "Liveness detection failed: action timed out"
+      "value": "Liveness failed: action timed out"
     },
     {
       "name": "demo_45d82c35475a",
-      "value": "Liveness detection failed: final capture incomplete. Keep your face forward and try again."
+      "value": "Liveness failed: final capture incomplete. Face forward and retry."
     },
     {
       "name": "demo_75634f3494ac",
-      "value": "Liveness detection failed: multiple faces detected"
+      "value": "Liveness failed: multiple faces"
     },
     {
       "name": "demo_d09b0a66bb37",
-      "value": "Liveness detection failed: suspected spoof"
+      "value": "Liveness failed: suspected spoof"
     },
     {
       "name": "demo_4844c744e39f",
-      "value": "Liveness detection failed: the face left the frame"
+      "value": "Liveness failed: face left the frame"
     },
     {
       "name": "demo_fb634b312cd1",
-      "value": "Liveness detection failed: timed out waiting for a face"
+      "value": "Liveness failed: timed out waiting for a face"
     },
     {
       "name": "demo_92268139bebf",
-      "value": "Liveness detection passed"
+      "value": "Liveness check passed"
     },
     {
       "name": "demo_879a8cc02926",
@@ -1602,7 +1602,7 @@
     },
     {
       "name": "demo_68f824952381",
-      "value": "Nod your head"
+      "value": "Nod"
     },
     {
       "name": "demo_84832da4b831",
@@ -1942,7 +1942,7 @@
     },
     {
       "name": "demo_b10dde60bef5",
-      "value": "RGB camera search and recognition; 1:N liveness also uses the RGB camera"
+      "value": "RGB search and 1:N liveness checks"
     },
     {
       "name": "demo_f881633852d8",
@@ -1962,7 +1962,7 @@
     },
     {
       "name": "demo_c04f6585ff15",
-      "value": "Recognize the largest face. Passive liveness is enabled by default."
+      "value": "Match the largest face. Passive liveness is on by default."
     },
     {
       "name": "demo_b23f79c10ec5",
@@ -1978,7 +1978,7 @@
     },
     {
       "name": "demo_a1765df14aa3",
-      "value": "Please {0} ({1}/{2})"
+      "value": "{0} ({1}/{2})"
     },
     {
       "name": "demo_9aa081aa380f",
@@ -1986,7 +1986,7 @@
     },
     {
       "name": "demo_f65a13c32cbc",
-      "value": "Keep your face still"
+      "value": "Hold still"
     },
     {
       "name": "demo_20935edd1545",
@@ -1998,11 +1998,11 @@
     },
     {
       "name": "demo_ee6d2997be1a",
-      "value": "Face forward and hold still until verification completes."
+      "value": "Face forward and hold still during verification."
     },
     {
       "name": "demo_0bdca7a459e6",
-      "value": "Complete action {0}"
+      "value": "Follow the prompt{0}"
     },
     {
       "name": "demo_5950015f8fcf",
@@ -2010,11 +2010,11 @@
     },
     {
       "name": "demo_4aa318103bae",
-      "value": "Open your mouth{0}"
+      "value": "Open mouth{0}"
     },
     {
       "name": "demo_ea59e9de371c",
-      "value": "Open your mouth ({0}/{1})"
+      "value": "Open mouth ({0}/{1})"
     },
     {
       "name": "demo_4a053ce87ef7",
@@ -2022,7 +2022,7 @@
     },
     {
       "name": "demo_c3f6b7f71fd2",
-      "value": "Follow the action prompts"
+      "value": "Follow the prompt"
     },
     {
       "name": "demo_e6d0fed24b2c",
@@ -2030,11 +2030,11 @@
     },
     {
       "name": "demo_8ccbb63c7949",
-      "value": "Shake your head{0}"
+      "value": "Shake head{0}"
     },
     {
       "name": "demo_1e699111403a",
-      "value": "Shake your head ({0}/{1})"
+      "value": "Shake head ({0}/{1})"
     },
     {
       "name": "demo_e7c87ed4da0d",
@@ -2054,11 +2054,11 @@
     },
     {
       "name": "demo_19587ac6ce9a",
-      "value": "Nod your head{0}"
+      "value": "Nod{0}"
     },
     {
       "name": "demo_0524aca8d737",
-      "value": "Nod your head ({0}/{1})"
+      "value": "Nod ({0}/{1})"
     },
     {
       "name": "demo_9f7fd3901748",
@@ -2070,15 +2070,15 @@
     },
     {
       "name": "demo_346a45be9521",
-      "value": "Keep only one person in the frame"
+      "value": "One person at a time"
     },
     {
       "name": "demo_72c657d389d5",
-      "value": "Keep only one person in the frame"
+      "value": "One person at a time"
     },
     {
       "name": "demo_d2ce75de7bcb",
-      "value": "Keep only one face in view."
+      "value": "One face at a time"
     },
     {
       "name": "demo_69e470dd61f8",
@@ -2102,7 +2102,7 @@
     },
     {
       "name": "demo_21fd63b5ba5b",
-      "value": "Wait for the camera preview and analysis pipeline to be ready"
+      "value": "Wait for the camera to be ready"
     },
     {
       "name": "demo_c5be29e6f6fa",
@@ -2146,7 +2146,7 @@
     },
     {
       "name": "demo_89d965684f1a",
-      "value": "Face too large. Move farther from the camera."
+      "value": "Face too close. Move back."
     },
     {
       "name": "demo_dafc476f34a2",
@@ -2170,7 +2170,7 @@
     },
     {
       "name": "demo_a115a67e5a10",
-      "value": "Move closer to the camera"
+      "value": "Move closer"
     },
     {
       "name": "demo_346ff60e6c7c",
@@ -2238,7 +2238,7 @@
     },
     {
       "name": "demo_892f7b96ea1d",
-      "value": "Select a Face ID, then verify with liveness"
+      "value": "Choose a Face ID for liveness and verification"
     },
     {
       "name": "demo_3584be83b4bb",
@@ -2258,11 +2258,11 @@
     },
     {
       "name": "demo_d1f9e105a986",
-      "value": "Select an enrolled Face ID to start verification."
+      "value": "Select a Face ID to verify."
     },
     {
       "name": "demo_2126d44a4879",
-      "value": "Select clear front-facing photos. The largest face is selected automatically."
+      "value": "Choose clear, front-facing photos. The largest face is used."
     },
     {
       "name": "demo_d9a2daf14828",
@@ -2322,7 +2322,7 @@
     },
     {
       "name": "demo_f5b737d94ec9",
-      "value": "Random action challenges and passive liveness detection with both models"
+      "value": "Random actions and dual-model passive liveness"
     },
     {
       "name": "demo_5236dff12b76",
@@ -2342,11 +2342,11 @@
     },
     {
       "name": "demo_fdc5f5e2a510",
-      "value": "Photo 1:1 Comparison"
+      "value": "1:1 Photo Comparison"
     },
     {
       "name": "demo_21e29039e257",
-      "value": "Still-image Face Comparison"
+      "value": "Photo Comparison"
     },
     {
       "name": "demo_e61fd71a19f7",
@@ -2430,7 +2430,7 @@
     },
     {
       "name": "demo_17baa8a1e685",
-      "value": "1:1 Face Recognition + Liveness"
+      "value": "1:1 Verification + Liveness"
     },
     {
       "name": "demo_e8c92c9f1f1b",
@@ -2442,19 +2442,19 @@
     },
     {
       "name": "demo_8c74f6e34e36",
-      "value": "Camera-based 1:1 face recognition and liveness detection"
+      "value": "1:1 verification and liveness checks"
     },
     {
       "name": "demo_39e3f1fa7789",
-      "value": "Choose a flow and liveness options. Results appear here."
+      "value": "Set up the check. Results appear here."
     },
     {
       "name": "demo_9820a2fc35ea",
-      "value": "1:1 Face Verification + Liveness"
+      "value": "1:1 Verification + Liveness"
     },
     {
       "name": "demo_8423ce994e9a",
-      "value": "Independent Liveness"
+      "value": "Liveness Only"
     },
     {
       "name": "demo_7bc3693d6d18",
@@ -2462,31 +2462,59 @@
     },
     {
       "name": "demo_0ddc1a8e6d2d",
-      "value": "Check for a live person without requiring an action"
+      "value": "Check liveness without an action"
     },
     {
       "name": "demo_91863f9324ab",
-      "value": "Always on. Checks for a live person without requiring an action."
+      "value": "Always on. No action needed."
     },
     {
       "name": "demo_90045e1da381",
-      "value": "Action challenges"
+      "value": "Action liveness"
     },
     {
       "name": "demo_a34c6d627cf8",
-      "value": "Choose the actions to perform"
+      "value": "Select actions"
+    },
+    {
+      "name": "demo_da768a1af4f4",
+      "value": "Record video"
+    },
+    {
+      "name": "demo_8a04acd00fc8",
+      "value": "Record the recognition and liveness check without audio."
+    },
+    {
+      "name": "demo_a9e5e1e99cec",
+      "value": "Could not save the video."
+    },
+    {
+      "name": "demo_9f17b9152673",
+      "value": "Video saved. Preview it?"
+    },
+    {
+      "name": "demo_1ccff0a824fb",
+      "value": "Preview video"
+    },
+    {
+      "name": "demo_29d1e6122216",
+      "value": "Not now"
+    },
+    {
+      "name": "demo_7c777e2c8e6c",
+      "value": "Could not play the video."
     },
     {
       "name": "demo_1e28701b09dd",
-      "value": "Choose at least one action"
+      "value": "Select at least one action"
     },
     {
       "name": "demo_5a88e0a71f19",
-      "value": "Face the camera; no action challenge is required."
+      "value": "Face the camera. No action needed."
     },
     {
       "name": "demo_424e1b931b83",
-      "value": "Compare identity only, without liveness detection."
+      "value": "1:1 match only. Liveness is off."
     },
     {
       "name": "demo_3f589c176388",
@@ -2494,11 +2522,11 @@
     },
     {
       "name": "demo_0225447646c6",
-      "value": "Tap a portrait to verify; touch and hold to delete (swipe the list sideways)"
+      "value": "Tap to verify. Hold to delete. Swipe to browse."
     },
     {
       "name": "demo_e05df0d137e5",
-      "value": "Verify {0}; touch and hold to delete"
+      "value": "Verify {0}. Hold to delete."
     },
     {
       "name": "demo_11cf70bba26c",
@@ -2506,7 +2534,7 @@
     },
     {
       "name": "demo_19a52e918c8d",
-      "value": "No faces enrolled yet."
+      "value": "No faces enrolled."
     },
     {
       "name": "demo_8019bffb92c6",
@@ -2514,7 +2542,7 @@
     },
     {
       "name": "demo_936447bdc50d",
-      "value": "Start liveness detection"
+      "value": "Start liveness check"
     },
     {
       "name": "demo_cada50959f54",

@@ -23,6 +23,7 @@ struct FaceRecognitionView: View {
     @State private var request: FaceFlowRequest?
     // Show this result inline after the camera screen returns.
     @State private var result: FaceFlowInlineResult?
+    @State private var video: FaceFlowVideo?
     @State private var deletingReference: ReferenceDeletion?
 
     @State private var pickingReference = false
@@ -146,6 +147,12 @@ struct FaceRecognitionView: View {
             albumExtraction?.cancel()
             albumExtraction = nil
             albumConfirmation = nil
+            video = nil
+        }
+        .demoDialog(isPresented: video != nil, onDismiss: { video = nil }) {
+            if let video {
+                FaceFlowVideoPrompt(video: video) { self.video = nil }
+            }
         }
         .alert(item: $deletingReference) { reference in
             Alert(title: Text(DemoL10n.text("删除这条人脸？")),
@@ -160,10 +167,18 @@ struct FaceRecognitionView: View {
                     if let request {
                         CameraDemoView(mode: request.faceID == nil ? .liveness : .verification,
                             flowActions: request.options.actions, flowSilentLiveness: request.options.silent,
-                            verificationReferenceID: request.faceID, onFaceFlowResult: { returned in
+                            flowRecordVideo: request.options.recordVideo,
+                            verificationReferenceID: request.faceID, onFaceFlowResult: { returned, mp4 in
                                 // A late callback can arrive after the user has opened another camera run.
-                                guard self.request?.id == request.id else { return }
+                                guard self.request?.id == request.id, result == nil else { return }
                                 result = returned
+                                if request.options.recordVideo, returned.outcome == .passed {
+                                    Task {
+                                        let saved = await FaceFlowVideo.save(mp4)
+                                        guard result?.id == returned.id else { return }
+                                        video = saved
+                                    }
+                                }
                             }).id(request.id)
                     }
                 }
@@ -338,12 +353,13 @@ private struct FaceFlowRequest {
     let faceID: String?
 }
 
-/// Shared challenge options for standalone liveness and 1:1 verification.
+/// Shared liveness and recording options for standalone liveness and 1:1 verification.
 ///
-/// 独立活体与 1:1 验证共用的动作和静默活体选项。
+/// 独立活体与 1:1 验证共用的活体和录像选项。
 private struct FaceFlowOptions {
     var silent = true
     var enabled = true
+    var recordVideo = false
     // The flags follow order below. Blink and nod are selected by default.
     var selected = [true, false, false, true]
     static let order: [FaceAction] = [.blink, .openMouth, .shakeHead, .nodHead]
@@ -419,6 +435,14 @@ private struct FaceFlowOptionsEditor: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(DemoTheme.contentAccent.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             }
+            Toggle(isOn: $options.recordVideo) {
+                VStack(alignment: .leading, spacing: 3.3) {
+                    Text(DemoL10n.text("录制视频")).font(.subheadline.bold())
+                    Text(DemoL10n.text("将识别检测过程录制无声音视频"))
+                        .font(.caption).foregroundStyle(DemoTheme.contentSecondaryText)
+                }
+            }
+            .accessibilityIdentifier(standalone ? "liveness.recordVideo" : "verification.recordVideo")
         }
     }
 }
