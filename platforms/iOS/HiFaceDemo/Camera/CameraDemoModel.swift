@@ -70,8 +70,6 @@ final class CameraDemoModel: ObservableObject {
     @Published private(set) var searchSelectedCount = 0
     @Published private(set) var searchConfiguration = FaceSearchSessionConfiguration.default
 
-    var searchFrame: FaceSearchFrame? { searchOverlay.frame }
-
     #if DEBUG
     @Published private(set) var cameraTestFrameTimestamp: Double = 0
     #endif
@@ -480,9 +478,6 @@ final class CameraDemoModel: ObservableObject {
             resetActionProgress()
             pipeline.resumeAnalysis()
             status = DemoL10n.text("准备 1:1 验证")
-            // Result encryption can be configured independently of recording.
-            // Use a backend-issued sessionId and encryptionKey. site is reserved and currently requires
-            // a non-empty UTF-8 placeholder such as "reserved".
             let configuration = try FaceVerificationConfiguration(
                 referenceFeature: reference,
                 requiresSilentLiveness: flowSilentLiveness,
@@ -651,9 +646,6 @@ final class CameraDemoModel: ObservableObject {
             do {
                 phase = .running
                 let actions = flowActions ?? FaceFlowPresentation.randomChallenge(count: 3)
-                // Result encryption can be configured independently of recording.
-                // Use a backend-issued sessionId and encryptionKey. site is reserved and currently requires
-                // a non-empty UTF-8 placeholder such as "reserved".
                 let configuration = try FaceLivenessConfiguration(
                     actions: actions,
                     allowsMultipleFaces: false, recordVideo: flowRecordVideo

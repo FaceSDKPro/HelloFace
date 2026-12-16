@@ -136,6 +136,7 @@ private final class ImageSearchModel: ObservableObject {
 /// model. Stop pending model work on exit while retaining completed display data as appropriate.
 ///
 /// 组合原图叠加、可选缩略图和页面模型的离线图片搜索页；离页停止在途任务，按需保留已完成展示数据。
+@MainActor
 struct FaceImageSearchView: View {
     @StateObject private var model = ImageSearchModel()
     @State private var picking = false

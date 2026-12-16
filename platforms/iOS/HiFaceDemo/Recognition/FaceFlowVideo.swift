@@ -58,25 +58,26 @@ private struct VideoShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// Match the Android dialog's unfilled text actions while keeping the full tap area.
+/// Keep a full tap area around the text and distinguish the destructive action.
 private struct VideoActionStyle: ButtonStyle {
     @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 14
 
     func makeBody(configuration: Configuration) -> some View {
+        let tint = configuration.role == .destructive ? Color.red : DemoTheme.contentAccent
         configuration.label
             .font(.system(size: labelSize, weight: .medium))
-            .foregroundStyle(DemoTheme.contentAccent)
+            .foregroundStyle(tint)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .padding(.horizontal, 8)
             .frame(minWidth: 64, minHeight: 48)
             .contentShape(Rectangle())
-            .background(DemoTheme.contentAccent.opacity(configuration.isPressed ? 0.10 : 0),
+            .background(tint.opacity(configuration.isPressed ? 0.10 : 0),
                         in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
-/// Dismissing the dialog or the share sheet keeps the recording.
+/// Keep the recording available after previewing or dismissing the share sheet.
 @MainActor
 struct FaceFlowVideoPrompt: View {
     let video: FaceFlowVideo
@@ -98,9 +99,13 @@ struct FaceFlowVideoPrompt: View {
                         .onReceive(item.publisher(for: \.status)) { status in
                             if status == .failed { errorMessage = DemoL10n.text("视频无法播放。") }
                         }
-                    Button(DemoL10n.text("关闭"), action: close)
+                    Button(DemoL10n.text("返回")) { self.player = nil }
                 } else {
-                    Text(DemoL10n.text("视频已录制，请选择操作")).font(.headline)
+                    HStack {
+                        Text(DemoL10n.text("视频已录制，请选择操作")).font(.headline)
+                        Spacer()
+                        DemoCameraButton(icon: "xmark", label: DemoL10n.text("关闭"), action: close)
+                    }
                     HStack(spacing: 0) {
                         Button(DemoL10n.text("删除"), role: .destructive) {
                             if unlink(url.path) == 0 { close() }
@@ -111,7 +116,7 @@ struct FaceFlowVideoPrompt: View {
                         Button(DemoL10n.text("分享")) { sharing = true }
                     }
                     .buttonStyle(VideoActionStyle())
-                    .sheet(isPresented: $sharing, onDismiss: close) { VideoShareSheet(url: url) }
+                    .sheet(isPresented: $sharing) { VideoShareSheet(url: url) }
                 }
             } else {
                 Text(errorMessage ?? DemoL10n.text("视频保存失败。"))

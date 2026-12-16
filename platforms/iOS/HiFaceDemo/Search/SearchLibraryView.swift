@@ -4,6 +4,7 @@ import SwiftUI
 /// the model connection; leaving during import requests a graceful stop before exit.
 ///
 /// 精确查询、分页、确认删除及导入的管理页面；前后台/页面事件控制模型连接，导入中离页先请求平滑停止。
+@MainActor
 struct SearchLibraryView: View {
     @StateObject private var model = SearchLibraryModel()
     @Environment(\.scenePhase) private var scenePhase

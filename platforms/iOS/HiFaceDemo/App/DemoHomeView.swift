@@ -12,16 +12,12 @@ struct DemoHomeView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var websiteToast: UUID?
+    @State private var toast: (id: UUID, message: String)?
     private let website = URL(string: "https://helloface.dev/")!
 
     private var aboutTitle: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         return DemoL10n.text("关于 HelloFace SDK {0}", [version])
-    }
-
-    private var websiteMessage: String {
-        DemoL10n.text("更多：{0}", [website.absoluteString])
     }
 
     var body: some View {
@@ -36,7 +32,7 @@ struct DemoHomeView: View {
                                 .foregroundStyle(DemoTheme.secondaryTextOnDark)
                         }
                         Spacer()
-                        Button { openWebsite() } label: {
+                        Button(action: openWebsite) {
                             Image(systemName: "info.circle")
                                 .font(.title3)
                                 .frame(width: 44, height: 44)
@@ -54,10 +50,9 @@ struct DemoHomeView: View {
                         .padding(.top, 11)
                         .padding(.bottom, 12)
                         .contentShape(Rectangle())
-                        .onLongPressGesture(minimumDuration: 0.5) { copyDeviceInfo() }
-                        .accessibilityAction(named: Text(DemoL10n.text("复制设备信息"))) {
-                            copyDeviceInfo()
-                        }
+                        .onLongPressGesture(perform: copyDeviceInfo)
+                        .accessibilityIdentifier("demo.deviceInfo")
+                        .accessibilityAction(named: Text(DemoL10n.text("复制设备信息")), copyDeviceInfo)
                     let twoColumns = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: twoColumns ? 2 : 1), spacing: 11) {
                         NavigationLink(destination: LazyDestination { CameraDemoView(mode: .detection) }) {
@@ -83,7 +78,7 @@ struct DemoHomeView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    Button(aboutTitle) { openWebsite() }
+                    Button(aboutTitle, action: openWebsite)
                         .font(.caption)
                         .foregroundStyle(DemoTheme.secondaryTextOnDark)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -98,8 +93,8 @@ struct DemoHomeView: View {
             .buttonStyle(.plain)
             .navigationBarHidden(true)
             .overlay(alignment: .bottom) {
-                if websiteToast != nil {
-                    Text(websiteMessage)
+                if let toast {
+                    Text(toast.message)
                         .font(.footnote)
                         .multilineTextAlignment(.center)
                         .padding(12)
@@ -108,10 +103,10 @@ struct DemoHomeView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .task(id: websiteToast) {
-                guard websiteToast != nil else { return }
+            .task(id: toast?.id) {
+                guard let toast else { return }
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
-                if !Task.isCancelled { websiteToast = nil }
+                if self.toast?.id == toast.id { self.toast = nil }
             }
             .preferredColorScheme(.dark)
         }
@@ -119,11 +114,9 @@ struct DemoHomeView: View {
     }
 
     private func openWebsite() {
-        websiteToast = nil
+        toast = nil
         openURL(website) { accepted in
-            if !accepted {
-                websiteToast = UUID()
-            }
+            if !accepted { toast = (UUID(), DemoL10n.text("更多：{0}", [website.absoluteString])) }
         }
     }
 
@@ -131,6 +124,7 @@ struct DemoHomeView: View {
         let value = DemoDeviceInfo.copyText
         DemoDeviceInfo.logger.info("\(value, privacy: .public)")
         UIPasteboard.general.string = value
+        toast = (UUID(), DemoL10n.text("已复制"))
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }

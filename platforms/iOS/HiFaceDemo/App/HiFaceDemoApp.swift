@@ -6,6 +6,7 @@ import SwiftUI
 ///
 /// 创建 Demo 首页场景的 SwiftUI 应用入口，各能力模型按自身生命周期持有 SDK 实例。
 @main
+@MainActor
 struct HiFaceDemoApp: App {
     @UIApplicationDelegateAdaptor(DemoAppDelegate.self) private var appDelegate
 

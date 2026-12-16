@@ -5,13 +5,18 @@ import SwiftUI
 /// configuration drafts without owning a second search session.
 ///
 /// 使用注入 CameraDemoModel 持有 SDK 会话、送帧及生命周期的相机搜索展示页；本 View 组合控件、当前叠加层、结果详情和配置草稿，不另持有搜索会话。
+@MainActor
 struct FaceSearchView: View {
     @ObservedObject var model: CameraDemoModel
     let onClose: () -> Void
+    let onIdleChange: (Bool) -> Void
     @State private var showsSearchSettings = false
     @State private var showsResultDetails = false
 
     var body: some View {
+        let canDim = model.cameraReady && model.phase == .running && !model.isSwitchingCamera
+            && !showsSearchSettings && !showsResultDetails
+            && model.searchDetectedCount == 0 && !model.searchOverlay.hasVisibleFaces
         VStack(spacing: 0) {
             DemoCameraControls(model: model, onClose: onClose,
                                onSwitchCamera: model.switchCamera,
@@ -45,7 +50,9 @@ struct FaceSearchView: View {
                                 .lineLimit(1).truncationMode(.middle)
                                 .frame(maxWidth: .infinity, minHeight: 26, maxHeight: 26, alignment: .leading)
                                 .accessibilityIdentifier("search.caption.result")
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     if model.phase == .failed {
                         if model.needsCameraSettings { CameraSettingsLink() }
@@ -86,6 +93,11 @@ struct FaceSearchView: View {
         }
         .foregroundStyle(.white)
         .background(DemoTheme.search.ignoresSafeArea())
+        // Restart the ten-second wait only when eligibility changes, never on every frame.
+        .task(id: canDim) { @MainActor [canDim] in
+            if canDim { try? await Task.sleep(nanoseconds: 10_000_000_000) }
+            if !Task.isCancelled { onIdleChange(canDim) }
+        }
         .sheet(isPresented: $showsSearchSettings) {
             SearchSettingsView(configuration: model.searchConfiguration) {
                 model.updateSearchConfiguration($0)

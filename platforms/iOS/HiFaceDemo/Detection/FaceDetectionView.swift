@@ -23,7 +23,7 @@ struct FaceDetectionView: View {
                         Text(model.detail ?? "").font(.caption)
                         if model.needsCameraSettings {
                             CameraSettingsLink()
-                        } else {
+                        } else if model.failureAllowsRetry {
                             Button(DemoL10n.text("重试")) { model.restartFlow() }
                                 .buttonStyle(.borderedProminent)
                         }

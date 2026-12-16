@@ -2,6 +2,22 @@ import AVFoundation
 import XCTest
 
 final class DemoOrientationUITests: XCTestCase {
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testDeviceInfoCopyShowsTemporaryFeedback() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let info = app.staticTexts["demo.deviceInfo"].firstMatch
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        info.press(forDuration: 0.7)
+        let toast = app.staticTexts["已复制"].firstMatch
+        XCTAssertTrue(toast.waitForExistence(timeout: 2))
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 5))
+    }
+    #endif
+
     @MainActor
     func testSettingsAndPhotoComparisonReturnToHome() {
         continueAfterFailure = false

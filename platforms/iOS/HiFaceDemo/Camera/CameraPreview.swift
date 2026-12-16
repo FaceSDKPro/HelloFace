@@ -42,6 +42,7 @@ final class CameraPreviewView: UIView {
 /// mirroring. It never submits SDK analysis frames.
 ///
 /// 将既有采集会话连接到预览层并应用显示镜像的 SwiftUI 桥接；不提交 SDK 分析帧。
+@MainActor
 struct CameraPreview: UIViewRepresentable {
     private let session: AVCaptureSession
     private let mirrored: Bool

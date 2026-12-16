@@ -5,6 +5,7 @@ import SwiftUI
 /// terminal decisions remain in the SDK flow.
 ///
 /// 组合共用相机引导及 1:1 参考 ID 选择；选中 ID 后交由 CameraDemoModel 校验和启动，阈值、动作/活体评估及终态判定仍由 SDK 流程负责。
+@MainActor
 struct FaceVerificationView: View {
     @ObservedObject var model: CameraDemoModel
     let onClose: () -> Void

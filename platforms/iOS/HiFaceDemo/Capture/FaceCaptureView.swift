@@ -33,6 +33,7 @@ struct FaceCaptureView: View {
 /// success.
 ///
 /// 编辑当前待确认样本的 Face ID/分组，并调用模型的明确保存路径；搜索录入可能需确认覆盖，1:1 保存仅在特征库成功后关闭。
+@MainActor
 struct CaptureConfirmation: View {
     @ObservedObject var model: CameraDemoModel
     let onRetry: () -> Void

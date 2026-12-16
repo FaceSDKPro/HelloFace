@@ -27,7 +27,7 @@ struct DemoCameraControls: View {
         HStack(spacing: 8) {
             DemoCameraButton(icon: "chevron.backward", label: DemoL10n.text("返回"), onDark: onDark, action: onClose)
             Spacer()
-            if showsResolution {
+            if showsResolution && model.phase != .failed {
                 Text(model.cameraDisplayMetrics)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(onDark ? Color.white : Color.secondary)

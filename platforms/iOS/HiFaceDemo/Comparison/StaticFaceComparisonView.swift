@@ -4,6 +4,7 @@ import SwiftUI
 /// size; extraction and comparison lifetimes remain in StaticFaceComparisonModel.
 ///
 /// 持有模型和选图状态的双图片对比页面；布局适配辅助文字大小，提取和比对生命周期由 StaticFaceComparisonModel 管理。
+@MainActor
 struct StaticFaceComparisonView: View {
     @StateObject private var model = StaticFaceComparisonModel()
     @State private var pickingSide: ComparisonSide?
