@@ -230,7 +230,7 @@ a restart and does not change models, features, thresholds or liveness checks.
 
 Default data directory: `${XDG_DATA_HOME:-$HOME/.local/share}/hiface-demo`, overridden by `HIFACE_DATA_DIR`.
 It holds `hiface-search.db`, a separate `captured-faces.db`, the selected `reference.hf1` and settings. After feature confirmation, aligned portraits are saved separately in `face-photos-v1/reference/` or `face-photos-v1/search/`. An unconfirmed preview stays in memory. A missing portrait uses a placeholder.
-SQLite, HF1 and local portraits are unencrypted. Applications own data protection and cleanup. UTF-8 file paths and IDs depend on desktop fonts and input methods.
+HF1 is a face feature encoding. The application is responsible for protecting and deleting stored features and portraits. UTF-8 file paths and IDs depend on desktop fonts and input methods.
 
 ```bash
 ./diagnose.sh > linux-diagnostic.txt 2>&1

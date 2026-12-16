@@ -3,7 +3,7 @@
 ## [0.8.41]
 
 - 人脸库新增按 ID 批量删除、按组删除和清空全部特征的接口。优化跨连接缓存刷新和清空操作。
-- 更新 SQLite 至 3.55.0，更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
+- 更新 NCNN 至 20261020。六个模型统一使用新版 PNNX 的 FP16 权重转换流程。
 - Demo 优先显示新录入的人脸。Linux Demo 增加摄像头预览停顿后的自动恢复。
 
 ## [0.8.40]
@@ -162,7 +162,7 @@
 - Kept EAR/MAR and derived action metrics internal; public detection provides boxes, confidence, landmarks and optional pose/mesh.
 - Froze public signatures and verified the previous integration example against the updated Release HAR.
 - Preserved original HF1 features with explicit feature-space IDs; added lightweight metadata pages, existence checks and metadata-only updates.
-- Moved search-database close and SQLite/cache cleanup to background work, rejecting queued operations after close.
+- Moved closing the face database and releasing its cache to background work, rejecting queued operations after close.
 - Rejected integer truncation at the N-API boundary and aligned search thresholds with Core float32 semantics.
 
 - Aligned SDK and Demo versions with the Android/iOS 0.0.1 release train; verified local zero-major HAR build and OHPM prepublish (registry review pending).
@@ -177,6 +177,6 @@
 - Hardened camera-flow Native argument validation, Demo retry behavior and result-dialog frame suspension.
 - Prepared the initial HarmonyOS release candidate of the HiFace bytecode HAR.
 - Added offline face detection, capture, liveness, 1:1 verification and 1:N/M:N search.
-- Added an independent SQLite face database, realtime frame backpressure and stable lifecycle errors.
+- Added an independent face database, realtime frame backpressure and stable lifecycle errors.
 - Added an arm64-v8a N-API library with embedded authenticated HFM2 models.
 - Added consumer obfuscation rules and Release artifact hardening checks.

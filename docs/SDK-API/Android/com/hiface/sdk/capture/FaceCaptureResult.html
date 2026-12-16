@@ -77,7 +77,7 @@ loadScripts(document, 'script');</script>
 <hr>
 <div class="type-signature"><span class="modifiers">public final class </span><span class="element-name type-name-label">FaceCaptureResult</span>
 <span class="extends-implements">extends java.lang.Object</span></div>
-<div class="block">An immutable capture result with a 333 × 333 aligned preview, a face feature string, and an optional terminal-frame JPEG. The application decides whether to store them. The application is responsible for protecting the unencrypted feature string in storage.</div>
+<div class="block">An immutable capture result with a 333 × 333 aligned preview, a face feature string, and an optional terminal-frame JPEG. The application decides whether to store them. HF1 is a face feature encoding. The application is responsible for protecting stored features.</div>
 </section>
 <section class="summary">
 <ul class="summary-list">
@@ -100,7 +100,7 @@ loadScripts(document, 'script');</script>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>java.lang.String</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFeature()" class="member-name-link">getFeature</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Return an SDK face-feature string.</div>
+<div class="block">Return an SDK face-feature string for dynamic 1:1 verification.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFrameHeight()" class="member-name-link">getFrameHeight</a>()</code></div>
@@ -147,7 +147,7 @@ loadScripts(document, 'script');</script>
 <h3>getFeature</h3>
 <div class="member-signature"><span class="annotations">@NonNull
 </span><span class="modifiers">public</span>&nbsp;<span class="return-type">java.lang.String</span>&nbsp;<span class="element-name">getFeature</span>()</div>
-<div class="block">Return an SDK face-feature string. It can be used for dynamic 1:1 verification but is not encrypted text.</div>
+<div class="block">Return an SDK face-feature string for dynamic 1:1 verification.</div>
 </section>
 </li>
 <li>

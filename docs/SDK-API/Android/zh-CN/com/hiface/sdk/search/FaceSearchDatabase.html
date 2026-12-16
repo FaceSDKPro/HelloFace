@@ -82,7 +82,7 @@ extends java.lang.AutoCloseable</span></div>
   每次打开返回独立连接，访问同一份数据；使用完单独 close。
   连续相机搜索由 SDK 自动开库并管理连接，无需通过本接口提前打开或等待就绪。
   所有操作同步且线程安全，应在工作线程执行；不会初始化模型或占用相机引擎锁。
-  人脸特征存储未加密。相同 faceId 在全库唯一。
+  相同 faceId 在全库唯一。
   新增后超过 5 万条返回 GALLERY_FULL 并回滚整批。超量库仍可搜索和更新已有 ID，另受正式授权配额约束。</div>
 </section>
 <section class="summary">

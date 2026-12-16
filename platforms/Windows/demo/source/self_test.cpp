@@ -326,7 +326,7 @@ void runSelfTest() {
     }
     std::cout << "Self-test passed: explicit enrollment confirmation/cancel/duplicate protection, five real CPU models, RGBA/NV12, guided-capture cancellation, "
         "four-action/silent liveness and verification modes, M:N settings/pause/resume, HF1, duplicate rollback, "
-        "Unicode SQLite persistence, gallery CRUD/filter/page and Android JSON interchange/cancel. Synthetic pixels only.\n";
+        "Unicode gallery persistence, gallery CRUD/filter/page and Android JSON interchange/cancel. Synthetic pixels only.\n";
 }
 void runDatasetSelfTest(const std::filesystem::path& dataset) {
     TemporaryDirectory temporary;

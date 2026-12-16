@@ -78,7 +78,7 @@ loadScripts(document, 'script');</script>
 <hr>
 <div class="type-signature"><span class="modifiers">public interface </span><span class="element-name type-name-label">FaceSearchDatabase</span><span class="extends-implements">
 extends java.lang.AutoCloseable</span></div>
-<div class="block">Use HiFaceSdk.openSearchDatabase(context) to open this app’s gallery. The SDK manages the file path. Each call opens an independent connection to the same data. Close each connection after use. Continuous camera search manages its own connection. All operations are synchronous and thread-safe. Use a worker thread. Operations neither initialize models nor acquire the camera engine lock. Stored features are unencrypted. Each faceId is unique across the database. Inserts that would exceed 50,000 entries return GALLERY_FULL and roll back the entire batch. Larger galleries still support searches and updates to existing IDs, subject to any commercial license quota.</div>
+<div class="block">Use HiFaceSdk.openSearchDatabase(context) to open this app’s gallery. The SDK manages the file path. Each call opens an independent connection to the same data. Close each connection after use. Continuous camera search manages its own connection. All operations are synchronous and thread-safe. Use a worker thread. Operations neither initialize models nor acquire the camera engine lock. Each faceId is unique across the database. Inserts that would exceed 50,000 entries return GALLERY_FULL and roll back the entire batch. Larger galleries still support searches and updates to existing IDs, subject to any commercial license quota.</div>
 </section>
 <section class="summary">
 <ul class="summary-list">

@@ -177,7 +177,7 @@ JPEG 自动处理 EXIF 旋转/镜像，JPEG/PNG/BMP 超过 4096 的图片先等�
 
 数据默认在 `${XDG_DATA_HOME:-$HOME/.local/share}/hiface-demo`，可用 `HIFACE_DATA_DIR` 覆盖。
 目录包含搜索库 `hiface-search.db`、采集参考库 `captured-faces.db`、当前选择 `reference.hf1` 和 `settings.conf`。确认保存特征后，对齐头像分别写入 `face-photos-v1/reference/` 或 `face-photos-v1/search/`。未确认的预览仅保留在内存中，缺少头像的记录显示占位图。
-SQLite、本地 HF1 和头像文件均未加密，由宿主负责数据保护和清理。UTF-8 路径和 ID 的显示与输入依赖桌面字体及输入法。
+HF1 是人脸特征编码。宿主应用负责保护和清理保存的人脸特征和头像。UTF-8 路径和 ID 的显示与输入依赖桌面字体及输入法。
 
 ```bash
 ./diagnose.sh > linux-diagnostic.txt 2>&1

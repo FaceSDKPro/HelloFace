@@ -156,4 +156,4 @@ $SdkVersion = (Get-Content -LiteralPath sdk-metadata.json -Raw | ConvertFrom-Jso
 python tools/sign_product.py --platform windows --root . --entry bin/hiface_demo.exe --sdk bin/hiface.dll --private-key C:/secure/publisher.pem --product-id com.hiface.demo --version $SdkVersion --replace
 ```
 
-CLI 使用自己的 `bin/hiface_cli.exe.hfpackage`，并采用相同产品和发布密钥。SDK 的固定版本、头文件、导入库与 DLL 须匹配。HF1 与人脸数据库未加密，导出反馈前移除个人数据和本机路径。
+CLI 使用自己的 `bin/hiface_cli.exe.hfpackage`，并采用相同产品和发布密钥。SDK 的固定版本、头文件、导入库与 DLL 须匹配。HF1 是人脸特征编码。导出反馈前移除个人数据和本机路径。

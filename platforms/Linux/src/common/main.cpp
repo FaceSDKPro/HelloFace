@@ -129,7 +129,7 @@ void selfTest(Session& session) {
     check(hiface_session_process_camera_yuv420_v1(session.handle, &frame, &request, 0, &result, &event),
             "process synthetic YUV frame");
     require(result.count == 0 && result.frame_id == 1, "Unexpected YUV result");
-    std::cout << "Synthetic self-test passed: five CPU models, RGBA/YUV, feature, 1:1, HF1 and SQLite search.\n";
+    std::cout << "Synthetic self-test passed: five CPU models, RGBA/YUV, feature, 1:1, HF1 and face search.\n";
 }
 
 void usage() {

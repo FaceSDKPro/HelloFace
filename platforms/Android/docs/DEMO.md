@@ -29,7 +29,7 @@ In Face Recognition, select actions and set **Passive liveness** for 1:1 verific
 
 Back during import offers continue or stop. Stop saves completed data and reports saved/failed counts. Failed images are skipped; database errors keep previously saved data.
 
-1:1 references use MMKV. Replace the fixed Demo encryption key in your App. SDK SQLite is not encrypted; HF1 is feature encoding. Replace sample data and implement data protection/deletion in your App.
+1:1 references use MMKV. Replace the fixed Demo encryption key in your App. HF1 is a face feature encoding. Replace sample data and implement data protection/deletion in your App.
 
 ## Flow result images
 

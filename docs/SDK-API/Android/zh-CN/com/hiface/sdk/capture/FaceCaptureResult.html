@@ -78,7 +78,7 @@ loadScripts(document, 'script');</script>
 <div class="type-signature"><span class="modifiers">public final class </span><span class="element-name type-name-label">FaceCaptureResult</span>
 <span class="extends-implements">extends java.lang.Object</span></div>
 <div class="block">不可变采集结果：333x333 对齐预览、HF1 特征及可选的相机结束帧 JPEG，由宿主决定是否持久化。
-  人脸特征字符串未加密；落盘保护由宿主管理。</div>
+  HF1 是人脸特征编码。宿主应用负责保护保存的人脸特征。</div>
 </section>
 <section class="summary">
 <ul class="summary-list">
@@ -101,7 +101,7 @@ loadScripts(document, 'script');</script>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>java.lang.String</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFeature()" class="member-name-link">getFeature</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">返回 SDK 人脸特征字符串；可用于动态 1:1 验证，但不是加密文本。</div>
+<div class="block">返回 SDK 人脸特征字符串，可用于动态 1:1 验证。</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>int</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFrameHeight()" class="member-name-link">getFrameHeight</a>()</code></div>
@@ -151,7 +151,7 @@ loadScripts(document, 'script');</script>
 <h3>getFeature</h3>
 <div class="member-signature"><span class="annotations">@NonNull
 </span><span class="modifiers">public</span>&nbsp;<span class="return-type">java.lang.String</span>&nbsp;<span class="element-name">getFeature</span>()</div>
-<div class="block">返回 SDK 人脸特征字符串；可用于动态 1:1 验证，但不是加密文本。</div>
+<div class="block">返回 SDK 人脸特征字符串，可用于动态 1:1 验证。</div>
 </section>
 </li>
 <li>

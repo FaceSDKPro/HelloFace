@@ -253,7 +253,7 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_list_features_v1(
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_warm_up_v1(
         HiFaceSearchDatabaseHandle database, const char* group, const char* tag);
 /**
- * 擦除并释放本句柄的特征缓存，尝试归还 SQLite 可释放的页缓存；保留连接和磁盘数据。
+ * 擦除并释放本句柄的特征缓存，尝试归还可释放的页缓存；保留连接和磁盘数据。
  * 适合内存压力/后台切换，由宿主在工作线程主动调用；下次 warm_up/search 自动重建缓存。
  * 已返回的结果仍独立有效；不关闭或重新初始化任何推理模型。
  */
