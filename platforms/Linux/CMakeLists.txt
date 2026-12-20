@@ -143,6 +143,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND EXISTS "${CMAKE_CURRENT_SOURCE
     add_executable(hiface_linux_board_lighting_test tests/board_lighting_test.cpp boards/t92p/lighting.cpp)
     target_compile_features(hiface_linux_board_lighting_test PRIVATE cxx_std_17)
     target_include_directories(hiface_linux_board_lighting_test PRIVATE src/desktop)
+    target_link_libraries(hiface_linux_board_lighting_test PRIVATE Threads::Threads)
     add_test(NAME hiface_linux_board_lighting_test COMMAND hiface_linux_board_lighting_test)
     add_executable(hiface_linux_rgbir_lighting_test tests/rgbir_lighting_test.cpp src/desktop/rgbir/capture_pipeline.cpp)
     target_compile_features(hiface_linux_rgbir_lighting_test PRIVATE cxx_std_17)
@@ -158,7 +159,8 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND EXISTS "${CMAKE_CURRENT_SOURCE
         if(test STREQUAL "frame" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
             list(APPEND test_sources src/desktop/camera.cpp)
         elseif(test STREQUAL "pipeline")
-            list(APPEND test_sources src/desktop/workflow.cpp)
+            # Paired display tests use real search feedback without opening V4L2 devices.
+            list(APPEND test_sources src/desktop/workflow.cpp tests/host_camera_stub.cpp)
         elseif(test STREQUAL "worker" OR test STREQUAL "worker_start")
             list(APPEND test_sources ${HIFACE_WORKFLOW_SOURCES})
         elseif((test STREQUAL "ui" OR test STREQUAL "interaction" OR test STREQUAL "feature_pages" OR test STREQUAL "desktop" OR test STREQUAL "error_ui") AND NOT TARGET hiface_demo_view)

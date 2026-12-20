@@ -14,6 +14,7 @@
 #include <mutex>
 #include <utility>
 
+#include "camera_zoom.h"
 
 namespace hiface_demo {
 using Microsoft::WRL::ComPtr;
@@ -293,7 +294,7 @@ uint64_t Camera::capturedFrames() const {
     std::lock_guard<std::mutex> lock(impl_->state->mutex); return impl_->state->captured;
 }
 bool Camera::next(CameraFrame& frame, std::chrono::milliseconds timeout,
-    std::chrono::steady_clock::time_point* captured_at, [[maybe_unused]] int zoom_percent) {
+    std::chrono::steady_clock::time_point* captured_at, int zoom_percent) {
     ComPtr<IMFSample> sample;
     ComPtr<IMFMediaType> format;
     {
@@ -333,6 +334,13 @@ bool Camera::next(CameraFrame& frame, std::chrono::milliseconds timeout,
         for (int y = 0; y < rows; ++y)
             std::memcpy(frame.nv12.data() + static_cast<size_t>(y) * frame.width,
                 bytes + static_cast<size_t>(y) * pitch, frame.width);
+    }
+    if (zoom_percent > demo_zoom::minimum) {
+        const auto crop = demo_zoom::centered(frame.width, frame.height, zoom_percent);
+        demo_zoom::compactYuv420(frame.nv12.data(), frame.width, frame.height, crop, true);
+        frame.width = crop.width;
+        frame.height = crop.height;
+        frame.nv12.resize(static_cast<std::size_t>(crop.width) * crop.height * 3 / 2);
     }
     frame.view(); // validate negotiated geometry before accessing preview pixels / 访问预览像素前先校验协商后的尺寸布局。
     return true;

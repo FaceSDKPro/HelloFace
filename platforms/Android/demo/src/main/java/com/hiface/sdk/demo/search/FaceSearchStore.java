@@ -1,12 +1,17 @@
 package com.hiface.sdk.demo.search;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.res.AssetManager;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.util.JsonReader;
 import android.util.JsonToken;
 import android.util.Log;
@@ -18,6 +23,7 @@ import com.hiface.sdk.capture.FaceCaptureResult;
 import com.hiface.sdk.common.HiFaceError;
 import com.hiface.sdk.common.HiFaceErrorCode;
 import com.hiface.sdk.common.HiFaceResult;
+import com.hiface.sdk.demo.comparison.FacePhotoPicker;
 import com.hiface.sdk.demo.storage.FacePhotoStore;
 import com.hiface.sdk.search.FaceFeatureFormat;
 import com.hiface.sdk.search.FaceSearchDatabase;
@@ -25,6 +31,7 @@ import com.hiface.sdk.search.FaceSearchEntry;
 import com.hiface.sdk.search.FaceSearchFeatureEntry;
 import com.hiface.sdk.search.FaceSearchMetadata;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -59,12 +66,12 @@ import java.util.concurrent.TimeUnit;
  */
 public final class FaceSearchStore implements AutoCloseable {
     static final int FEATURE_DEMO_COUNT = 10_000;
-    static final int IMAGE_DEMO_COUNT = 1000;
+    static final int IMAGE_DEMO_COUNT = 200;
     private static final int DEMO_SCHEMA_VERSION = 1;
     private static final String FEATURE_FORMAT = "HF1";
     private static final String IMAGE_FORMAT = "url";
     private static final String FEATURE_DEMO_ASSET = "face_search/features_10000.json";
-    private static final String IMAGE_DEMO_ASSET = "face_search/images_1000.json";
+    private static final String IMAGE_DEMO_ASSET = "face_search/images_200.json";
     // Each screen opens its own connection. Keep a Demo write and its portrait update in the same order.
     private static final Object LIBRARY_WRITES = new Object();
     // Rows per database transaction; image imports flush smaller batches while extracting serially.
@@ -240,9 +247,9 @@ public final class FaceSearchStore implements AutoCloseable {
         }
 
         /**
-         * Retain only the latest progress when the main thread is slow instead of queuing 1,000 image updates.
+         * Retain only the latest progress when the main thread is slow instead of queuing a callback for each image.
          *
-         * 主线程慢时只保留最新进度，不把 1000 张图片的 UI 回调逐条积压。
+         * 主线程慢时只保留最新进度，避免逐张积压图片的 UI 回调。
          */
         synchronized void postProgress(int processed, int total) {
             postProgress(processed, total, savedCount, 0);
@@ -397,12 +404,18 @@ public final class FaceSearchStore implements AutoCloseable {
         final int imported;
         final int failed;
         final boolean stopped;
+        @Nullable final String singlePhotoId;
 
         ImportSummary(int imported, int failed) {
             this(imported, failed, false);
         }
 
         ImportSummary(int imported, int failed, boolean stopped) {
+            this(imported, failed, stopped, null);
+        }
+
+        ImportSummary(int imported, int failed, boolean stopped, @Nullable String singlePhotoId) {
+            this.singlePhotoId = singlePhotoId;
             this.imported = imported;
             this.failed = failed;
             this.stopped = stopped;
@@ -420,6 +433,7 @@ public final class FaceSearchStore implements AutoCloseable {
         String imageUrl;
         String group = "";
         String tag = "";
+        String extra = null;
         long updateTimeMillis;
     }
 
@@ -584,29 +598,104 @@ public final class FaceSearchStore implements AutoCloseable {
         return execute((db, request) -> importImageJson(db, capture, request), callback, progress, true);
     }
 
-    /**
-     * Queue the captured HF1 text on the database thread; the boolean indicates only whether the screen
-     * confirmed duplicate-ID replacement.
-     *
-     * 将本次采集的 HF1 文本排入数据库线程；布尔值只表示页面是否已经确认覆盖重复 ID。
-     */
+    static final int LOCAL_PHOTO_LIMIT = 100;
+
+    // Picker URIs are opaque. Only use names the provider exposes for the selected photo.
+    private String photoId(Uri uri, String folder) throws IOException {
+        if (ContentResolver.SCHEME_FILE.equals(uri.getScheme()) && uri.getPath() != null) {
+            File file = new File(uri.getPath());
+            File parent = file.getParentFile();
+            return localPhotoId(folder, parent == null ? null : parent.getName(), file.getName());
+        }
+        try (Cursor row = photoContext.getContentResolver().query(uri, null, null, null, null)) {
+            if (row == null || !row.moveToFirst()) throw new IOException("Missing photo metadata");
+            int name = row.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME);
+            int bucket = row.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME);
+            return localPhotoId(folder, bucket < 0 ? null : row.getString(bucket), row.getString(name));
+        }
+    }
+
+    static String localPhotoId(String folder, @Nullable String bucket, String name) throws IOException {
+        String prefix = folder.trim();
+        if (prefix.isEmpty() && bucket != null) prefix = bucket.trim();
+        if (name == null) throw new IOException("Missing photo name");
+        int dot = name.lastIndexOf('.');
+        String stem = (dot > 0 ? name.substring(0, dot) : name).trim();
+        String id = prefix.isEmpty() ? stem : prefix + "_" + stem;
+        if (stem.isEmpty() || id.indexOf('/') >= 0 || id.indexOf('\\') >= 0 || id.indexOf('\0') >= 0
+                || id.indexOf('\n') >= 0 || id.indexOf('\r') >= 0 || id.getBytes(StandardCharsets.UTF_8).length > 1024) {
+            throw new IOException("Invalid photo ID");
+        }
+        return id;
+    }
+
+    /** Decode one URI at a time on the library worker. Keep the crop only after the write succeeds. */
     @MainThread
-    public Request<Boolean> save(String faceId, String feature, String group, boolean overwriteConfirmed,
+    Request<ImportSummary> importPhotos(List<Uri> photos, String folder, FaceCaptureApi capture,
+            ProgressCallback progress, Callback<ImportSummary> callback) {
+        return execute((db, request) -> {
+            if (photos.isEmpty() || photos.size() > LOCAL_PHOTO_LIMIT) return invalidImport("Choose 1 to 100 photos");
+            int saved = 0, processed = 0;
+            String singlePhotoId = null;
+            for (Uri uri : photos) {
+                if (request.stopRequested) break;
+                Bitmap bitmap;
+                String id;
+                try {
+                    id = photoId(uri, folder);
+                    bitmap = FacePhotoPicker.decode(photoContext.getContentResolver(), uri);
+                } catch (IOException | RuntimeException unreadable) {
+                    processed++;
+                    request.postProgress(processed, photos.size(), saved, processed - saved);
+                    continue;
+                }
+                HiFaceResult<FaceCaptureResult> result;
+                try {
+                    if (request.stopRequested) break;
+                    result = capture.fromBitmapBlocking(bitmap);
+                } finally {
+                    bitmap.recycle();
+                }
+                if (request.stopRequested) break;
+                if (result.isFailure()) {
+                    HiFaceErrorCode code = result.requireError().getCode();
+                    if (code != HiFaceErrorCode.IMAGE_NO_FACE && code != HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) {
+                        return HiFaceResult.failure(result.requireError());
+                    }
+                } else {
+                    FaceCaptureResult face = result.requireValue();
+                    synchronized (LIBRARY_WRITES) {
+                        HiFaceResult<Boolean> write = saveFeature(db, id, face.getFeature(), "", request);
+                        if (write.isFailure()) return HiFaceResult.failure(write.requireError());
+                        saved++;
+                        if (photos.size() == 1) singlePhotoId = id;
+                        FacePhotoStore.SEARCH.save(photoContext, id, face);
+                    }
+                }
+                processed++;
+                request.postProgress(processed, photos.size(), saved, processed - saved);
+            }
+            return HiFaceResult.success(new ImportSummary(saved, processed - saved, processed < photos.size(), singlePhotoId));
+        }, callback, progress, true);
+    }
+
+    @MainThread
+    public Request<Boolean> save(String faceId, String feature, String group,
             Callback<Boolean> callback) {
-        return save(faceId, feature, null, group, overwriteConfirmed, callback);
+        return save(faceId, feature, null, group, callback);
     }
 
     /** Save the confirmed crop only after the feature commits. */
     @MainThread
     public Request<Boolean> save(String faceId, FaceCaptureResult capture, String group,
-            boolean overwriteConfirmed, Callback<Boolean> callback) {
-        return save(faceId, capture.getFeature(), capture, group, overwriteConfirmed, callback);
+            Callback<Boolean> callback) {
+        return save(faceId, capture.getFeature(), capture, group, callback);
     }
 
     private Request<Boolean> save(String faceId, String feature, @Nullable FaceCaptureResult capture, String group,
-            boolean overwriteConfirmed, Callback<Boolean> callback) {
+            Callback<Boolean> callback) {
         return executeWrite((db, request) -> {
-            HiFaceResult<Boolean> result = saveFeature(db, faceId, feature, group, overwriteConfirmed, request);
+            HiFaceResult<Boolean> result = saveFeature(db, faceId, feature, group, request);
             if (result.isSuccess() && photoContext != null) {
                 if (capture == null) {
                     FacePhotoStore.SEARCH.remove(photoContext, faceId);
@@ -643,40 +732,12 @@ public final class FaceSearchStore implements AutoCloseable {
         }
     }
 
-    /**
-     * Check for a duplicate ID before enrollment; after explicit replacement confirmation, preserve the
-     * tag not edited by this Demo.
-     *
-     * 新录入先检查重复 ID；用户明确确认覆盖后，保留 Demo 没有编辑的 tag。
-     */
     static HiFaceResult<Boolean> saveFeature(FaceSearchDatabase db, String faceId,
-            String feature, String group, boolean overwriteConfirmed, Request<?> request) {
+            String feature, String group, Request<?> request) {
         if (request.cancelled) {
             return HiFaceResult.failure(HiFaceErrorCode.CLOSED, "Enrollment save cancelled");
         }
-        String tag = null;
-        if (!overwriteConfirmed) {
-            HiFaceResult<Boolean> exists = db.contains(faceId);
-            if (exists.isFailure()) {
-                return HiFaceResult.failure(exists.requireError());
-            }
-            if (exists.requireValue()) {
-                return HiFaceResult.failure(HiFaceErrorCode.ALREADY_EXISTS, "Face ID already exists");
-            }
-        } else {
-            HiFaceResult<FaceSearchEntry> existing = db.get(faceId);
-            if (existing.isFailure() && existing.requireError().getCode() != HiFaceErrorCode.NOT_FOUND) {
-                return HiFaceResult.failure(existing.requireError());
-            }
-            tag = existing.isSuccess() ? existing.requireValue().getTag() : null;
-        }
-        // The screen may leave during lookup; do not start a subsequent write afterward.
-        //
-        // 查询期间页面可能已经离开；不再启动后续写入。
-        if (request.cancelled) {
-            return HiFaceResult.failure(HiFaceErrorCode.CLOSED, "Enrollment save cancelled");
-        }
-        return db.saveFeature(faceId, feature, 0, tag, group);
+        return db.saveFeature(faceId, feature, 0, null, group);
     }
 
     /**
@@ -922,7 +983,7 @@ public final class FaceSearchStore implements AutoCloseable {
                         if (feature.isSuccess()) {
                             batch.add(new FaceSearchFeatureEntry(entry.faceId,
                                     feature.requireValue(), entry.updateTimeMillis,
-                                    entry.tag, entry.group));
+                                    entry.tag, entry.group, FaceFeatureFormat.FEATURE_SPACE_ID, entry.extra));
                         } else {
                             failed++;
                             Log.w(TAG, entry.faceId + ": " + feature.requireError());
@@ -1036,6 +1097,7 @@ public final class FaceSearchStore implements AutoCloseable {
         String feature = null;
         String group = "";
         String tag = "";
+        String extra = null;
         long updateTimeMillis = 0;
         reader.beginObject();
         while (reader.hasNext()) {
@@ -1049,6 +1111,9 @@ public final class FaceSearchStore implements AutoCloseable {
                 case "group":
                     group = string(reader);
                     break;
+                case "extra":
+                    extra = readExtra(reader);
+                    break;
                 case "tag":
                     tag = string(reader);
                     break;
@@ -1060,7 +1125,8 @@ public final class FaceSearchStore implements AutoCloseable {
             }
         }
         reader.endObject();
-        return new FaceSearchFeatureEntry(faceId, feature, updateTimeMillis, tag, group);
+        return new FaceSearchFeatureEntry(faceId, feature, updateTimeMillis, tag, group,
+                FaceFeatureFormat.FEATURE_SPACE_ID, extra);
     }
 
     private static ImageEntry readImageEntry(JsonReader reader) throws IOException {
@@ -1076,6 +1142,9 @@ public final class FaceSearchStore implements AutoCloseable {
                     break;
                 case "group":
                     entry.group = string(reader);
+                    break;
+                case "extra":
+                    entry.extra = readExtra(reader);
                     break;
                 case "tag":
                     entry.tag = string(reader);
@@ -1093,6 +1162,12 @@ public final class FaceSearchStore implements AutoCloseable {
             throw new IllegalArgumentException("Image entry requires faceId and imageUrl");
         }
         return entry;
+    }
+
+    private static String readExtra(JsonReader reader) throws IOException {
+        if (reader.peek() != JsonToken.NULL) return reader.nextString();
+        reader.nextNull();
+        return null;
     }
 
     private static String string(JsonReader reader) throws IOException {

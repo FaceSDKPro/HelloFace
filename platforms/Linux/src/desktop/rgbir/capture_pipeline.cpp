@@ -1,5 +1,4 @@
 #include "capture_pipeline.h"
-#include "search_power.h"
 #include <chrono>
 #include <time.h>
 
@@ -48,20 +47,21 @@ void LatestPair::observe(Stamp rgb, Stamp ir) {
     progress_.ir = ir;
 }
 
-void LatestPair::publish(const Pair& stamp, RawCameraFrame& rgb, RawCameraFrame& ir, int64_t now) {
+const CapturedPair& LatestPair::publish(const Pair& stamp, RawCameraFrame& rgb, RawCameraFrame& ir, int64_t now) {
+    CapturedPair* slot;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!progress_.paired || now - progress_.last_pair_at >= pair_gap_ms)
-            progress_.stream_started_at = stamp.captureTime();
         if (ready_) ++progress_.replaced;
         ready_ = true;
         ++progress_.paired;
         progress_.last_pair_at = now;
-        pair_.stamp = stamp;
-        std::swap(rgb, pair_.rgb);
-        std::swap(ir, pair_.ir);
+        slot = &slots_[writable_];
+        slot->stamp = stamp;
+        std::swap(rgb, slot->rgb);
+        std::swap(ir, slot->ir);
     }
     changed_.notify_one();
+    return *slot;
 }
 
 void LatestPair::fail(std::exception_ptr error) {
@@ -72,7 +72,7 @@ void LatestPair::fail(std::exception_ptr error) {
     changed_.notify_one();
 }
 
-bool LatestPair::waitTake(int64_t due, CapturedPair& output) {
+const CapturedPair* LatestPair::waitTake(int64_t due) {
     std::unique_lock<std::mutex> lock(mutex_);
     // Wake periodically to observe shutdown and transport timeouts even
     // when one camera never sends a buffer.
@@ -82,11 +82,12 @@ bool LatestPair::waitTake(int64_t due, CapturedPair& output) {
     });
     if (error_) std::rethrow_exception(error_);
     const auto now = nowMs();
-    if (!ready_ || now < due) return false;
+    if (!ready_ || now < due) return nullptr;
     ready_ = false;
-    if (pair_.stamp.age(now) > max_age_ms) { ++progress_.expired; return false; }
-    std::swap(output, pair_);
-    return true;
+    const auto& latest = slots_[writable_];
+    if (latest.stamp.age(now) > max_age_ms) { ++progress_.expired; return nullptr; }
+    writable_ ^= 1;
+    return &latest;
 }
 
 CaptureProgress LatestPair::progress() {
@@ -95,10 +96,10 @@ CaptureProgress LatestPair::progress() {
     return progress_;
 }
 
-Capture::Capture(Camera& rgb, Camera& ir, LatestPair& latest, Preview preview, Lighting lighting)
-    : worker_([this, &rgb, &ir, &latest, preview = std::move(preview), lighting = std::move(lighting)] {
+Capture::Capture(Camera& rgb, Camera& ir, LatestPair& latest, Preview preview, Lighting lighting, Poll poll)
+    : worker_([this, &rgb, &ir, &latest, preview = std::move(preview), lighting = std::move(lighting), poll = std::move(poll)] {
     try {
-        if (lighting && !stop_.load(std::memory_order_relaxed)) lighting(true);
+        if (lighting && !stop_.load(std::memory_order_relaxed)) lighting(true, false);
         Pairing pending;
         int64_t next_preview = 0;
         while (!stop_.load(std::memory_order_relaxed)) {
@@ -111,25 +112,26 @@ Capture::Capture(Camera& rgb, Camera& ir, LatestPair& latest, Preview preview, L
             } catch (const DemoError& error) {
                 throw CameraStreamError{error.message};
             }
-            if (!read_rgb && !read_ir && !lighting) continue;
+            if (!read_rgb && !read_ir && !lighting && !poll) continue;
             const auto now = nowMs();
             if (read_rgb) pending.rgb.received(now);
             if (read_ir) pending.ir.received(now);
             if (read_rgb || read_ir) latest.observe(pending.rgb.last, pending.ir.last);
-            if (const auto pair = pending.take(now)) {
-                // Preview borrows the raw frames before publish swaps out their buffers.
-                // Its cadence is independent of inference.
+            const auto pair = pending.take(now);
+            if (poll && poll(now, pair ? pair->captureTime() : 0)) setSearchState({});
+            const auto state = state_.load(std::memory_order_relaxed);
+            if (lighting) lighting(true, state.white_on);
+            if (pair) {
+                const auto& published = latest.publish(*pair, pending.rgb.frame, pending.ir.frame, now);
                 if (preview && now >= next_preview) {
-                    next_preview = advanceSearchDeadline(next_preview, now, idle_.load(std::memory_order_relaxed)
+                    next_preview = advanceSearchDeadline(next_preview, now, state.idle
                         ? kSearchIdlePreviewIntervalMs : preview_interval_ms);
-                    preview(pending.rgb.frame, pending.ir.frame);
+                    preview(published.rgb, published.ir);
                 }
-                latest.publish(*pair, pending.rgb.frame, pending.ir.frame, now);
             }
-            if (lighting) lighting(true);
         }
     } catch (...) { latest.fail(std::current_exception()); }
-    try { if (lighting) lighting(false); }
+    try { if (lighting) lighting(false, false); }
     catch (...) { latest.fail(std::current_exception()); }
 }) {}
 Capture::~Capture() { stop_.store(true, std::memory_order_relaxed); worker_.join(); }

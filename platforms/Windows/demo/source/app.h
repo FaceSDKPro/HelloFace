@@ -71,8 +71,7 @@ struct Snapshot {
     std::string import_source;
     // Monotonic stamps for checking freshness separately for the preview and its analysis.
     int64_t preview_at_ms = -1, analysis_at_ms = -1;
-    bool gallery_more = false, enrollment_conflict = false;
-    std::string conflict_id;
+    bool gallery_more = false;
     bool error = false, pending_enrollment = false;
     bool camera_open = false, busy = false, importing = false, flow_active = false, paused = false, has_reference = false, fatal = false;
     double capture_fps = 0, analysis_fps = 0, inference_ms = 0;

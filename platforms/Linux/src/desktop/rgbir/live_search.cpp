@@ -6,7 +6,7 @@
 
 namespace hiface_linux_demo::rgbir {
 namespace {
-constexpr int64_t active_interval_ms = 100; // Same admission interval as the Core camera search.
+constexpr int64_t active_interval_ms = 100; // Dual-camera processing budget.
 constexpr int64_t report_interval_ms = 2000;
 
 // Bounded numeric latency ring computing a percentile from a copy without retaining camera samples.
@@ -34,13 +34,14 @@ struct TimingWindow {
 struct SearchStats {
     uint64_t accepted = 0, skipped = 0, decode_errors = 0, stale_after_decode = 0;
     uint64_t ir_passed = 0, ir_rejected = 0, ir_stale = 0;
-    uint64_t rgb_faces = 0, ir_only_faces = 0;
-    TimingWindow skew, age, decode, sdk;
+    uint64_t rgb_faces = 0, ir_only_faces = 0, stale_results = 0;
+    TimingWindow skew, age, decode, sdk, result_age;
     void report(const CaptureProgress& capture, bool idle, int64_t now) const {
         std::ostringstream line;
         line << "[RGB/IR] idle=" << idle << " paired=" << capture.paired << " replaced=" << capture.replaced
             << " expired=" << capture.expired << " accepted=" << accepted << " skipped=" << skipped
             << " decode_errors=" << decode_errors << " stale_after_decode=" << stale_after_decode
+            << " stale_results=" << stale_results
             << " ir_passed=" << ir_passed << " ir_rejected=" << ir_rejected << " ir_stale=" << ir_stale
             << " rgb_faces=" << rgb_faces << " ir_only_faces=" << ir_only_faces
             << " rgb_frames=" << capture.rgb.sequence << " ir_frames=" << capture.ir.sequence
@@ -48,7 +49,7 @@ struct SearchStats {
             << " ir_gap_ms=" << (capture.ir.time ? now - capture.ir.time : -1)
             << " monotonic_ms=" << now
             << " | P95 ms skew=" << skew.p95() << " age=" << age.p95()
-            << " decode=" << decode.p95() << " SDK=" << sdk.p95() << '\n';
+            << " decode=" << decode.p95() << " SDK=" << sdk.p95() << " result_age=" << result_age.p95() << '\n';
         std::fputs(line.str().c_str(), stderr);
     }
 };
@@ -82,42 +83,47 @@ void runSearch(const std::string& database, const RgbIrSettings& settings, Camer
     if (report_ir) std::fputs("[IR-DIAG] enabled for this dual-camera search\n", stderr);
     const auto start = nowMs();
     LatestPair latest(start);
-    Capture capture(rgb, ir, latest, callbacks.preview, callbacks.lighting);
-    CapturedPair pair;
-    CameraFrame rgb_frame, ir_frame;
     SearchPowerPolicy power;
+    SearchFreshness freshness(callbacks.interruption_grace_ms);
+    std::mutex feedback_mutex;
+    // Check both deadlines on the capture thread, even during slow inference. Never hold this
+    // lock across decoding, SDK calls or preview conversion.
+    Capture capture(rgb, ir, latest, callbacks.preview, callbacks.lighting, [&](int64_t now, int64_t pair_time) {
+        if (callbacks.camera_service_paused && callbacks.camera_service_paused())
+            throw CameraStreamError{"3A service restarting"};
+        std::lock_guard<std::mutex> lock(feedback_mutex);
+        if (!freshness.poll(now, pair_time)) return false;
+        power.reset();
+        if (callbacks.interrupted) callbacks.interrupted();
+        return true;
+    });
+    CameraFrame rgb_frame, ir_frame;
     SearchStats stats;
+    const auto idle = [&] {
+        std::lock_guard<std::mutex> lock(feedback_mutex);
+        return power.idle();
+    };
     auto due = start, last_usable = start, next_report = start + report_interval_ms;
-    int64_t power_stream = 0;
     int64_t interval = active_interval_ms;
-    bool waiting_for_pair = true;
     while (!stopping.load(std::memory_order_relaxed)) {
-        const bool available = latest.waitTake(due, pair);
+        const auto* available = latest.waitTake(due);
         const auto progress = latest.progress();
         const auto now = nowMs();
         if (stopping.load(std::memory_order_relaxed)) break;
         if (diagnostics && now >= next_report) {
-            stats.report(progress, power.idle(), now);
+            stats.report(progress, idle(), now);
             next_report = now + report_interval_ms;
         }
         if (now - progress.last_pair_at > pair_timeout_ms) {
-            stats.report(progress, power.idle(), now);
+            stats.report(progress, idle(), now);
             throw CameraStreamError{"No usable RGB/IR pair for 5 seconds"};
-        }
-        if (progress.paired && now - progress.last_pair_at <= callbacks.interruption_grace_ms)
-            waiting_for_pair = false;
-        else if (!waiting_for_pair) {
-            // Reset standby and the view during a gap, while infrared stays on until capture exits.
-            power.reset();
-            capture.setSearchState(false);
-            if (callbacks.interrupted) callbacks.interrupted();
-            waiting_for_pair = true;
         }
         if (!available) {
             if (now - last_usable > pair_timeout_ms)
                 throw CameraStreamError{"RGB/IR pairs expired before analysis"};
             continue;
         }
+        const auto& pair = *available;
         try {
             Camera::decodeAnalysis(pair.rgb, rgb_frame);
             Camera::decodeAnalysis(pair.ir, ir_frame);
@@ -144,7 +150,7 @@ void runSearch(const std::string& database, const RgbIrSettings& settings, Camer
         last_usable = submitted;
         stats.age.add(age);
         stats.skew.add(pair.stamp.skew());
-        const auto sample = search.process(rgb_frame, ir_frame, pair.stamp, submitted);
+        auto sample = search.process(rgb_frame, ir_frame, pair.stamp, submitted);
         bool has_face = false;
         bool ir_only_face = false;
         if (sample) {
@@ -160,34 +166,33 @@ void runSearch(const std::string& database, const RgbIrSettings& settings, Camer
             // The search may skip IR detection when RGB has no face. Probe to keep processing awake when only IR sees a face.
             ir_only_face = callbacks.lighting && !rgb_face &&
                 (sample->infrared.ir_detected_count != 0 || search.detectInfraredPresence(ir_frame));
+            sample->ir_only_face = ir_only_face;
             has_face = rgb_face || ir_only_face;
             interval = has_face ? active_interval_ms : HIFACE_IDLE_FRAME_INTERVAL_MS;
         } else ++stats.skipped;
         stats.sdk.add(nowMs() - submitted);
-        if (callbacks.analyzed) callbacks.analyzed();
         due = submitted + interval;
-        // Suppress completions after capture stalls. Inference can be slower
-        // than max_age_ms while the capture thread continues producing fresh pairs.
         if (!sample || stopping.load(std::memory_order_relaxed)) continue;
-        const auto current = latest.progress();
+        latest.progress(); // Propagate capture failures before publishing a result.
         const auto frame_time = pair.stamp.captureTime();
-        const auto completed_at = nowMs();
-        if (completed_at - current.last_pair_at > max_age_ms || frame_time < current.stream_started_at) continue;
-        if (power_stream != current.stream_started_at) {
-            power.reset();
-            power_stream = current.stream_started_at;
-        }
-        if (completed_at - frame_time < kSearchLightFreshnessMs) {
+        {
+            std::lock_guard<std::mutex> lock(feedback_mutex);
+            const auto completed_at = nowMs();
+            if (!freshness.accept(frame_time, completed_at)) {
+                ++stats.stale_results;
+                continue;
+            }
+            stats.result_age.add(completed_at - frame_time);
             stats.rgb_faces += sample->search.detected_count != 0;
             stats.ir_only_faces += ir_only_face;
             power.observe(frame_time, has_face);
-        } else power.reset();
-        capture.setSearchState(power.idle());
-        if (callbacks.sample) callbacks.sample(*sample, power.idle());
+            capture.setSearchState(power);
+            if (callbacks.sample) callbacks.sample(*sample, power.idle());
+        }
         if (report_ir && (sample->infrared.has_score || sample->search.end_reason != HIFACE_SEARCH_END_NONE))
             reportIrDiagnostic(stderr, pair.ir, ir_frame, sample->infrared, sample->search.end_reason,
                 settings.ir_threshold);
     }
-    if (diagnostics) stats.report(latest.progress(), power.idle(), nowMs());
+    if (diagnostics) stats.report(latest.progress(), idle(), nowMs());
 }
 }

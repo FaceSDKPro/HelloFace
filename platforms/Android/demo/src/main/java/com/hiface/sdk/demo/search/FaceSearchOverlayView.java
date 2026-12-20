@@ -12,6 +12,7 @@ import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.ui.OutlinedOverlayText;
 import com.hiface.sdk.search.FaceSearchFace;
 import com.hiface.sdk.search.FaceSearchFrame;
+import com.hiface.sdk.search.FaceSearchProgress;
 import com.hiface.sdk.search.FaceSearchResult;
 
 /**
@@ -27,19 +28,20 @@ public final class FaceSearchOverlayView extends View {
     private final FaceSearchOverlayState state;
     private final RectF rect = new RectF();
     private final RectF viewport = new RectF();
+    private final float[] measuredWidth = new float[1];
     private final float density;
     private Matrix transform;
     private final FaceSearchOverlayExpirySchedule expirySchedule = new FaceSearchOverlayExpirySchedule();
     private final Runnable expire = this::expireState;
     private Runnable onResultChanged;
-    private boolean resultNotificationPending;
+    private boolean resultNotificationPending, redrawPending;
     private final Runnable notifyResultChanged = this::deliverResultChanged;
 
     /** Consume the latest unexpired result once per UI frame. / 每个 UI 帧只交付一次最新未过期结果。 */
     private void deliverResultChanged() {
         resultNotificationPending = false;
         if (state.expire(SystemClock.uptimeMillis())) invalidate();
-        if (onResultChanged != null) onResultChanged.run();
+        if (state.consumeResultChange() && onResultChanged != null) onResultChanged.run();
     }
 
     public void setOnResultChanged(Runnable listener) {
@@ -75,6 +77,8 @@ public final class FaceSearchOverlayView extends View {
     public FaceSearchOverlayView(Context context, AttributeSet attrs) {
         super(context, attrs);
         density = getResources().getDisplayMetrics().density;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2 * density);
         labelFillPaint = OutlinedOverlayText.createFillPaint(14 * density, false);
         labelOutlinePaint = OutlinedOverlayText.createOutlinePaint(labelFillPaint, 3 * density);
         state = new FaceSearchOverlayState(context.getString(R.string.search_ui_overlay_similarity),
@@ -95,9 +99,9 @@ public final class FaceSearchOverlayView extends View {
         if (frame.getFaces().isEmpty()) {
             boolean redraw = state.accept(frame, SystemClock.uptimeMillis());
             transform = null;
-            scheduleExpiry();
             if (redraw) {
-                postInvalidateOnAnimation();
+                scheduleExpiry();
+                requestOverlayDraw();
             }
             return;
         }
@@ -105,20 +109,18 @@ public final class FaceSearchOverlayView extends View {
             clear();
             return;
         }
-        if (transform != null && !transform.equals(matrix)) {
-            state.clear();
-        }
-        state.accept(frame, SystemClock.uptimeMillis());
         // Always use coordinates from the latest frame; retain scores and IDs only through brief, unambiguous
         // display association.
         //
         // 坐标始终来自最新帧，分数和 ID 只允许沿用短时且无歧义的显示关联。
         if (transform == null) {
             transform = new Matrix(matrix);
-        } else {
+        } else if (!transform.equals(matrix)) {
+            state.clear();
             transform.set(matrix);
         }
-        postInvalidateOnAnimation();
+        state.accept(frame, SystemClock.uptimeMillis());
+        requestOverlayDraw();
         scheduleExpiry();
     }
 
@@ -129,15 +131,14 @@ public final class FaceSearchOverlayView extends View {
      * 取消过期刷新并清除画面、分数及坐标变换，供暂停、切镜头和销毁时调用。
      */
     public void clear() {
+        redrawPending = false;
         removeCallbacks(expire);
         cancelResultNotification();
         expirySchedule.reset();
         state.clear();
         transform = null;
         invalidate();
-        if (onResultChanged != null) {
-            onResultChanged.run();
-        }
+        deliverResultChanged();
     }
 
     /**
@@ -154,9 +155,21 @@ public final class FaceSearchOverlayView extends View {
         //
         // complete 可能先使旧帧到期；撤销到期任务前仍需刷新一次以清掉已绘制的内容。
         if (wasVisible || state.hasVisibleFaces()) {
-            postInvalidateOnAnimation();
+            requestOverlayDraw();
         }
         scheduleExpiry();
+    }
+
+    /** Select paired search when binding the view, before the first camera sample. */
+    public void requireInfrared() {
+        state.requireInfrared();
+    }
+
+    public void infraredProgress(FaceSearchProgress progress) {
+        state.infraredProgress(progress);
+        if (progress.getStage() == FaceSearchProgress.Stage.EMPTY_GALLERY || progress.getDetectedCount() > 1) {
+            rejectScores();
+        }
     }
 
     /**
@@ -170,7 +183,7 @@ public final class FaceSearchOverlayView extends View {
             return;
         }
         if (state.hasVisibleFaces()) {
-            postInvalidateOnAnimation();
+            requestOverlayDraw();
         }
         scheduleExpiry();
     }
@@ -183,7 +196,7 @@ public final class FaceSearchOverlayView extends View {
     public void rejectScoresThrough(long frameId) {
         state.rejectScoresThrough(frameId);
         if (state.hasVisibleFaces()) {
-            postInvalidateOnAnimation();
+            requestOverlayDraw();
         }
         scheduleExpiry();
     }
@@ -195,6 +208,13 @@ public final class FaceSearchOverlayView extends View {
      */
     public void rejectScores() {
         rejectScoresThrough(state.newestFrameId());
+    }
+
+    // Frame, progress and result callbacks can all precede the same display refresh.
+    private void requestOverlayDraw() {
+        if (redrawPending) return;
+        redrawPending = true;
+        postInvalidateOnAnimation();
     }
 
     /**
@@ -261,6 +281,7 @@ public final class FaceSearchOverlayView extends View {
      */
     @Override
     protected void onDraw(Canvas canvas) {
+        redrawPending = false;
         super.onDraw(canvas);
         FaceSearchFrame frame = state.frame();
         if (frame == null || transform == null) {
@@ -281,8 +302,6 @@ public final class FaceSearchOverlayView extends View {
                 continue;
             }
             paint.setColor(state.color(i));
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2 * density);
             canvas.drawRect(rect, paint);
             String caption = state.caption(i);
             drawLabel(canvas, caption.isEmpty() ? state.label(i) : caption,
@@ -303,11 +322,12 @@ public final class FaceSearchOverlayView extends View {
         // liveness scores.
         //
         // ID 和评分分行截断，长业务 ID 不会挤掉相似度/活体分数。
-        label = fitLabel(label, density);
-        details = fitLabel(details, density);
-        float width = Math.max(
-                labelFillPaint.measureText(label),
-                labelFillPaint.measureText(details));
+        label = fitLabel(label, density, measuredWidth);
+        float width = measuredWidth[0];
+        if (!details.isEmpty()) {
+            details = fitLabel(details, density, measuredWidth);
+            width = Math.max(width, measuredWidth[0]);
+        }
         float x = Math.max(6 * density,
                 Math.min(rect.left, getWidth() - width - 6 * density));
         float lineHeight = details.isEmpty() ? 0
@@ -325,9 +345,12 @@ public final class FaceSearchOverlayView extends View {
      *
      * 按实际绘制宽度截断长标签，给身份和评分各自保留一行。
      */
-    private String fitLabel(String label, float density) {
+    private String fitLabel(String label, float density, float[] width) {
         int length = labelFillPaint.breakText(
-                label, true, Math.max(0, getWidth() - 12 * density), null);
-        return length < label.length() ? label.substring(0, Math.max(0, length - 1)) + "…" : label;
+                label, true, Math.max(0, getWidth() - 12 * density), width);
+        if (length == label.length()) return label;
+        String shortened = label.substring(0, Math.max(0, length - 1)) + "…";
+        width[0] = labelFillPaint.measureText(shortened);
+        return shortened;
     }
 }

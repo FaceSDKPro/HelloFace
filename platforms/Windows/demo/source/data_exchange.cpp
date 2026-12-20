@@ -59,10 +59,6 @@ struct ImportStopped {};
 void notifyImport(const ImportCallback& callback, const ImportProgress& progress) {
     if (callback && !callback(progress)) throw ImportStopped{};
 }
-void failedRow(ImportProgress& progress, size_t row, const char* reason) {
-    ++progress.failed;
-    if (!progress.first_failed_row || row < progress.first_failed_row) { progress.first_failed_row = row; progress.first_error = reason; }
-}
 // The interchange format is Android's JSON envelope, parsed without a runtime
 // dependency. Bounds, escaped Unicode, duplicate keys and trailing input matter
 // here because a malformed import must never silently change identity metadata.
@@ -81,9 +77,13 @@ struct Json {
         return object.at(key);
     }
     std::string string() const { if (kind != String) throw std::runtime_error("Expected JSON string"); return text; }
-    std::string optional(const char* key) const {
+    std::optional<std::string> nullable(const char* key) const {
         const auto found = object.find(key);
-        return found == object.end() || (found->second.kind == Other && found->second.text == "null") ? "" : found->second.string();
+        return found == object.end() || (found->second.kind == Other && found->second.text == "null")
+            ? std::nullopt : std::optional<std::string>(found->second.string());
+    }
+    std::string optional(const char* key) const {
+        return nullable(key).value_or("");
     }
     int64_t integer() const {
         if (kind != Number || text.find_first_of(".eE") != std::string::npos) throw std::runtime_error("Expected JSON integer");
@@ -244,14 +244,14 @@ namespace {
 std::vector<ImageImportEntry> imageEntries(const Json& json, ImportProgress& progress, const ImportCallback& callback) {
     const auto& entries = json.field("entries");
     if (json.field("schemaVersion").integer() != 1 || json.field("imageFormat").string() != "url" ||
-        entries.kind != Json::Array || entries.array.size() > 1000 ||
+        entries.kind != Json::Array || entries.array.size() > 200 ||
         json.field("entryCount").integer() != static_cast<int64_t>(entries.array.size()))
-        throw std::runtime_error("Invalid image manifest schema/count (maximum 1000 images)");
+        throw std::runtime_error("Invalid image manifest schema/count (maximum 200 images)");
     progress.total = entries.array.size();
     std::vector<ImageImportEntry> result; result.reserve(entries.array.size());
     for (const auto& item : entries.array) {
         notifyImport(callback, progress);
-        ImageImportEntry entry{item.field("faceId").string(), item.optional("group"), item.optional("tag"), item.field("imageUrl").string(), 0};
+        ImageImportEntry entry{item.field("faceId").string(), item.optional("group"), item.optional("tag"), item.field("imageUrl").string(), 0, item.nullable("extra")};
         if (item.object.count("updateTimeMillis")) entry.updated = item.field("updateTimeMillis").integer();
         EnrollmentDraft::validateMetadata(entry.id, entry.group, entry.tag);
         if (entry.updated < 0 || entry.url.size() > 8192 || entry.url.compare(0, 8, "https://") != 0 ||
@@ -271,7 +271,7 @@ std::vector<ImageImportEntry> readImageDataset(const std::filesystem::path& file
     return imageEntries(readImportJson(file, 4 * 1024 * 1024, "Expected an image URL manifest of at most 4 MiB", progress, {}), progress, {});
 }
 ImportProgress importImageDataset(Gallery& database, const std::filesystem::path& file,
-        const std::function<std::string(const std::string&)>& extract, const ImportCallback& callback, const ImportSavedCallback& saved, ImportOptions options) {
+        const std::function<std::string(const std::string&)>& extract, const ImportCallback& callback, const ImportSavedCallback& saved) {
     ImportProgress progress;
     try {
         const auto entries = imageEntries(readImportJson(file, 4 * 1024 * 1024,
@@ -279,12 +279,11 @@ ImportProgress importImageDataset(Gallery& database, const std::filesystem::path
         progress.phase = ImportPhase::Saving;
         for (const auto& entry : entries) {
             if (callback && !callback(progress)) { progress.stopped = true; break; }
-            if (!options.overwrite && database.contains(entry.id)) { ++progress.skipped; ++progress.processed; continue; }
             std::optional<Person> person;
             const char* image_error = nullptr;
             try {
                 auto feature = extract(entry.url); decodeFeature(feature);
-                person = Person{entry.id, entry.group, entry.tag, std::move(feature), entry.updated};
+                person = Person{entry.id, entry.group, entry.tag, std::move(feature), entry.updated, entry.extra};
             } catch (const std::bad_alloc&) { throw; }
             catch (const SdkError& error) {
                 if (error.status != HIFACE_STATUS_IMAGE_NO_FACE && error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL &&
@@ -292,14 +291,12 @@ ImportProgress importImageDataset(Gallery& database, const std::filesystem::path
                 image_error = uiText(u8"图片或人脸特征无效");
             } catch (const std::exception&) { image_error = uiText(u8"图片读取或提取失败"); }
             if (callback && !callback(progress)) { progress.stopped = true; break; }
-            if (image_error) failedRow(progress, progress.processed + 1, image_error);
+            if (image_error) progress.failRow(progress.processed + 1, image_error);
             // Database errors escape: an inaccessible/corrupt library is not a bad image to skip.
             if (person) {
-                try { database.save({*person}, options.overwrite); ++progress.saved; if (saved) saved(person->id); }
-                catch (const SdkError& error) {
-                    if (options.overwrite || error.status != HIFACE_STATUS_ALREADY_EXISTS) throw;
-                    ++progress.skipped; // Another writer inserted this ID after contains().
-                }
+                database.save({*person});
+                ++progress.saved;
+                if (saved) saved(person->id);
             }
             ++progress.processed;
         }
@@ -309,7 +306,7 @@ ImportProgress importImageDataset(Gallery& database, const std::filesystem::path
     return progress;
 }
 ImportProgress importDataset(Gallery& database, const std::filesystem::path& file,
-        const ImportCallback& callback, const ImportSavedCallback& saved, ImportOptions options) {
+        const ImportCallback& callback, const ImportSavedCallback& saved) {
     ImportProgress progress;
     try {
         const auto json = readImportJson(file, 64 * 1024 * 1024, "Expected a dataset JSON file of at most 64 MiB", progress, callback);
@@ -321,59 +318,21 @@ ImportProgress importDataset(Gallery& database, const std::filesystem::path& fil
         progress.total = entries.array.size(); progress.phase = ImportPhase::Saving;
         constexpr size_t batch_size = 256;
         std::vector<Person> batch;
-        std::vector<size_t> rows; batch.reserve(batch_size); rows.reserve(batch_size);
-        bool stop_requested = false;
-        const auto emit = [&] { if (callback && !callback(progress)) stop_requested = true; return !stop_requested; };
-        // Core validates and atomically writes a batch. Isolate only malformed/duplicate
-        // rows after an atomic rejection; authorization, I/O, BUSY and capacity errors escape.
-        // This avoids a second licensed decode call for every valid HF1 row.
-        //
-        // Core 校验并原子写批次；仅在整批拒绝后拆分坏行或重复 ID，授权、I/O、BUSY、容量错误直接上报。
-        // 正常 HF1 不再逐条重复调用有授权门禁的解码接口。
-        std::function<void(size_t,size_t)> save_range = [&](size_t first, size_t last) {
-            try {
-                if (!first && last == batch.size()) database.save(batch, options.overwrite);
-                else database.save(std::vector<Person>(batch.begin() + first, batch.begin() + last), options.overwrite);
-            } catch (const SdkError& error) {
-                if (error.status != HIFACE_STATUS_INVALID_ARGUMENT && (options.overwrite || error.status != HIFACE_STATUS_ALREADY_EXISTS)) throw;
-                if (last - first == 1) {
-                    if (error.status == HIFACE_STATUS_ALREADY_EXISTS) ++progress.skipped;
-                    else failedRow(progress, rows[first], uiText(u8"HF1 特征无效"));
-                    emit();
-                } else {
-                    const auto middle = first + (last - first) / 2;
-                    save_range(first, middle); save_range(middle, last);
-                }
-                return;
-            }
-            progress.saved += last - first;
-            if (saved) for (size_t i = first; i < last; ++i) saved(batch[i].id);
-            // Report each committed subrange: a later fatal error must not hide earlier saves.
-            emit();
-        };
+        batch.reserve(batch_size);
         auto commit = [&] {
-            if (!batch.empty()) { save_range(0, batch.size()); batch.clear(); rows.clear(); }
+            if (batch.empty()) return;
+            database.save(batch);
+            progress.saved += batch.size();
+            if (saved) for (const auto& person : batch) saved(person.id);
+            batch.clear();
         };
         for (const auto& entry : entries.array) {
-            // A stop flushes only the already validated tail batch; unread entries are untouched.
-            //
-            // 停止仅提交已经验证的尾批，尚未读取的条目保持不变。
-            if (!emit()) { commit(); progress.stopped = true; break; }
-            std::optional<Person> person;
-            try {
-                person = Person{entry.field("faceId").string(), entry.optional("group"), entry.optional("tag"), entry.field("feature").string(), 0};
-                if (entry.object.count("updateTimeMillis")) person->updated = entry.field("updateTimeMillis").integer();
-                EnrollmentDraft::validateMetadata(person->id, person->group, person->tag);
-                if (person->updated < 0) throw std::runtime_error("Invalid update time");
-                if (person->feature.size() != HIFACE_FEATURE_TEXT_LENGTH) {
-                    failedRow(progress, progress.processed + 1, uiText(u8"HF1 特征长度不符")); person.reset();
-                }
-            } catch (const std::bad_alloc&) { throw; }
-            catch (const std::exception&) { failedRow(progress, progress.processed + 1, uiText(u8"人员资料无效")); person.reset(); }
-            if (person) {
-                if (!options.overwrite && database.contains(person->id)) ++progress.skipped;
-                else { batch.push_back(std::move(*person)); rows.push_back(progress.processed + 1); }
-            }
+            if (callback && !callback(progress)) { progress.stopped = true; break; }
+            Person person{entry.field("faceId").string(), entry.optional("group"), entry.optional("tag"),
+                entry.field("feature").string(), 0, entry.nullable("extra")};
+            if (entry.object.count("updateTimeMillis")) person.updated = entry.field("updateTimeMillis").integer();
+            EnrollmentDraft::validateMetadata(person.id, person.group, person.tag);
+            batch.push_back(std::move(person));
             ++progress.processed;
             if (batch.size() == batch_size) commit();
         }
@@ -401,6 +360,7 @@ size_t exportDataset(const Gallery& database, const std::filesystem::path& file,
         for (const auto& person : page) {
             if (written++) output << ',';
             output << "{\"faceId\":" << escaped(person.id) << ",\"group\":" << escaped(person.group) << ",\"tag\":" << escaped(person.tag)
+                << ",\"extra\":" << escaped(person.extra.value_or(""))
                 << ",\"feature\":" << escaped(person.feature) << ",\"updateTimeMillis\":" << person.updated << '}';
         }
         offset += static_cast<uint32_t>(page.size());

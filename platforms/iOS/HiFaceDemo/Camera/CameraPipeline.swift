@@ -638,6 +638,27 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         return 1
     }
 
+    static func displayZoomRanges(resolution: String) -> CameraZoomRanges {
+        func range(for position: AVCaptureDevice.Position) -> ClosedRange<Double>? {
+            guard let device = preferredDevice(position: position) else { return nil }
+            let regular = CameraAnalysisResolution(storedValue: resolution, fallback: .low)
+            let search = CameraAnalysisResolution(storedValue: resolution, fallback: .high)
+            let candidates = captureFormats(for: device)
+            let formats = [captureFormat(from: candidates, tier: regular, frameRates: [30]),
+                           captureFormat(from: candidates, tier: search, frameRates: CameraFrameRatePolicy.searchPreviewRates)].compactMap { $0 }
+            let multiplier = displayZoomMultiplier(for: device)
+            let lower = Double(device.minAvailableVideoZoomFactor * multiplier)
+            // This preference applies to both regular capture and live search.
+            let maximum = formats.map {
+                $0 == device.activeFormat ? device.maxAvailableVideoZoomFactor : $0.videoMaxZoomFactor
+            }.min()
+            guard let maximum else { return nil }
+            let upper = Double(maximum * multiplier)
+            guard lower.isFinite && upper.isFinite && lower > 0 && lower <= upper else { return nil }
+            return lower...upper
+        }
+        return CameraZoomRanges(front: range(for: .front), back: range(for: .back))
+    }
 
     // MARK: - Frame delivery
     // 帧交付。

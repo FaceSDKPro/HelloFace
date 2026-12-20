@@ -1,10 +1,14 @@
 #include "workflow.h"
+#include "rgbir/page.h"
+#include "rgbir/search_session.h"
 #include "image_decode.h"
 #include "face_photo_store.h"
 #include "face_flow_video.h"
 #include "hiface/hiface_result_envelope.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <unistd.h>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -117,10 +121,28 @@ std::vector<Box> detectionBoxes(const HiFaceFaceV1* faces, uint32_t count) {
     return boxes;
 }
 namespace {
-bool imageExtension(std::filesystem::path file) {
-    auto extension = file.extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return std::tolower(c); });
-    return extension == ".jpg" || extension == ".jpeg" || extension == ".png" || extension == ".bmp" || extension == ".ppm";
+// These 200 fixed URLs match the mobile Demo manifest. Never accept a user-provided URL or path here.
+constexpr uint32_t demoImageCount = 200;
+const char* curlPath() {
+    for (const auto* path : {"/usr/bin/curl", "/bin/curl", "/usr/local/bin/curl"})
+        if (access(path, X_OK) == 0) return path;
+    throw DemoError("Install curl to download demo images.");
+}
+Image downloadDemoImage(uint32_t index) {
+    require(index < demoImageCount, "Invalid demo image index");
+    const auto command = std::string(curlPath()) +
+        " -q --fail --silent --connect-timeout 4 --max-time 8 --max-filesize 20971520 "
+        "https://pub-ade53c292a5248dba06184931f9b1cd4.r2.dev/" + std::to_string(index) + ".png";
+    std::unique_ptr<FILE, decltype(&pclose)> stream(popen(command.c_str(), "r"), pclose);
+    require(stream != nullptr, "Cannot start image download");
+    std::vector<uint8_t> bytes;
+    std::array<uint8_t, 16384> chunk{};
+    while (const auto size = fread(chunk.data(), 1, chunk.size(), stream.get())) {
+        require(bytes.size() + size <= 20 * 1024 * 1024, "Image exceeds 20 MiB");
+        bytes.insert(bytes.end(), chunk.begin(), chunk.begin() + size);
+    }
+    require(!ferror(stream.get()) && pclose(stream.release()) == 0 && !bytes.empty(), "Image download failed");
+    return decodePhotoBytes(bytes.data(), bytes.size(), PhotoMode::Capture);
 }
 }
 FaceWorkflow::FaceWorkflow(const std::string&, const std::string& database)
@@ -154,6 +176,7 @@ FaceWorkflow::~FaceWorkflow() {
 void FaceWorkflow::recount() { check(hiface_search_count_v1(database_.handle, nullptr, nullptr, &gallery_count), "count gallery"); }
 void FaceWorkflow::stop() {
     recording_ = false;
+    search_overlay = {};
     search_frame_image.reset();
     recognition_result.reset();
     result_frame.reset();
@@ -164,7 +187,7 @@ void FaceWorkflow::stop() {
     mode_ = 'D'; boxes.clear();
     if (enrollment_.pending()) aligned_preview.reset();
     enrollment_.clear();
-    pending_capture_kind_ = 0; duplicate_enrollment_id.clear(); result_pending_ = false;
+    pending_capture_kind_ = 0; result_pending_ = false;
 }
 void FaceWorkflow::clearPageResults() {
     stop(); image_first.reset(); image_second.reset(); aligned_preview.reset(); image_matches.clear(); clearPhotoSearch(); inference_ms = 0;
@@ -177,23 +200,19 @@ void FaceWorkflow::stageEnrollment(const Feature& feature, char kind) {
     pending_capture_kind_ = kind;
     ++enrollment_generation_;
 }
-void FaceWorkflow::confirmEnrollment(const std::string& id, const std::string& group, const std::string& tag, bool overwrite) {
+void FaceWorkflow::confirmEnrollment(const std::string& id, const std::string& group, const std::string& tag) {
     const bool capture = pending_capture_kind_ == 'C';
     auto& target = capture ? *captured_database_ : database_;
-    if (!capture && !overwrite) {
-        uint32_t exists = 0; check(hiface_search_contains_v1(target.handle, id.c_str(), &exists), "check enrollment ID");
-        if (exists) { duplicate_enrollment_id = id; throw DemoError{"ALREADY_EXISTS: confirm replacing this Face ID"}; }
-    }
     // Only the 1:1 list keeps the original enrollment time when a portrait is replaced.
     int64_t enrolled = 0;
     if (capture) {
         for (const auto& row : captured_faces) if (row.id == id) { enrolled = row.updated; break; }
     }
-    enrollment_.save(target, id, capture ? "" : group, capture ? "" : tag, capture || overwrite, enrolled);
+    enrollment_.save(target, id, capture ? "" : group, capture ? "" : tag, enrolled);
     // Store the aligned crop separately. A missing crop is displayed as a placeholder.
     FacePhotoStore(data_directory_, capture ? FacePhotoStore::Library::Reference : FacePhotoStore::Library::Search).save(id, aligned_preview.get());
     saved_capture_kind = pending_capture_kind_; ++saved_capture_generation;
-    pending_capture_kind_ = 0; duplicate_enrollment_id.clear();
+    pending_capture_kind_ = 0;
     if (capture) { loadCapturedFaces(); status = "Face ID and feature saved: " + id; }
     else { recount(); status = "Enrollment confirmed: " + id; }
 }
@@ -246,10 +265,6 @@ void FaceWorkflow::toggleMirror() {
     auto next = settings_; next.mirror = !next.mirror;
     saveSettings((data_directory_ / "settings.conf").string(), next); settings_ = next;
 }
-void FaceWorkflow::setEnrollment(const std::string& id, const std::string& group, const std::string& tag) {
-    require(id.size() <= HIFACE_SEARCH_MAX_TEXT_BYTES && id.find_first_of("\r\n") == std::string::npos, "Invalid enrollment ID");
-    enrollment_id_ = id; enrollment_group_ = group; enrollment_tag_ = tag;
-}
 void FaceWorkflow::saveReference(const Feature& feature, const std::string& id) {
     require(!id.empty() && id.find_first_of("\r\n") == std::string::npos, "Invalid reference ID");
     const auto text = encodeFeature(feature);
@@ -283,11 +298,6 @@ void FaceWorkflow::startFlow(char mode, bool record_video) {
     const bool verification = mode == 'V', liveness = mode == 'L';
     const bool guided_capture = mode == 'C' || mode == 'E';
     if (verification) require(has_reference_, "Capture, load a photo, or select a gallery reference first");
-    if (mode == 'E' && !enrollment_id_.empty()) {
-        uint32_t exists = 0;
-        check(hiface_search_contains_v1(database_.handle, enrollment_id_.c_str(), &exists), "check enrollment ID");
-        require(!exists, "ALREADY_EXISTS: choose a different enrollment ID");
-    }
     stop();
     // Standalone liveness needs the passive model even with an empty action list.
     const bool passive_liveness = liveness || (verification && settings_.verification_liveness);
@@ -324,7 +334,7 @@ void FaceWorkflow::startFlow(char mode, bool record_video) {
     // Delete recordings promptly after use. After each successful save, the Demo removes its own
     // recordings older than 31 days. The host manages any copies it saves elsewhere.
     check(hiface_session_face_flow_start_with_media_v1(session_.handle, &config, monotonicMilliseconds(),
-        nullptr, 0, nullptr, 0, nullptr, 0, record ? 1u : 0u), "start flow");
+        record ? 1u : 0u), "start flow");
     recording_ = record;
     mode_ = mode;
     status = "Look at the camera and hold still";
@@ -368,8 +378,6 @@ void FaceWorkflow::finishFlow() {
     HiFaceFlowMediaV1 media{};
     auto release = std::unique_ptr<HiFaceFlowMediaV1, decltype(&hiface_flow_media_release_v1)>(
         &media, hiface_flow_media_release_v1);
-    // When encryption is enabled, replace nullptr and 0 with an envelope buffer of
-    // HIFACE_RESULT_ENVELOPE_BUFFER_BYTES and its size. Read media.video_mp4 before releasing media.
     const char finished_mode = mode_;
     const bool recorded = recording_;
     const bool verification = finished_mode == 'V', liveness = finished_mode == 'L';
@@ -377,7 +385,7 @@ void FaceWorkflow::finishFlow() {
     std::shared_ptr<const Image> frame;
     try {
         check(hiface_session_face_flow_copy_result_with_media_v1(session_.handle, &result, feature.data(),
-            feature.size(), preview.data(), preview.size(), nullptr, 0, &media), "copy flow result");
+            feature.size(), preview.data(), preview.size(), &media), "copy flow result");
         // Enrollment uses the aligned preview and JPEG; only recognition cards need an extra RGBA image.
         if (verification || liveness) frame = copyFlowFrame(session_.handle);
     } catch (...) {
@@ -468,7 +476,8 @@ std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool comp
         const bool rejected = spoof || (completed && result.end_reason == HIFACE_SEARCH_END_TIMEOUT);
         const bool matched = completed && result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND &&
             face.threshold_passed && face.face_id[0];
-        Box box{face.x, face.y, face.width, face.height, multi_search ? "" : "Searching...", matched, {}};
+        const bool quiet = multi_search || result.progress == HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL;
+        Box box{face.x, face.y, face.width, face.height, quiet ? "" : "Searching...", matched, {}};
         if (matched) box.face_id.assign(face.face_id, strnlen(face.face_id, sizeof(face.face_id)));
         if (completed && !spoof && face.has_similarity && std::isfinite(face.similarity)) box.similarity = face.similarity;
         if (completed && result.has_liveness_score && std::isfinite(result.liveness_score)) box.liveness = result.liveness_score;
@@ -476,13 +485,9 @@ std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool comp
         if (result.progress == HIFACE_SEARCH_STAGE_EMPTY_GALLERY) box.label = "Empty gallery";
         else if (result.progress == HIFACE_SEARCH_STAGE_FACE_TOO_LARGE) box.label = "Move back a little";
         else if (result.progress == HIFACE_SEARCH_STAGE_FACE_TOO_SMALL) box.label = "Move closer";
-        if (matched) {
-            std::ostringstream caption;
-            caption.imbue(std::locale::classic());
-            caption << box.face_id << '=' << std::fixed << std::setprecision(2) << face.similarity;
-            if (box.liveness) caption << ", Liveness=" << *box.liveness;
-            box.label = caption.str();
-        }
+        if (matched)
+            box.label = CameraSearchScores{box.similarity, box.liveness, box.face_id}
+                .caption(box.liveness.has_value(), "MaxSim", true);
         else if (rejected || (completed && face.has_similarity && !face.threshold_passed)) {
             box.label = spoof ? "Liveness failed" : "Unknown"; box.search_mark = SearchMark::Rejected;
         }
@@ -491,6 +496,163 @@ std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool comp
         boxes.push_back(std::move(box));
     }
     return boxes;
+}
+std::vector<Box> rgbir::pairedBoxes(const HiFaceSearchCameraResultV1& result, const SearchFeedback& feedback) {
+    // Take geometry only from RGB. Only the current pair's validated feedback can name a face.
+    auto boxes = searchBoxes(result, false);
+    if (boxes.size() != 1 || result.face_count != 1) return boxes;
+    auto& box = boxes.front();
+    const auto& scores = feedback.scores;
+    box.liveness = scores.liveness;
+    box.similarity = scores.similarity;
+    if (!scores.face_id.empty()) {
+        box.face_id = scores.face_id;
+        box.matched = true;
+        box.search_mark = SearchMark::Matched;
+        box.label = scores.caption(true, "MaxSim", true);
+    } else if (feedback.rejected) {
+        box.search_mark = SearchMark::Rejected;
+        box.label = "Liveness failed";
+    } else if (scores.similarity && (!result.faces[0].threshold_passed || result.end_reason == HIFACE_SEARCH_END_TIMEOUT)) {
+        box.search_mark = SearchMark::Rejected;
+        box.label = "Unknown " + score(*scores.similarity);
+    }
+    return boxes;
+}
+namespace {
+float overlap(const Box& a, const Box& b) {
+    const float w = std::max(0.f, std::min(a.x + a.width, b.x + b.width) - std::max(a.x, b.x));
+    const float h = std::max(0.f, std::min(a.y + a.height, b.y + b.height) - std::max(a.y, b.y));
+    return w * h / (a.width * a.height + b.width * b.height - w * h);
+}
+bool nearby(const Box& a, const Box& b) {
+    const float wr = a.width / b.width, hr = a.height / b.height;
+    const float dx = (a.x - b.x + (a.width - b.width) / 2) / std::min(a.width, b.width);
+    const float dy = (a.y - b.y + (a.height - b.height) / 2) / std::min(a.height, b.height);
+    return wr >= .7f && wr <= 1.4f && hr >= .7f && hr <= 1.4f &&
+        dx * dx + dy * dy <= .09f && overlap(a, b) >= .5f;
+}
+// Reject crowded faces and require a unique correspondence in both directions, even after reordering.
+const Box* previousMatch(const Box& box, const std::vector<Box>& current, const std::vector<Box>& previous) {
+    const Box* match = nullptr;
+    for (const auto& old : previous) {
+        if (!nearby(box, old)) continue;
+        if (match || !old.matched) return nullptr;
+        match = &old;
+    }
+    if (!match) return nullptr;
+    for (const auto& other : current)
+        if (&other != &box && (overlap(box, other) > .25f || nearby(other, *match))) return nullptr;
+    for (const auto& other : previous)
+        if (&other != match && overlap(*match, other) > .25f) return nullptr;
+    return match;
+}
+
+void copyMatch(Box& box, const Box& old) {
+    box.label = old.label; box.face_id = old.face_id;
+    box.similarity = old.similarity; box.liveness = old.liveness;
+    box.matched = true; box.search_mark = SearchMark::Matched;
+}
+}
+
+void rgbir::PairedOverlay::clear(RgbIrView& view) {
+    *this = {};
+    view.boxes.reset();
+    view.scores = {};
+}
+
+void rgbir::PairedOverlay::advance(RgbIrView& view, int64_t now) {
+    if (match_until && now >= match_until) {
+        // Published snapshots are immutable. Remove the caption without losing the latest geometry.
+        const auto& box = view.boxes->front();
+        view.boxes = std::make_shared<const std::vector<Box>>(1,
+            Box{box.x, box.y, box.width, box.height, "", false, {}, false, {}, SearchMark::Pending});
+        match_until = 0;
+    }
+    if (result_until && now >= result_until) {
+        view.scores = pending = {};
+        if (view.guidance != searchSuccess) view.guidance = "Searching...";
+        result_until = 0;
+    } else if (pending.available() && now >= next_refresh) {
+        view.scores = std::move(pending);
+        pending = {};
+        next_refresh = now + 500;
+    }
+}
+
+void rgbir::PairedOverlay::update(RgbIrView& view, const Sample& sample, const SearchFeedback& feedback, int64_t now) {
+    const auto& rgb = sample.search;
+    const auto& ir = sample.infrared;
+    auto boxes = pairedBoxes(rgb, feedback);
+    const bool single = boxes.size() == 1 && rgb.detected_count == 1 && rgb.face_count == 1 && !sample.ir_only_face;
+    const bool continuous = single && last_frame >= 0 && now >= last_frame && now - last_frame <= 300 &&
+        source == ir.source_id && pair < ir.pair_id && view.analysis_width == rgb.image_width &&
+        view.analysis_height == rgb.image_height && nearby(boxes.front(), view.boxes->front());
+    const bool interval = continuous && rgb.progress == HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL &&
+        rgb.end_reason == HIFACE_SEARCH_END_NONE && ir.input_status == HIFACE_SEARCH_IR_NOT_EVALUATED &&
+        !ir.has_score && !ir.ir_detected_count && !rgb.has_liveness_score && !rgb.faces[0].has_similarity;
+    view.guidance = feedback.guidance;
+    if (interval && now < match_until) {
+        copyMatch(boxes.front(), view.boxes->front());
+    } else {
+        match_until = single && boxes.front().matched ? now + 500 : 0;
+    }
+    // A fresh verdict always supersedes the last one. Coalesce only repeated scores for the same ID.
+    const auto& scores = feedback.scores;
+    if (single && scores.available()) {
+        const bool changed = !continuous || reason != rgb.end_reason || rejected != feedback.rejected ||
+            scores.face_id != view.scores.face_id || !view.scores.available();
+        if (changed || now >= next_refresh) {
+            view.scores = scores;
+            pending = {};
+            next_refresh = now + 500;
+        } else {
+            pending = scores;
+        }
+        reason = rgb.end_reason;
+        rejected = feedback.rejected;
+        result_until = now + 1500;
+    } else if (!interval) {
+        view.scores = pending = {};
+        result_until = 0;
+    }
+    last_frame = single ? now : -1;
+    source = ir.source_id;
+    pair = ir.pair_id;
+    view.analysis_width = rgb.image_width;
+    view.analysis_height = rgb.image_height;
+    view.boxes = boxes.empty() ? nullptr : std::make_shared<const std::vector<Box>>(std::move(boxes));
+    advance(view, now);
+}
+
+const char* SearchOverlay::update(std::vector<Box>& boxes, const HiFaceSearchCameraResultV1& result, bool multi, int64_t now) {
+    auto next = searchBoxes(result, true, multi);
+    const bool interval = result.progress == HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL;
+    const bool detection_only = result.end_reason == HIFACE_SEARCH_END_NONE &&
+        (interval || (multi && result.progress == HIFACE_SEARCH_STAGE_SEARCHING)) && !result.has_liveness_score &&
+        std::none_of(next.begin(), next.end(), [](const Box& b) { return b.similarity.has_value(); });
+    // A hidden face can become the selected largest face. Never carry identity across that transition.
+    const bool visible = !next.empty() && next.size() == result.face_count && result.detected_count == result.face_count &&
+        (multi || result.face_count == 1);
+    const bool continuous = visible && width == result.image_width && height == result.image_height &&
+        last_frame_ms >= 0 && now >= last_frame_ms && now - last_frame_ms <= 300;
+    if (detection_only && continuous && now < score_until_ms) {
+        // Display only. Keep the original score deadline and the new detection's coordinates.
+        bool held = false;
+        for (auto& box : next) {
+            const auto* old = previousMatch(box, next, boxes);
+            if (!old) continue;
+            copyMatch(box, *old);
+            held = true;
+        }
+        if (!held) score_until_ms = 0;
+    } else {
+        score_until_ms = result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND ? now + 1000 : 0;
+    }
+    last_frame_ms = visible ? now : -1;
+    width = result.image_width; height = result.image_height;
+    boxes = std::move(next);
+    return cameraSearchStatus(result, multi);
 }
 bool FaceWorkflow::process(const CameraFrame& input) {
     if (mode_ == 'P' || importing_ || enrollment_.pending() || result_pending_) return false;
@@ -508,8 +670,7 @@ bool FaceWorkflow::process(const CameraFrame& input) {
         check(hiface_search_batch_read_v1(raw, &result), "read camera search");
         if (settings_.return_frame_jpeg && result.end_reason != HIFACE_SEARCH_END_NONE)
             search_frame_image = copySearchFrameImage(session_.handle, raw, result.frame_id);
-        boxes = searchBoxes(result, true, settings_.search_multi);
-        status = cameraSearchStatus(result, settings_.search_multi);
+        status = search_overlay.update(boxes, result, settings_.search_multi, monotonicMilliseconds());
     } else {
         std::array<HiFaceFaceV1, HIFACE_MAX_FACES> faces{};
         HiFaceFrameResultV1 result{}; result.struct_size = sizeof(result); result.faces = faces.data(); result.capacity = faces.size();
@@ -644,59 +805,82 @@ void FaceWorkflow::updateEntry(const std::string& id, const std::string& group, 
     require(!importing_, "Stop import before editing a face");
     check(hiface_search_update_metadata_v1(database_.handle, id.c_str(), group.c_str(), tag.c_str(), 0), "update face metadata"); status = "Metadata updated: " + id;
 }
-void FaceWorkflow::exportGallery(const std::string& path, const std::string& group, const std::string& tag) {
-    require(!importing_, "Stop import before exporting");
-    require(!std::filesystem::exists(path), "Export file already exists; choose a new name");
-    exportFeatureFile(database_, path, group, tag); status = "Exported HF1 JSON: " + path;
-}
-void FaceWorkflow::startImport(const std::string& path, bool images, const std::string& group) {
-    require(!importing_, "An import is already running"); stop();
-    import_entries_.clear(); import_images_.clear(); import_total = import_saved = import_failed = import_processed = 0;
-    importing_images_ = images; import_group_ = group;
-    if (images) {
+void FaceWorkflow::startImport(const std::string& path, const std::string& kind, std::vector<std::string> photos) {
+    require(!importing_, "An import is already running");
+    stop();
+    import_entries_.clear();
+    imported_photo_id.clear();
+    import_total = import_saved = import_failed = import_processed = 0;
+    if (kind == "local") {
+        require(!photos.empty() && photos.size() <= localPhotoLimit, "Choose 1 to 100 photos");
         loadModels(session_, HIFACE_LINUX_LOAD_FEATURE);
-        require(std::filesystem::is_directory(path), "Select a local image directory");
-        for (const auto& file : std::filesystem::directory_iterator(path)) if (file.is_regular_file() && imageExtension(file.path())) {
-            require(import_images_.size() < HIFACE_SEARCH_MAX_ENTRIES, "Image directory exceeds 50000 entries"); import_images_.push_back(file.path());
-        }
-        std::sort(import_images_.begin(), import_images_.end()); import_total = import_images_.size();
-    } else { import_entries_ = readFeatureFile(path); import_total = import_entries_.size(); }
-    importing_ = import_total != 0; status = importing_ ? "Import started. Stop import keeps completed batches." : "Import source is empty";
+        import_photos_ = std::move(photos);
+        import_total = import_photos_.size();
+    } else if (kind == "features") {
+        import_entries_ = readFeatureFile(path);
+        import_total = import_entries_.size();
+    } else {
+        require(kind == "images", "Unknown import source");
+        curlPath();
+        loadModels(session_, HIFACE_LINUX_LOAD_FEATURE);
+        import_total = demoImageCount;
+    }
+    importing_ = import_total != 0;
+    status = importing_ ? "Import started. Stop import keeps completed batches." : "Import source is empty";
 }
 void FaceWorkflow::stepImport() {
     if (!importing_) return;
     try {
-        if (importing_images_) {
-            GalleryEntry row; bool captured = false;
+        if (import_entries_.empty()) {
+            const bool local = !import_photos_.empty();
+            GalleryEntry row;
+            Image preview{HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, {}};
             try {
-                const auto& file = import_images_[import_processed];
-                const auto text = encodeFeature(captureEnrollmentPhoto(session_, readImage(file.c_str())));
-                row = {file.stem().string(), text.data(), import_group_, ""}; captured = true;
+                if (local) {
+                    row.id = localPhotoId(import_photos_[import_processed]);
+                    require(!row.id.empty() && row.id.size() <= HIFACE_SEARCH_MAX_TEXT_BYTES &&
+                        row.id.find_first_of("\r\n") == std::string::npos, "Invalid photo ID");
+                }
+                const auto photo = local ? readImage(import_photos_[import_processed].c_str()) : downloadDemoImage(import_processed);
+                row.feature = encodeFeature(captureFeature(session_, photo, local ? &preview.rgba : nullptr)).data();
             } catch (const DemoError& error) {
                 if (error.sdk_status_known && error.status != HIFACE_STATUS_IMAGE_NO_FACE &&
                     error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) throw;
                 ++import_failed;
             }
-            if (captured) { saveEntry(database_, row, true); FacePhotoStore(data_directory_).remove(row.id); ++import_saved; }
+            if (!row.feature.empty()) {
+                if (!local) {
+                    row.id = std::to_string(import_processed) + ".png";
+                    row.group = "image";
+                }
+                saveEntry(database_, row);
+                if (local) {
+                    FacePhotoStore(data_directory_).save(row.id, &preview);
+                    if (import_total == 1) imported_photo_id = row.id;
+                } else {
+                    FacePhotoStore(data_directory_).remove(row.id);
+                }
+                ++import_saved;
+            }
             ++import_processed;
         } else {
             const auto count = std::min<size_t>(100, import_entries_.size() - import_processed);
-            saveEntries(database_, import_entries_, import_processed, count, true);
+            saveEntries(database_, import_entries_, import_processed, count);
             for (size_t i = import_processed; i < import_processed + count; ++i) FacePhotoStore(data_directory_).remove(import_entries_[i].id);
             import_processed += count; import_saved += count;
         }
         recount();
         status = "Import " + std::to_string(import_processed) + "/" + std::to_string(import_total) + " | saved " + std::to_string(import_saved) + " | failed " + std::to_string(import_failed);
-        if (import_processed == import_total) { importing_ = false; import_entries_.clear(); import_images_.clear(); status = "Completed: " + status; }
+        if (import_processed == import_total) { importing_ = false; import_entries_.clear(); import_photos_.clear(); status = "Completed: " + status; }
     } catch (...) {
         // Each completed batch already refreshed the count. Preserve the original failure.
-        importing_ = false; import_entries_.clear(); import_images_.clear();
+        importing_ = false; import_entries_.clear(); import_photos_.clear();
         status = "Import failed; previous batches saved: " + std::to_string(import_saved); throw;
     }
 }
 void FaceWorkflow::cancelImport() {
     if (!importing_) return;
-    importing_ = false; import_entries_.clear(); import_images_.clear();
+    importing_ = false; import_entries_.clear(); import_photos_.clear();
     status = "Import stopped | saved " + std::to_string(import_saved) + " | failed " + std::to_string(import_failed); recount();
 }
 }

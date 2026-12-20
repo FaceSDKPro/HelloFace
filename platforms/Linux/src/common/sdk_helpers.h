@@ -52,7 +52,6 @@ inline const char* statusName(HiFaceStatus status) {
         case HIFACE_STATUS_BUSY: return "BUSY";
         case HIFACE_STATUS_DATABASE_ERROR: return "DATABASE_ERROR";
         case HIFACE_STATUS_NOT_FOUND: return "NOT_FOUND";
-        case HIFACE_STATUS_ALREADY_EXISTS: return "ALREADY_EXISTS";
         case HIFACE_STATUS_GALLERY_FULL: return "GALLERY_FULL";
         case HIFACE_STATUS_IMAGE_NO_FACE: return "IMAGE_NO_FACE";
         case HIFACE_STATUS_IMAGE_FACE_TOO_SMALL: return "IMAGE_FACE_TOO_SMALL";
@@ -91,6 +90,7 @@ inline void checkFrameAccess(HiFaceStatus status) {
         check(status, "check camera frame access");
 }
 
+inline constexpr char searchSuccess[] = "Search successful";
 inline const char* cameraSearchStatus(const HiFaceSearchCameraResultV1& result, bool quiet_progress = false) {
     switch (result.end_reason) {
         case HIFACE_SEARCH_END_MATCH_FOUND: return "Match found";
@@ -104,7 +104,10 @@ inline const char* cameraSearchStatus(const HiFaceSearchCameraResultV1& result, 
         case HIFACE_SEARCH_STAGE_FACE_TOO_LARGE: return "Move back a little";
         case HIFACE_SEARCH_STAGE_FACE_TOO_SMALL: return "Move closer";
         case HIFACE_SEARCH_STAGE_SEARCHING: return quiet_progress ? "" : "Searching...";
-        case HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL: return quiet_progress ? "" : "Waiting...";
+        case HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL:
+            if (!result.face_count) return "No face";
+            if (!quiet_progress && result.detected_count > 1) return "One person at a time";
+            return searchSuccess;
         default: return "No face";
     }
 }
@@ -124,10 +127,21 @@ struct CameraSearchScores {
             (!liveness_threshold || (liveness && *liveness >= *liveness_threshold));
     }
 
-    std::string caption(bool show_liveness = true, const char* max_similarity_label = "MaxSim") const {
+    std::string caption(bool show_liveness = true, const char* max_similarity_label = "MaxSim",
+                        bool compact = false) const {
+        // Fit eight complete UTF-8 characters beside both scores without modifying the ID.
+        std::string_view id = face_id;
+        if (compact && id.size() > 8) {
+            size_t end = 0;
+            for (unsigned count = 0; count < 8 && end < id.size(); ++count) {
+                ++end;
+                while (end < id.size() && (static_cast<unsigned char>(id[end]) & 0xc0) == 0x80) ++end;
+            }
+            id = id.substr(0, end);
+        }
         std::ostringstream text;
         text.imbue(std::locale::classic());
-        text << (face_id.empty() ? max_similarity_label : face_id) << '=' << std::fixed << std::setprecision(2);
+        text << (id.empty() ? max_similarity_label : id) << '=' << std::fixed << std::setprecision(2);
         if (similarity) text << *similarity;
         else text << "—";
         if (show_liveness) {

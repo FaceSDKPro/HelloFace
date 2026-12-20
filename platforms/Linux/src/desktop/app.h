@@ -25,7 +25,7 @@ struct Command {
 inline bool writesData(const Command& command) {
     const auto& type=command.type;
     return type=="confirm-enrollment" || type=="settings" || type=="metadata" || type=="delete" ||
-        type=="import" || type=="export" || type=="mirror" || type=="capture-reference" ||
+        type=="import" || type=="import-photo" || type=="mirror" || type=="capture-reference" ||
         type=="reference" || type=="clear-reference" || type=="uvc-save-settings";
 }
 // UI reads published snapshots; mutable SDK/database state stays on the workflow thread.
@@ -62,7 +62,7 @@ struct ViewState {
     bool flow_result_passed = false;
     std::optional<RecognitionResult> recognition_result;
     std::shared_ptr<const Image> flow_result_frame; // Shared unchanged between workflow and result card.
-    std::string duplicate_enrollment_id, result_title;
+    std::string result_title;
     std::vector<GalleryEntry> captured_faces;
     bool comparison_first_ready = false, comparison_second_ready = false;
     bool comparison_first_processing = false, comparison_second_processing = false;
@@ -91,10 +91,25 @@ struct ViewState {
     // 实时叠加层不可变；仅更新预览时共享它，不反复复制轮廓和标签。
     std::shared_ptr<const std::vector<Box>> camera_boxes;
     // Overlays carry the source time, camera generation, and preview size to reject incompatible frames.
-    int64_t overlay_frame_ms = 0;
+    int64_t overlay_frame_ms = 0, search_score_until_ms = 0;
     uint64_t overlay_capture_generation = 0;
     int overlay_preview_width = 0, overlay_preview_height = 0;
     const std::vector<Box>& liveBoxes() const { return camera_boxes ? *camera_boxes : boxes; }
+    // A slow analysis can outlive a score while the preview and its geometry are still fresh.
+    bool expireSearchScore(int64_t now) {
+        if (!camera_boxes || !search_score_until_ms || now < search_score_until_ms) return false;
+        auto pending = std::make_shared<std::vector<Box>>();
+        pending->reserve(camera_boxes->size());
+        const bool interval = status == searchSuccess;
+        if (!interval) status = settings.search_multi ? "" : "Searching...";
+        for (const auto& box : *camera_boxes) {
+            pending->push_back({box.x, box.y, box.width, box.height, interval ? "" : status});
+            pending->back().search_mark = SearchMark::Pending;
+        }
+        camera_boxes = std::move(pending);
+        search_score_until_ms = 0;
+        return true;
+    }
     // Accept overlays only while their analysis, preview, camera binding, and dimensions still agree.
     bool overlayFresh(int64_t now, int64_t preview_frame_ms, uint64_t generation, const CameraFrame* preview = nullptr) const {
         return overlay_frame_ms > 0 && now >= overlay_frame_ms && now-overlay_frame_ms <= 1200 &&

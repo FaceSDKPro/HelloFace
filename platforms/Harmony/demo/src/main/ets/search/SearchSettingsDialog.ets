@@ -1,7 +1,7 @@
 import { DemoL10n } from '../ui/DemoL10n';
 import { FaceSearchSessionConfig, FaceSearchMode } from 'hiface';
 import { DemoTheme } from '../ui/DemoTheme';
-import { createDemoFaceSearchConfig, DEMO_SUCCESS_INTERVAL_MILLIS } from './DemoFaceSearchConfig';
+import { createDemoFaceSearchConfig } from './DemoFaceSearchConfig';
 
 /**
  * Keep the settings draft independent of the camera session; cancellation writes nothing, and
@@ -22,7 +22,7 @@ export struct SearchSettingsDialog {
   @State private draftMaxFacesText: string = '3';
   @State private draftThresholdText: string = '0.80';
   @State private draftRgbThresholdText: string = '0.90';
-  @State private draftIntervalText: string = `${DEMO_SUCCESS_INTERVAL_MILLIS}`;
+  @State private draftIntervalText: string = `${this.initialConfig.searchIntervalMillis}`;
   @State private draftTimeoutText: string = '3000';
   @State private searchSettingsError: string = '';
 
@@ -79,8 +79,8 @@ export struct SearchSettingsDialog {
                 DemoL10n.text("0.80–0.99，默认 0.90。数值越高，活体要求越严格。"),
                 (value: string): void => { this.draftRgbThresholdText = value; }, InputType.NUMBER_DECIMAL)
             }
-            this.SearchField(DemoL10n.text("成功后的间隔"), this.draftIntervalText,
-              DemoL10n.text("0–3000 毫秒，默认 0；匹配成功后等待，不控制帧率。"),
+            this.SearchField(DemoL10n.text("匹配成功后的间隔"), this.draftIntervalText,
+              DemoL10n.text("范围200-5000毫秒，默认200毫秒。"),
               (value: string): void => { this.draftIntervalText = value; })
             this.SearchField(DemoL10n.text("每轮搜索超时"), this.draftTimeoutText, DemoL10n.text("1000–3000 毫秒；超时后开始下一轮。"),
               (value: string): void => { this.draftTimeoutText = value; })
@@ -143,8 +143,8 @@ export struct SearchSettingsDialog {
   }
 
   private commitSearchSettingsDraft(): void {
-    if (![this.draftThresholdText, this.draftIntervalText, this.draftTimeoutText,
-      this.draftMaxFacesText].every((value: string): boolean => /^\d+(\.\d+)?$/.test(value.trim()))) {
+    if (!/^-?\d+$/.test(this.draftIntervalText.trim()) ||
+      ![this.draftThresholdText, this.draftTimeoutText, this.draftMaxFacesText].every((value: string): boolean => /^\d+(\.\d+)?$/.test(value.trim()))) {
       this.searchSettingsError = DemoL10n.text("请输入有效数字");
       return;
     }

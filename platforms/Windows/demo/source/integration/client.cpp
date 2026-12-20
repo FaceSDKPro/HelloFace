@@ -171,13 +171,14 @@ void Client::configureSearch(const SearchOptions& options) {
     if (!std::isfinite(options.threshold) || options.threshold < .75f || options.threshold > .85f
         || !(options.rgb_liveness_threshold >= HIFACE_SEARCH_RGB_LIVENESS_MIN
              && options.rgb_liveness_threshold <= HIFACE_SEARCH_RGB_LIVENESS_MAX)
-        || options.max_faces < 1 || options.max_faces > 5 || options.interval_ms > 3000
+        || options.max_faces < 1 || options.max_faces > 5
         || options.timeout_ms < 1000 || options.timeout_ms > 3000 || (options.multi_face && options.liveness)
         || options.group.size() > HIFACE_SEARCH_MAX_TEXT_BYTES || options.tag.size() > HIFACE_SEARCH_MAX_TEXT_BYTES
         || options.group.find('\0') != std::string::npos || options.tag.find('\0') != std::string::npos)
-        throw std::runtime_error("Search: threshold .75-.85, RGB liveness .80-.99, max faces 1-5, interval 0-3000 ms, timeout 1000-3000 ms; M:N disables liveness");
+        throw std::runtime_error("Search: threshold .75-.85, RGB liveness .80-.99, max faces 1-5, timeout 1000-3000 ms. M:N disables liveness");
     if (flow_active_) throw std::runtime_error("Cancel the active camera flow before changing search settings");
     auto next = options;
+    next.interval_ms = std::clamp<uint32_t>(options.interval_ms, 200, 5000);
     if (!search_enabled_ || search_paused_) {
         search_ = std::move(next);
         return;
@@ -233,10 +234,6 @@ void Client::configureDetection(uint32_t max_faces, bool detailed) {
     detection_max_ = max_faces; detailed_ = detailed;
 }
 void Client::beginFlow(const FlowOptions& options) {
-    beginFlow(options, std::nullopt);
-}
-
-void Client::beginFlow(const FlowOptions& options, const std::optional<FaceResultEncryption>& encryption) {
     if (flow_active_) throw std::runtime_error("A camera flow is already running; cancel it first");
     Feature reference{};
     ClearFeature clear{reference};
@@ -248,11 +245,8 @@ void Client::beginFlow(const FlowOptions& options, const std::optional<FaceResul
         load(HIFACE_MODEL_SILENT_LIVENESS_S); load(HIFACE_MODEL_SILENT_LIVENESS_M);
     }
     check(hiface_session_search_stop_v1(session_), "stop search for flow");
-    const auto now = nowMilliseconds();
-    const auto status = hiface_session_face_flow_start_with_media_v1(session_, &config, now,
-        encryption ? encryption->sessionId.data() : nullptr, encryption ? encryption->sessionId.size() : 0,
-        encryption ? encryption->encryptionKey.data() : nullptr, encryption ? encryption->encryptionKey.size() : 0,
-        encryption ? encryption->site.data() : nullptr, encryption ? encryption->site.size() : 0, options.recordVideo);
+    const auto status = hiface_session_face_flow_start_with_media_v1(
+        session_, &config, nowMilliseconds(), options.recordVideo);
     if (status != HIFACE_STATUS_OK) {
         try { startSearch(); } catch (...) {}
         check(status, "start camera flow");
@@ -316,12 +310,11 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     Feature feature{};
     ClearFeature clear{feature};
     completed.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, std::vector<uint8_t>(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
-    std::array<char, HIFACE_RESULT_ENVELOPE_BUFFER_BYTES> envelope{};
     HiFaceFlowMediaV1 media{};
     auto release = std::unique_ptr<HiFaceFlowMediaV1, decltype(&hiface_flow_media_release_v1)>(&media, hiface_flow_media_release_v1);
     auto status = hiface_session_face_flow_copy_result_with_media_v1(
         session_, &completed.metadata, feature.data(), feature.size(),
-        completed.preview.rgba.data(), completed.preview.rgba.size(), envelope.data(), envelope.size(), &media);
+        completed.preview.rgba.data(), completed.preview.rgba.size(), &media);
     const auto mode = flow_mode_;
     // JPEG 是五端统一的照片结果；仅旧活体/验证显示路径还需 RGBA，录入不重复保留整帧。
     if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE && (!current || current()))
@@ -334,7 +327,6 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     startSearch();
     update.flow_active = false;
     if (current && !current()) { update.cancelled = true; return; }
-    if (envelope[0] != '\0') completed.resultEnvelope.emplace(envelope.data());
     if (media.jpeg_size) {
         completed.frameJpeg.assign(media.jpeg, media.jpeg + media.jpeg_size);
         completed.frameWidth = media.width;
@@ -394,6 +386,7 @@ FrameUpdate Client::process(const CameraFrame& input, const std::function<bool()
     HiFaceSearchCameraResultV1 result{}; result.struct_size = sizeof(result);
     check(hiface_search_batch_read_v1(raw, &result), "read camera search");
     update.frame_id = result.frame_id;
+    update.detected_count = result.detected_count;
     if (search_.return_frame_jpeg && result.end_reason != HIFACE_SEARCH_END_NONE && (!current || current())) {
         const auto image = hiface_session_search_copy_jpeg_v1(session_, raw, receiveSearchImage, &update);
         check(frameAccessStatus(image), "check search frame access");
@@ -488,14 +481,14 @@ std::vector<ImageFaceCapture> Client::captureFaces(const Image& image, uint32_t 
     }
     return result;
 }
-void Client::insertFeature(const std::string& id, const Feature& feature) {
+void Client::saveFeature(const std::string& id, const Feature& feature) {
     if (id.empty() || id.size() > HIFACE_SEARCH_MAX_TEXT_BYTES || id.find('\0') != std::string::npos)
         throw std::invalid_argument("Invalid face ID");
     const auto text = encodeFeature(feature);
     HiFaceSearchFeatureEntryV1 entry{sizeof(entry), id.c_str(), "", "", text.c_str(),
         HIFACE_FEATURE_TEXT_LENGTH, 0, HIFACE_FEATURE_SPACE_ID};
     const HiFaceSearchFeatureEntryV1* entries[] = {&entry};
-    check(hiface_search_insert_v1(database_, entries, 1), "insert person");
+    check(hiface_search_upsert_v1(database_, entries, 1), "save person");
 }
 std::vector<std::pair<std::string, float>> Client::query(const Feature& feature) {
     HiFaceSearchResultsHandle raw = nullptr;

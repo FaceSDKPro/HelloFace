@@ -1,6 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# HiFace Windows SDK · 0.8.41
+# HiFace Windows SDK · 0.8.50
 
 
 ## Quick start
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](../examples/model_consumer.cpp) loads the built-in CPU models and runs detection on a blank image. It prints `Built-in CPU models and blank RGBA detection passed without external model files` on success. The example build copies the DLLs next to the executable.
 
-For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.41 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
+For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.50 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
 
 ## API reference
 
@@ -56,6 +56,8 @@ Include `<hiface/hiface_result_envelope.h>`. Camera enrollment, liveness, and ve
 Feature capacity is measured in `HIFACE_FACE_FEATURE_DIMENSION` float elements; preview capacity is `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` bytes. To omit previews, pass `NULL/0`. Strict single-face enrollment uses the multi-face API with capacity 10 and requires one returned face with status `OK`; largest-face capture does not reject multi-person photos.
 
 ### Liveness and 1:1 verification
+
+Comparing two existing face features requires only the feature and comparison grant. Camera verification also requires capture. Enabling passive liveness or requesting any action requires RGB liveness. Actions alone do not turn on passive liveness.
 
 When you enable `FlowOptions::recordVideo` or `record_video`, delete recordings promptly after use. After each successful save, the Demo deletes recordings in its dedicated folder that were last modified more than 31 days ago. Your app is responsible for deleting any copies it saves elsewhere.
 
@@ -103,9 +105,11 @@ The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Stan
 
 ### Face library and search
 
-Open a database with `hiface_search_open_v1` and save records with `hiface_search_upsert_v1`. Saving the same Face ID updates that record. Save at most 1,000 records per batch.
+Saving face features and searching require both the feature and search grants. Camera search works without capture. Extracting faces from a photo before searching also requires capture. To search without liveness, set `need_liveness=0` or `SearchOptions.liveness=false` in C++. Passive RGB checks require RGB liveness.
 
-A write that increases the library size beyond 50,000 records returns `HIFACE_STATUS_GALLERY_FULL` and rolls back the entire batch. Existing larger libraries still support search and updates to existing IDs, subject to any explicit license quota. Each upsert batch commits or rolls back as a whole; the last duplicate ID wins. Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid. Metadata updates preserve a field for `NULL` and clear it for empty.
+Open the library with `hiface_search_open_v1` and save 1–1,000 records per batch with `hiface_search_upsert_v1`. Saving an existing Face ID replaces its feature, timestamp, group and tag. A `NULL` group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits.
+
+A write that increases the library size beyond 50,000 records returns `HIFACE_STATUS_GALLERY_FULL` and rolls back the entire batch. Existing larger libraries still support search and updates to existing IDs, subject to any explicit license quota. Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid.
 
 `hiface_search_delete_features_v1` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `hiface_search_delete_by_group_v1` requires an exact, nonempty group name. `hiface_search_clear_all_v1` removes all records in the current library and keeps the connection open. Each call is atomic and reports the number of records removed through `out_deleted`.
 
@@ -113,13 +117,39 @@ C capture produces floating-point features. Before saving, use `hiface_feature_e
 
 **Face records and filters**
 
-| Parameter | Range and suggested value | Purpose |
+| Field | UTF-8 length and default | Purpose |
 |---|---|---|
-| Face ID (`face_id`) | Required; 1–1024 UTF-8 bytes, followed by a NUL terminator | Application-assigned record ID for saving, updating or reading a record by ID. It is not a group or tag filter. |
-| `group` | Optional; at most 1024 bytes (UTF-8) | The record's group. Queries match it exactly; `NULL` or empty means any group. |
-| `tag` | Optional; at most 1024 bytes (UTF-8) | An application-defined label. Queries match it exactly; `NULL` or empty means any tag. |
+| Face ID (`face_id`) | Required, 1–1024 UTF-8 bytes | A case-sensitive ID assigned by your app and unique across the library. Reusing it in another group updates the same record. |
+| `group` | Optional, at most 1024 bytes (UTF-8), empty by default | A group such as `building-A`. Queries match it exactly. Use `NULL` or an empty string for any group. |
+| `tag` | Optional, at most 1024 bytes (UTF-8), empty by default | A label such as `staff`. Queries match it exactly. Use `NULL` or an empty string for any tag. |
+| `extra` | Optional, at most 1024 UTF-8 bytes, empty on new records by default | Application text, such as an employee ID (`staff-001`), a nickname (`Lin`) or a JSON string. It has no effect on filtering, similarity scores or ranking. |
+
+Each field has its own **1024-byte UTF-8 limit**. Use valid UTF-8 without embedded NULs. For example, a three-byte character repeated 341 times uses 1023 bytes. A 342nd copy exceeds the limit. The SDK rejects oversized input without truncating it. The trailing NUL of a C string is excluded from the limit. Check for embedded NULs before passing the string to C.
 
 When both filters are supplied, both must match. With neither filter, search the whole library.
+
+**Saving, updating and reading `extra`**
+
+To store both an employee ID and a nickname, serialize them as a JSON string such as `{"staffId":"staff-001","nickname":"Lin"}` (40 UTF-8 bytes). The 1024-byte limit applies to the entire string, including keys, quotes, punctuation and spaces. For UTF-8 text with no embedded NULs, use `strlen(extra)` in C or `size()` on a C++ `std::string`.
+
+The SDK treats `extra` as plain text. To change just the nickname, parse the current value in your app and write back the complete updated JSON string.
+
+`hiface_search_upsert_v1` omits `extra`. To write it, call `hiface_search_upsert_with_extra_v1` with an `extras` array of `count` strings in record order.
+
+Pass `NULL` for the array or an individual element to keep the existing value. A new record defaults to an empty string. Pass `""` to clear it. For repeated IDs in a batch, the last explicitly supplied `extra` string wins, including `""`.
+
+Pass at least one of `group`, `tag` or `extra` to `hiface_search_update_metadata_with_extra_v1`. Use `NULL` to keep a field and `""` to clear it. This example updates `extra` on an existing record and sets its timestamp to the current time. The feature, group and tag stay unchanged.
+
+```c
+HiFaceStatus status = hiface_search_update_metadata_with_extra_v1(
+    database, "face-001", NULL, NULL, "staff-001", 0);
+```
+
+Check that `status` is `HIFACE_STATUS_OK`.
+
+Use `hiface_search_results_get_with_extra_v1` for ID lookups, paginated lists and feature search hits. On success, `*out_extra` points to text owned by the results, or an empty string if unset. Copy the text before calling `hiface_search_results_destroy_v1` if you need to keep it. Live camera results omit `extra`. Call `hiface_search_get_v1` with the matched Face ID to fetch the current record.
+
+In Windows C++, `Database::save` uses `Person::extra`. Use `std::nullopt` to omit the value and `""` to clear it. To change only this field, call `database.updateExtra("face-001", "staff-001")`. Read `person.extra` after `get` or `list`, and `match.entry.extra` after a feature search.
 
 **Query by an existing feature (`hiface_search_query_v1`)**
 
@@ -138,10 +168,18 @@ Start continuous search with `hiface_session_search_start_v1`. Use one monotonic
 | `return_frame_jpeg` | Defaults to `0` | Set to `1` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
 | `threshold` | Required; 0.75–0.85 inclusive; suggested 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
 | `max_faces` | 1–5; start with 3 for multi-face search | Limits faces per frame in multi-face mode. Single-face mode selects the largest face. |
-| `interval_ms` | 0–3,000 ms; suggested 0 | Wait after a match before the next search. |
+| `interval_ms` | 200–5,000 ms, default 200 ms | Only a successful match delays the next search. Detection continues. Values below 200, including 0, become 200. Values above 5,000 become 5,000. |
 | `timeout_ms` | 1,000–3,000 ms; suggested 3,000 | Per-round time budget from the first selected face. |
 
+**How to recognize a new match**
+
+Only `HIFACE_SEARCH_END_MATCH_FOUND` starts the interval after a match. In multi-face mode, check `threshold_passed` for each face. A match for one person does not identify everyone in the frame.
+
+For example, set `interval_ms` to `5000`. Keep submitting frames after a match so detection continues. A frame marked `HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL` has no new lookup result. Do not use it to record another check-in or grant access again. Search resumes on the next eligible frame after the interval.
+
 Continue with resolve, complete and read only after prepare succeeds with a non-null batch. Destroy any created batch even if a later step fails. `end_reason == HIFACE_SEARCH_END_NONE` means the round is still running; do not accept from a provisional score. `image_width` and `image_height` are detection dimensions, while JPEG callback dimensions describe the output image; scale overlays accordingly.
+
+`detected_count` counts all detections before face selection. `face_count` counts the returned boxes. The C++ sample exposes these as `FrameUpdate::detected_count` and `faces.size()`. The Demo keeps a confirmed score visible for up to one second while the same face moves. It stops carrying scores across frames when some detections are hidden or the boxes cannot be paired uniquely. Only use a fresh SDK result to confirm an identity.
 
 With liveness enabled, search asks the user to move back if the face box exceeds 70% of the oriented frame width or height. Searches without liveness retain their existing size rules. In C++, use `SearchOptions.rgb_liveness_threshold` and `SearchOptions.return_frame_jpeg`.
 

@@ -1,9 +1,10 @@
+import Combine
 import Foundation
 
 // Host-only SDK value stubs: the script compiles the real Demo state source on macOS.
 //
 // 仅供宿主测试的 SDK 值类型桩；脚本在 macOS 编译真实 Demo 状态源码。
-struct FaceBounds {
+struct FaceBounds: Equatable {
     let x: Float
     let y: Float
     let width: Float
@@ -39,6 +40,17 @@ struct FaceSearchOverlayStateTests {
     static func main() {
         // Load the command-line language override before Foundation first reads the system locale.
         precondition(UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first == "en")
+        for (stage, count, multi, expected) in [
+            (FaceSearchStage.successInterval, 1, false, "Search successful"),
+            (.successInterval, 2, false, "One person at a time"),
+            (.successInterval, 2, true, "Search successful"),
+            (.waitingForFace, 0, false, "Face the camera"),
+            (.searching, 1, false, "Searching")
+        ] {
+            let progress = FaceSearchProgress(stage: stage, detectedCount: count, selectedCount: multi ? count : min(1, count))
+            let guidance = FaceSearchPresentation.guidance(for: progress, multi: multi)
+            precondition(guidance.title == expected && guidance.hint == nil)
+        }
         let a = FaceBounds(x: 20, y: 30, width: 100, height: 100)
         let b = FaceBounds(x: 25, y: 30, width: 100, height: 100)
         let pending = FaceSearchFace(bounds: a, thresholdPassed: false, similarity: nil, faceID: nil)
@@ -100,6 +112,67 @@ struct FaceSearchOverlayStateTests {
         precondition(bestCard.bestMatchCaption(includeLiveness: false) == "best-person=0.95")
         bestCard.expire(now: 1)
         precondition(bestCard.bestMatchCaption(includeLiveness: true) == nil)
+
+        // Replay one second at 20 detections/s with five matching samples and a moving box.
+        let display = FaceSearchOverlayDisplay()
+        var drawings = 0, cards = 0
+        let observation = display.objectWillChange.sink { drawings += 1 }
+        defer { observation.cancel() }
+        var live = FaceSearchOverlayState()
+        for i in 0..<20 {
+            let time = Double(i) * 0.05
+            let bounds = FaceBounds(x: a.x + Float(i), y: a.y, width: a.width, height: a.height)
+            let sample = i.isMultiple(of: 4)
+            let face = FaceSearchFace(bounds: bounds, thresholdPassed: sample,
+                                      similarity: sample ? 0.94 : nil, faceID: sample ? "A" : nil)
+            let current = frame(UInt64(i + 1), [face])
+            live.accept(current, now: time)
+            if sample {
+                live.complete(FaceSearchResult(endReason: .matchFound, livenessScore: 0.97,
+                                               frame: current), now: time)
+            }
+            if live.cardChanged(from: display.state) { cards += 1 }
+            display.update(live)
+            precondition(display.state.frame?.faces[0].bounds == bounds)
+            precondition(display.state.box(at: 0).color == .matched)
+        }
+        precondition(drawings == 20 && cards == 1)
+        let summary = live.card(includeLiveness: true)
+        precondition(summary.caption == "A=0.94, Liveness=0.97" && summary.results.count == 1)
+        let stationary = FaceSearchFace(bounds: display.state.frame!.faces[0].bounds,
+                                        thresholdPassed: false, similarity: nil, faceID: nil)
+        live.accept(frame(21, [stationary]), now: 1)
+        display.update(live)
+        precondition(drawings == 20 && display.state.newestFrameID == 21)
+        precondition(live.expire(now: 1.8) && live.cardChanged(from: display.state))
+        display.update(live)
+        precondition(drawings == 21 && display.state.card(includeLiveness: true).caption == nil)
+        precondition(live.expire(now: 2.2))
+        display.update(live)
+        precondition(drawings == 22 && !display.state.hasVisibleFaces)
+        print("Moving search: 20 exact positions, 20 green boxes, one card. Stationary frame skipped, score and box expired.")
+
+        // A different identity, a rejected sample or a broken association invalidates the prior card.
+        let first = frame(23, [matched])
+        live.accept(first, now: 3)
+        live.complete(FaceSearchResult(endReason: .matchFound, livenessScore: 0.97, frame: first), now: 3)
+        display.update(live)
+        let replacement = frame(24, [longFace])
+        live.accept(replacement, now: 3.2)
+        live.complete(FaceSearchResult(endReason: .matchFound, livenessScore: 0.97, frame: replacement), now: 3.2)
+        precondition(live.cardChanged(from: display.state))
+        precondition(live.card(includeLiveness: false).caption == longID + "=0.98")
+        display.update(live)
+        let failed = frame(25, [pending])
+        live.accept(failed, now: 3.4)
+        live.complete(FaceSearchResult(endReason: .spoofDetected, livenessScore: 0.32, frame: failed), now: 3.4)
+        precondition(live.cardChanged(from: display.state))
+        display.update(live)
+        precondition(!live.complete(FaceSearchResult(endReason: .matchFound, livenessScore: 0.99,
+                                                     frame: replacement), now: 3.45))
+        precondition(live.card(includeLiveness: true).caption == "MaxSim=—, Liveness=0.32")
+        live.accept(frame(26, [pending]), now: 3.8)
+        precondition(live.cardChanged(from: display.state) && live.card(includeLiveness: true).results.isEmpty)
 
         var idle = FaceSearchOverlayState()
         for id in UInt64(1)...10_000 {

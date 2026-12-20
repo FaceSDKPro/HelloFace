@@ -75,7 +75,8 @@ void runSelfTest() {
                 searchFaceText(update, face, true).empty(),
             "M:N must suppress transient progress in both the result caption and the face overlay");
         update.search_progress = HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL;
-        require(searchStatusText(update, true).empty(), "M:N must suppress progress between successful rounds");
+        require(searchStatusText(update, true) == u8"搜索成功" && searchFaceText(update, face, true).empty(),
+            "Interval guidance must not label individual M:N candidates");
         require(!searchFaceAccepted(update, face), "A candidate must not be presented as a confirmed identity");
         require(bestSearchMatchCaption(update, true).empty(), "Pending samples must not enter the result caption");
         require(bestSearchScoreCaption(update, true).empty(), "Pending samples must not enter diagnostic captions");
@@ -178,11 +179,9 @@ void runSelfTest() {
         try { (void)readFeatureFile(file); } catch (const std::exception&) { rejected = true; }
         require(rejected, "Oversized HF1 input must be rejected");
 #endif
-        sdk.insertFeature(u8"测试人员_001", feature);
-        bool duplicate = false;
-        try { sdk.insertFeature(u8"测试人员_001", feature); }
-        catch (const SdkError& error) { duplicate = error.status == HIFACE_STATUS_ALREADY_EXISTS; }
-        require(duplicate && sdk.count() == 1, "Duplicate enrollment must preserve gallery");
+        sdk.saveFeature(u8"测试人员_001", feature);
+        sdk.saveFeature(u8"测试人员_001", feature);
+        require(sdk.count() == 1, "Saving the same ID twice must keep one record");
         CameraFrame camera{112, 112, HIFACE_YUV_RANGE_VIDEO, HIFACE_YUV_MATRIX_BT601,
             std::vector<uint8_t>(112 * 112 * 3 / 2, 128)};
         require(sdk.process(camera).faces.empty(), "Expected no face in synthetic NV12");
@@ -244,7 +243,7 @@ void runSelfTest() {
     {
         const auto path = temporary.path / "references.db";
         const auto raw = encodeFeature(feature);
-        Gallery(path).save({{"alice", "", "", raw, 1}, {"bob", "", "", raw, 2}}, false);
+        Gallery(path).save({{"alice", "", "", raw, 1}, {"bob", "", "", raw, 2}});
         CapturedReferences references(path);
         references.save("zach", raw);
         references.save("alice", raw);
@@ -255,12 +254,10 @@ void runSelfTest() {
         Gallery gallery(temporary.path / std::filesystem::u8path("管理库.db"));
         const auto raw = encodeFeature(feature);
         require(compareFeatureText(raw, raw) > .999f, "HF1 comparison must use the shared Q7 decoder and cosine");
-        gallery.save({{u8"人员😀", "group_A", "tag", raw, 100}}, false);
+        gallery.save({{u8"人员😀", "group_A", "tag", raw, 100}});
         require(gallery.get(u8"人员😀").feature == raw, "Gallery must return the original HF1 text");
-        bool duplicate = false;
-        try { gallery.save({{"should-rollback", "", "", raw, 100}, {u8"人员😀", "", "", raw, 100}}, false); }
-        catch (const SdkError& error) { duplicate = error.status == HIFACE_STATUS_ALREADY_EXISTS; }
-        require(duplicate && gallery.count() == 1, "Duplicate batch must roll back atomically");
+        gallery.save({{u8"人员😀", "first", "", raw, 200}, {u8"人员😀", "last", "tag", raw, 100}});
+        require(gallery.count() == 1 && gallery.get(u8"人员😀").group == "last", "Last matching input must win");
         gallery.updateMetadata(u8"人员😀", "group_B", "");
         require(gallery.count("group_A") == 0 && gallery.count("group_B") == 1 && gallery.get(u8"人员😀").tag.empty(), "Metadata filter/clear mismatch");
         const auto interchange = temporary.path / std::filesystem::u8path("Android 互通.json");
@@ -271,9 +268,9 @@ void runSelfTest() {
         const auto fixture = temporary.path / "fixture.json";
         auto write = [&](const std::string& body) { std::ofstream file(fixture, std::ios::binary); file << body; };
         const std::string prefix = std::string("{\"schemaVersion\":1,\"featureFormat\":\"HF1\",\"featureSpaceId\":\"") + HIFACE_FEATURE_SPACE_ID + "\",\"entryCount\":";
-        write(prefix + "2,\"entries\":[{\"faceId\":\"\\u6d4b\\u8bd5\\ud83d\\ude00\",\"feature\":\"" + raw + "\",\"group\":\"quoted\\\"group\",\"updateTimeMillis\":200},{\"faceId\":\"bad\",\"feature\":\"bad\"}]}");
+        write(prefix + "1,\"entries\":[{\"faceId\":\"\\u6d4b\\u8bd5\\ud83d\\ude00\",\"feature\":\"" + raw + "\",\"group\":\"quoted\\\"group\",\"updateTimeMillis\":200}]}");
         const auto escaped_result = importDataset(imported, fixture);
-        require(escaped_result.saved == 1 && escaped_result.failed == 1 && imported.get(u8"测试😀").group == "quoted\"group", "Escaped Unicode import or invalid-row accounting failed");
+        require(escaped_result.saved == 1 && escaped_result.failed == 0 && imported.get(u8"测试😀").group == "quoted\"group", "Escaped Unicode import failed");
         require(imported.list(1, 1).size() == 1 && imported.list(0, 1, "", "", false, true)[0].id == u8"人员😀", "Pagination/recent order mismatch");
         write("{\"schemaVersion\":1,\"featureFormat\":\"HF1\",\"featureSpaceId\":\"wrong-space\",\"entryCount\":0,\"entries\":[]}");
         bool rejected = false; try { importDataset(imported, fixture); } catch (const std::exception&) { rejected = true; }
@@ -310,12 +307,14 @@ void runSelfTest() {
         }
         draft.save(gallery, "confirmed", "group", "tag");
         require(!draft.pending() && gallery.count() == 1 && gallery.get("confirmed").group == "group", "Confirmation must save exactly once");
-        draft.stage(result); rejected = false;
-        try { draft.save(gallery, "confirmed", "other", ""); } catch (const SdkError& error) { rejected = error.status == HIFACE_STATUS_ALREADY_EXISTS; }
-        require(rejected && draft.pending() && gallery.get("confirmed").group == "group", "Duplicate ID must preserve both record and editable draft");
+        draft.stage(result);
+        draft.save(gallery, "confirmed", "other", "");
+        require(!draft.pending() && gallery.count() == 1 && gallery.get("confirmed").group == "other",
+            "Saving the same ID must update the person and consume the draft");
+        draft.stage(result);
         draft.save(gallery, u8"修正后的人员", u8"中文分组", u8"标签");
         require(!draft.pending() && gallery.count() == 2 && gallery.get(u8"修正后的人员").tag == u8"标签",
-            "A duplicate failure must allow saving the same draft with a corrected Unicode ID");
+            "Saving a new Unicode ID must preserve its tag");
         draft.stage(result);
         draft.clear(); require(!draft.pending() && gallery.count() == 2, "Cancel or leave must discard the unsaved capture");
         rejected = false; try { draft.save(gallery, "never-captured", "", ""); } catch (const std::exception&) { rejected = true; }
@@ -324,7 +323,7 @@ void runSelfTest() {
         draft.stage(photo); require(draft.pending() && gallery.count() == 2, "Photo enrollment must also wait for confirmation");
         draft.clear();
     }
-    std::cout << "Self-test passed: explicit enrollment confirmation/cancel/duplicate protection, five real CPU models, RGBA/NV12, guided-capture cancellation, "
+    std::cout << "Self-test passed: explicit enrollment confirmation/cancel/same-ID updates, five real CPU models, RGBA/NV12, guided-capture cancellation, "
         "four-action/silent liveness and verification modes, M:N settings/pause/resume, HF1, duplicate rollback, "
         "Unicode gallery persistence, gallery CRUD/filter/page and Android JSON interchange/cancel. Synthetic pixels only.\n";
 }

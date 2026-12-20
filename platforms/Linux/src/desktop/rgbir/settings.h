@@ -16,7 +16,7 @@ struct RgbIrSettings {
     int rgb_rotation = 0, ir_rotation = 0;
     float ir_threshold = rgbir_default_ir_threshold, similarity = .8f;
     bool return_frame_jpeg = false;
-    uint32_t interval_ms = 0, timeout_ms = 3000;
+    uint32_t interval_ms = 200, timeout_ms = 3000;
 
     bool hasDevices() const { return !rgb_device.empty() && !ir_device.empty(); }
 };

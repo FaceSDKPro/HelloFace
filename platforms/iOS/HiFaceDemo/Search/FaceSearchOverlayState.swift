@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import HiFace
 
@@ -9,6 +10,7 @@ import HiFace
 ///
 /// 与 Android Demo 一致：检测框保留 1.2 秒，评分保留 1 秒；只有连续 300 毫秒内
 /// 双向唯一且不拥挤的框才能借用旧评分。借用仅影响绘制，不是身份跟踪。
+@MainActor
 struct FaceSearchOverlayState {
     /// Visual pending/unmatched/matched category for a search box, independent of persistent identity
     /// state.
@@ -21,22 +23,28 @@ struct FaceSearchOverlayState {
     /// Text and color presentation for one search box, with optional score caption.
     ///
     /// 一个搜索框的文字与颜色展示，可附带分数说明。
-    struct Box {
+    struct Box: Equatable {
         let color: BoxColor
         let title: String
         let details: String
         var caption: String? = nil
     }
 
+    struct Card: Equatable {
+        var hasVisibleFaces = false
+        var caption: String?
+        var results: [Box] = []
+    }
+
     /// Held score tied to its face, source frame, and expiry. Final-result and liveness flags prevent
     /// intermediate callbacks from replacing completed display state.
     ///
     /// 与人脸、来源帧和过期时间绑定的暂存分数；终态及活体标志防止中间回调覆盖已完成展示状态。
-    private struct Score {
+    @MainActor
+    private final class Score {
         let face: FaceSearchFace
         let frameID: UInt64
         let deadline: TimeInterval
-        let box: Box
         let finalResult: Bool
         let livenessRejected: Bool
         let livenessScore: Float?
@@ -49,6 +57,10 @@ struct FaceSearchOverlayState {
             self.finalResult = finalResult
             self.livenessRejected = livenessRejected
             self.livenessScore = livenessScore
+        }
+
+        // A provisional score can be replaced by the final one before the first draw.
+        private(set) lazy var box: Box = {
             let faceID = !livenessRejected && face.thresholdPassed ? face.faceID : nil
             // Only an actual lookup score can establish mismatch; low scores remain in SDK results.
             //
@@ -65,14 +77,10 @@ struct FaceSearchOverlayState {
             let color: BoxColor = livenessRejected ? .unmatched
                 : face.thresholdPassed && !finalResult ? .pending
                 : face.thresholdPassed ? .matched : .unmatched
-            // Reuse formatted text throughout a score's lifetime instead of formatting floats on every Canvas
-            // draw.
-            //
-            // 评分生命周期内复用文案，不在每次 Canvas 绘制时重复格式化浮点数。
-            box = Box(color: color, title: title, details: details.joined(separator: " · "),
-                      caption: faceID != nil
-                        ? FaceSearchOverlayState.matchCaption(face: face, liveness: livenessScore) : nil)
-        }
+            return Box(color: color, title: title, details: details.joined(separator: " · "),
+                       caption: faceID != nil
+                           ? FaceSearchOverlayState.matchCaption(face: face, liveness: livenessScore) : nil)
+        }()
     }
 
     private(set) var frame: FaceSearchFrame?
@@ -90,6 +98,36 @@ struct FaceSearchOverlayState {
     private var associationEnabled = true
 
     var hasVisibleFaces: Bool { frame?.faces.isEmpty == false }
+
+    // Compare only what Canvas draws. Frame IDs and expiry still advance for stationary faces.
+    func drawsSameBoxes(as other: Self) -> Bool {
+        guard let frame, let previous = other.frame else { return !hasVisibleFaces && !other.hasVisibleFaces }
+        return frame.imageWidth == previous.imageWidth && frame.imageHeight == previous.imageHeight
+            && frame.faces.count == previous.faces.count && frame.faces.indices.allSatisfy {
+                frame.faces[$0].bounds == previous.faces[$0].bounds
+                    && (scores[$0] === other.scores[$0] || box(at: $0) == other.box(at: $0))
+            }
+    }
+
+    // Compare confirmed samples in display order. A new position alone never rebuilds the card.
+    func cardChanged(from other: Self) -> Bool {
+        if hasVisibleFaces != other.hasVisibleFaces || scores.count != other.scores.count { return true }
+        return scores.indices.contains { index in
+            let current = scores[index], old = other.scores[index]
+            if current === old { return false }
+            guard current?.finalResult == true || old?.finalResult == true else { return false }
+            return current?.finalResult != old?.finalResult || current?.livenessRejected != old?.livenessRejected
+                || current?.face.faceID != old?.face.faceID || current?.face.similarity != old?.face.similarity
+                || current?.livenessScore != old?.livenessScore
+        }
+    }
+
+    func card(includeLiveness: Bool) -> Card {
+        let results = confirmedResults
+        guard !results.isEmpty else { return Card(hasVisibleFaces: hasVisibleFaces) }
+        let text = bestScoreCaption(includeLiveness: includeLiveness) ?? results.map(\.title).joined(separator: " · ")
+        return Card(hasVisibleFaces: true, caption: text, results: results)
+    }
 
     // The card shares box expiry and confirmation; full IDs never come from an unrelated last result.
     //
@@ -123,19 +161,21 @@ struct FaceSearchOverlayState {
             if best == nil || similarity > best!.face.similarity! { best = value }
         }
         guard let best else { return nil }
-        return Self.matchCaption(face: best.face, liveness: includeLiveness ? best.livenessScore : nil)
+        if includeLiveness || best.livenessScore == nil { return best.box.caption }
+        return Self.matchCaption(face: best.face, liveness: nil)
     }
 
     func bestScoreCaption(includeLiveness: Bool,
-                          maxSimilarityLabel: String = DemoL10n.text("最相似")) -> String? {
+                          maxSimilarityLabel: String? = nil) -> String? {
         if let matched = bestMatchCaption(includeLiveness: includeLiveness) { return matched }
-        if let rejected = scores.compactMap({ $0 }).first(where: { $0.finalResult && $0.livenessRejected }) {
+        let maxSimilarityLabel = maxSimilarityLabel ?? DemoL10n.text("最相似")
+        let confirmed = scores.lazy.compactMap { $0 }.filter(\.finalResult)
+        if let rejected = confirmed.first(where: \.livenessRejected) {
             guard includeLiveness, let live = rejected.livenessScore, live.isFinite else { return nil }
             return maxSimilarityLabel + String(format: "=—, Liveness=%.2f", locale: Locale(identifier: "en_US_POSIX"), live)
         }
-        let best = scores.compactMap { $0 }.filter {
-            $0.finalResult && $0.face.similarity?.isFinite == true
-        }.max { $0.face.similarity! < $1.face.similarity! }
+        let best = confirmed.filter { $0.face.similarity?.isFinite == true }
+            .max { $0.face.similarity! < $1.face.similarity! }
         guard let best else { return nil }
         let locale = Locale(identifier: "en_US_POSIX")
         var text = maxSimilarityLabel + String(format: "=%.2f", locale: locale, best.face.similarity!)
@@ -350,6 +390,18 @@ struct FaceSearchOverlayState {
         let intersection = width * height
         let union = a.width * a.height + b.width * b.height - intersection
         return union > 0 ? intersection / union : 0
+    }
+}
+
+/// Only the Canvas observes per-frame motion. The camera screen observes the result card.
+final class FaceSearchOverlayDisplay: ObservableObject {
+    let objectWillChange = ObservableObjectPublisher()
+    @MainActor private(set) var state = FaceSearchOverlayState()
+
+    @MainActor
+    func update(_ next: FaceSearchOverlayState) {
+        if !next.drawsSameBoxes(as: state) { objectWillChange.send() }
+        state = next
     }
 }
 

@@ -103,7 +103,6 @@ public enum HiFaceErrorCode : Swift.Int, Swift.Sendable, Swift.CaseIterable {
   case notFound
   case databaseError
   case resourceExhausted
-  case alreadyExists
   case galleryFull
   case licenseUnavailable
   case licenseExpired
@@ -219,7 +218,6 @@ public struct FaceFlowResult : Swift.Sendable, Swift.Equatable {
   public let feature: Swift.String?
   public let livenessScore: Swift.Float?
   public let similarity: Swift.Float?
-  public let resultEnvelope: Swift.String?
   public let videoMP4: Foundation.Data?
   public let frameJPEG: Foundation.Data?
   public let frameWidth: Swift.Int
@@ -244,13 +242,6 @@ public enum FaceFlowStage : Swift.Sendable, Swift.Equatable {
   public var hashValue: Swift.Int {
     get
   }
-}
-public struct FaceResultEncryption : Swift.Sendable, Swift.Equatable {
-  public let sessionId: Swift.String
-  public let encryptionKey: Swift.String
-  public let site: Swift.String
-  public init(sessionId: Swift.String, encryptionKey: Swift.String, site: Swift.String)
-  public static func == (a: HiFace.FaceResultEncryption, b: HiFace.FaceResultEncryption) -> Swift.Bool
 }
 public struct HiFaceCameraFrame : @unchecked Swift.Sendable {
   public static var maximumLongSidePixels: Swift.Int {
@@ -378,13 +369,11 @@ public struct FaceLivenessConfiguration : Swift.Sendable, Swift.Equatable {
   public let actionTimeoutMilliseconds: Swift.Int64
   public let faceAcquisitionTimeoutMilliseconds: Swift.Int64
   public let allowsMultipleFaces: Swift.Bool
-  public let resultEncryption: HiFace.FaceResultEncryption?
   public let recordVideo: Swift.Bool
   public var hasActions: Swift.Bool {
     get
   }
-  public init(actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false) throws
-  public init(actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false, resultEncryption: HiFace.FaceResultEncryption? = nil, recordVideo: Swift.Bool = false) throws
+  public init(actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false, recordVideo: Swift.Bool = false) throws
   public static let `default`: HiFace.FaceLivenessConfiguration
   public static func == (a: HiFace.FaceLivenessConfiguration, b: HiFace.FaceLivenessConfiguration) -> Swift.Bool
 }
@@ -431,9 +420,11 @@ public struct FaceSearchConfiguration : Swift.Sendable, Swift.Equatable {
 }
 @_hasMissingDesignatedInitializers public actor FaceSearchDatabase {
   public func saveFeature(faceID: Swift.String, feature: Swift.String, updateTimeMilliseconds: Swift.Int64 = 0, tag: Swift.String = "", group: Swift.String = "") throws
+  public func saveFeature(faceID: Swift.String, feature: Swift.String, updateTimeMilliseconds: Swift.Int64 = 0, tag: Swift.String = "", group: Swift.String = "", extra: Swift.String?) throws
   public func saveFeatures(_ entries: [HiFace.FaceSearchFeatureEntry]) throws
   public func contains(faceID: Swift.String) throws -> Swift.Bool
   public func updateMetadata(faceID: Swift.String, group: Swift.String? = nil, tag: Swift.String? = nil, updateTimeMilliseconds: Swift.Int64 = 0) throws
+  public func updateMetadata(faceID: Swift.String, group: Swift.String? = nil, tag: Swift.String? = nil, updateTimeMilliseconds: Swift.Int64 = 0, extra: Swift.String?) throws
   public func entry(faceID: Swift.String) throws -> HiFace.FaceSearchEntry
   public func entries(group: Swift.String? = nil, tag: Swift.String? = nil, offset: Swift.Int = 0, limit: Swift.Int = 100) throws -> [HiFace.FaceSearchMetadata]
   public func recentEntries(group: Swift.String? = nil, tag: Swift.String? = nil, offset: Swift.Int = 0, limit: Swift.Int = 100) throws -> [HiFace.FaceSearchMetadata]
@@ -468,11 +459,13 @@ public struct FaceSearchEntry : Swift.Sendable, Swift.Equatable {
   public let faceID: Swift.String
   public let tag: Swift.String
   public let group: Swift.String
+  public let extra: Swift.String
   public let feature: Swift.String
   public let featureSpaceID: Swift.String
   public let metadata: HiFace.FaceSearchMetadata
   public let updateTimeMilliseconds: Swift.Int64
   public init(faceID: Swift.String, feature: Swift.String, updateTimeMilliseconds: Swift.Int64 = 0, tag: Swift.String = "", group: Swift.String = "", featureSpaceID: Swift.String = FaceFeatureFormat.featureSpaceID) throws
+  public init(faceID: Swift.String, feature: Swift.String, updateTimeMilliseconds: Swift.Int64 = 0, tag: Swift.String = "", group: Swift.String = "", featureSpaceID: Swift.String = FaceFeatureFormat.featureSpaceID, extra: Swift.String) throws
   public static func == (a: HiFace.FaceSearchEntry, b: HiFace.FaceSearchEntry) -> Swift.Bool
 }
 public struct FaceSearchFace : Swift.Sendable, Swift.Equatable {
@@ -490,8 +483,10 @@ public struct FaceSearchFeatureEntry : Swift.Sendable, Swift.Equatable {
   public let featureSpaceID: Swift.String
   public let tag: Swift.String
   public let group: Swift.String
+  public let extra: Swift.String?
   public let updateTimeMilliseconds: Swift.Int64
   public init(faceID: Swift.String, feature: Swift.String, updateTimeMilliseconds: Swift.Int64 = 0, tag: Swift.String = "", group: Swift.String = "", featureSpaceID: Swift.String = FaceFeatureFormat.featureSpaceID) throws
+  public init(faceID: Swift.String, feature: Swift.String, updateTimeMilliseconds: Swift.Int64 = 0, tag: Swift.String = "", group: Swift.String = "", featureSpaceID: Swift.String = FaceFeatureFormat.featureSpaceID, extra: Swift.String?) throws
   public static func == (a: HiFace.FaceSearchFeatureEntry, b: HiFace.FaceSearchFeatureEntry) -> Swift.Bool
 }
 public struct FaceSearchFrame : Swift.Sendable, Swift.Equatable {
@@ -510,8 +505,10 @@ public struct FaceSearchMetadata : Swift.Sendable, Swift.Equatable {
   public let faceID: Swift.String
   public let tag: Swift.String
   public let group: Swift.String
+  public let extra: Swift.String
   public let updateTimeMilliseconds: Swift.Int64
   public init(faceID: Swift.String, updateTimeMilliseconds: Swift.Int64 = 0, tag: Swift.String = "", group: Swift.String = "") throws
+  public init(faceID: Swift.String, updateTimeMilliseconds: Swift.Int64 = 0, tag: Swift.String = "", group: Swift.String = "", extra: Swift.String) throws
   public static func == (a: HiFace.FaceSearchMetadata, b: HiFace.FaceSearchMetadata) -> Swift.Bool
 }
 public enum FaceSearchMode : Swift.Sendable, Swift.Equatable, Swift.Hashable {
@@ -556,7 +553,7 @@ public struct FaceSearchSessionConfiguration : Swift.Sendable, Swift.Equatable {
   public let searchIntervalMilliseconds: Swift.Int
   public let searchTimeoutMilliseconds: Swift.Int
   public let maxFacesPerFrame: Swift.Int
-  public init(mode: HiFace.FaceSearchMode = .singleFace, group: Swift.String? = nil, tag: Swift.String? = nil, needsLiveness: Swift.Bool? = nil, threshold: Swift.Float = 0.80, rgbLivenessThreshold: Swift.Float = 0.90, returnFrameJPEG: Swift.Bool = false, searchIntervalMilliseconds: Swift.Int = 0, searchTimeoutMilliseconds: Swift.Int = 3_000, maxFacesPerFrame: Swift.Int = 3) throws
+  public init(mode: HiFace.FaceSearchMode = .singleFace, group: Swift.String? = nil, tag: Swift.String? = nil, needsLiveness: Swift.Bool? = nil, threshold: Swift.Float = 0.80, rgbLivenessThreshold: Swift.Float = 0.90, returnFrameJPEG: Swift.Bool = false, searchIntervalMilliseconds: Swift.Int = 200, searchTimeoutMilliseconds: Swift.Int = 3_000, maxFacesPerFrame: Swift.Int = 3) throws
   public static let `default`: HiFace.FaceSearchSessionConfiguration
   public static func == (a: HiFace.FaceSearchSessionConfiguration, b: HiFace.FaceSearchSessionConfiguration) -> Swift.Bool
 }
@@ -585,10 +582,8 @@ public struct FaceVerificationConfiguration : Swift.Sendable, Swift.Equatable {
   public let actionTimeoutMilliseconds: Swift.Int64
   public let faceAcquisitionTimeoutMilliseconds: Swift.Int64
   public let allowsMultipleFaces: Swift.Bool
-  public let resultEncryption: HiFace.FaceResultEncryption?
   public let recordVideo: Swift.Bool
-  public init(referenceFeature: Swift.String, threshold: Swift.Float? = nil, requiresSilentLiveness: Swift.Bool = false, actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false) throws
-  public init(referenceFeature: Swift.String, threshold: Swift.Float? = nil, requiresSilentLiveness: Swift.Bool = false, actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false, resultEncryption: HiFace.FaceResultEncryption? = nil, recordVideo: Swift.Bool = false) throws
+  public init(referenceFeature: Swift.String, threshold: Swift.Float? = nil, requiresSilentLiveness: Swift.Bool = false, actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false, recordVideo: Swift.Bool = false) throws
   public static func == (a: HiFace.FaceVerificationConfiguration, b: HiFace.FaceVerificationConfiguration) -> Swift.Bool
 }
 extension HiFace.HiFaceAccessMode : Swift.Equatable {}

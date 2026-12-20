@@ -9,6 +9,10 @@ Target-device desktop, fonts, USB camera and recognition acceptance remains pend
 
 Face Recognition offers direct 1:1 verification from the enrolled portraits and a separate **Start liveness check** button. Set liveness options directly in each card. Verification lets you toggle passive liveness, and independent liveness always uses it. Use **Action liveness** to select actions for each mode. Each launch uses that card’s choices. Both flows require a single face in view. 1:1 verification uses a fixed similarity threshold of 0.80. Capture, enrollment, verification and liveness previews show guidance above the circle. The verification result shows the selected Face ID. Both flows show the latest result at the top of Face Recognition. Retry an available result to repeat the same check. Confirmed captures save a private portrait; older references without photos show a placeholder. On Face Recognition, select Add from Album on the left to open the file picker directly, or Use Camera on the right for guided capture. The photo must contain exactly one detected face. Review the portrait and confirm the Face ID to save. Capture new references from Face Recognition; Home has no separate capture card.
 
+In **SDK Settings**, choose the default camera, resolution, mirroring, rotation and digital zoom from 1× to 2×. A centered crop keeps the preview and recognition frames aligned. Set the match threshold, liveness and post-match interval separately on the Face Search page.A fixed board camera takes precedence over the saved selection.
+
+During the interval, the Demo shows “Search successful” without a countdown. The box turns gray when the previous score expires. When the face leaves the frame, the Demo clears the identity and score and asks the user to face the camera. Liveness rejection, multiple faces in single-face mode and camera errors take priority.
+
 ## Landscape desktop behavior
 
 Ordinary Linux desktops open a resizable landscape window (960×600 logical minimum where the screen permits); a 1280×720 monitor is not treated as a kiosk. Home has six feature entries, using three columns on wide windows, two on compact windows and a single scrollable column on narrow displays. RGB/IR search is exclusive to the embedded profile; ordinary desktop has no dual-camera card, settings or route. Camera pages keep the preview beside status/results and place actions below it. The face library uses compact ID/group/tag/updated-time columns; portrait board layouts remain available.
@@ -91,6 +95,8 @@ The optional preview path uses the board's `librga.so.2` for one-pass NV12/NV21 
 
 The prebuilt ARM64 Demo includes the T92P lighting backend; x86_64 uses external camera illumination. Both keep the normal desktop layout by default. On T92P, install the included `boards/S99zzhiface-demo` startup service and select the embedded display profile. On every boot the service runs `boards/t92p-lighting.sh prepare rgbir` to restore GPIO permissions and camera binding, even when the App starts on another page. Entering dual-camera search enables J19 infrared illumination before the first face; it stays on throughout normal search, including no-face idle, and turns off when search stops, the page closes, or a capture/lighting error terminates search. Configuration and GPIO failures are reported explicitly. The installed ARM64 executable must report `HIFACE-LIGHTING2:t92p`, `infraredOnSearchEntry: true`, and `infraredContinuous: true` with `--capabilities`. ARM64 source builds enable the board backend by default; release builds set `-DHIFACE_LINUX_T92P_LIGHTING=ON -DHIFACE_LINUX_EMBEDDED_DISPLAY=OFF` explicitly. Install and sign the final executable using the original application publisher. The SDK library does not need rebuilding.
 
+On T92P, RGB and dual-camera search use the same J3 white light. It starts off, turns on when a face is detected, stays on through brief misses and turns off after 10 seconds without a face. In dual-camera mode, a face detected only by the IR camera can also turn on J3. If no synchronized pair arrives for about 500 ms or no valid detection arrives for 1.5 seconds, J3 turns off while J19 stays on during capture. J4 stays off. The screen shows match and liveness results.
+
 Check device permissions instead of running the Demo as root. After joining the `video` group, log out fully and back in.
 
 ## Desktop workflows
@@ -128,7 +134,7 @@ Camera keys choose pages: D detection, C capture, L liveness, V verify, E enroll
 X cancel, M mirror, N reconnect, Q quit. Text inputs support UTF-8, Tab/Shift+Tab, copy/paste and Enter submit.
 Back returns to the previous page, cancelling an active photo search or confirming that an import should stop first. Esc closes a dialog/input/menu before returning. F1..F4 and Ctrl+F5 switch primary features; dialogs retain focus. Settings preserve drafts and ask before discarding changes. RGB camera search starts when its page opens. Use Menu to reconnect or Back to leave the search.
 Detection, liveness, verification and face search expose only their own feature settings. Face Recognition opens the file picker directly or starts guided capture. Both sources stage a draft. After the user confirms the preview and Face ID, the Demo saves the HF1 feature in the reference library, attempts to save the aligned portrait and returns to Face Recognition. Verification first selects a captured ID before opening its camera; an empty store asks the user to capture first. Choose Face ID changes that reference. Original HF1 text is retained without requantization. Returning from Face library to Photo Search restores the existing photo and results.
-Search enrollment stages a preview and ID/group/tag. An existing ID requires a separate Replace confirmation; keeping it preserves the draft. Capture updates an existing reference ID like Android. Batch replacement and deletion require confirmation.
+Search enrollment stages a preview and ID/group/tag. Confirming the preview replaces any record with that ID. Capture updates an existing reference ID like Android. Batch replacement and deletion require confirmation.
 In **Face Recognition**, **Action liveness** defaults to **Blink** and **Nod** for both verification and standalone liveness. You can turn it off or select other actions. Actions run in the order shown. Verification also has an independent passive-liveness switch, enabled by default. Action instructions stay above the circle until the step changes. Camera flows started from Face Recognition return their result to that page.
 Passive liveness is optional for 1:N search and off for M:N. Spoof rejection takes priority over a matching ID/score.
 
@@ -149,6 +155,15 @@ Search publishes each completed frame's boxes, identity and liveness status toge
 Searching/final-result flicker. Pending, rejected/unknown and confirmed
 matches use gray, red and green overlays; liveness rejection overrides identity similarity. Overlays expire after
 1.2 seconds without a fresh analysis result, or 0.5 seconds without preview frames, and clear on camera reconnect.
+
+**Match interval** defaults to 200 ms for RGB Face Search (1:N and M:N), including after a settings reset.
+Entered and saved values below 200 ms, including 0, become 200 ms. Values above 5,000 ms become 5,000 ms.
+After a match, detection keeps updating the boxes while the next recognition round waits.
+On detection-only frames, a uniquely associated box can keep its last confirmed color, identity and scores for
+up to one second from the original match. Moving the box never extends this deadline. A gap over 300 ms, a lost
+face, ambiguous association or a failed round clears the previous match. Use the current SDK result for business
+decisions. The held scores are for display only. RGB+IR search has separate settings.
+
 Pause stops recognition scheduling while preview stays live; resume consumes the newest frame. SDK-skipped frames
 do not count toward Recognition FPS. Preview snapshots share immutable overlays, and X11 batches adjacent frame
 edges, contour segments and landmark dots without changing their drawing order.
@@ -165,14 +180,21 @@ Photo search is whole-library Top-1 at the shared default threshold 0.80 and doe
 JPEG EXIF orientation is normalized. Oversized JPEG/PNG/BMP images are scaled to 4096 then cropped to even dimensions;
 limits are 64 MiB, 64 megapixels and 16384 pixels per edge. PPM retains a 4096 edge limit.
 
-**Import synthetic features (10k) uses reviewed demonstration data, not enrolled real users.**
+The face library menu has three actions.
+
+- **Import Local Face Photos** lets you select 1–100 images. Check the files and choose **Import**. The Demo processes each photo on the device, saves the largest face and its thumbnail, and skips unreadable photos and photos without a face. The Face ID uses the immediate folder name and the filename without its final extension. For example, `Team/Alex.front.jpg` becomes `Team_Alex.front`. If the folder name is unavailable, the Demo uses just the filename without its final extension. Matching IDs replace existing records. You can stop at any time and see the saved and failed counts.
+- **Import Face Feature Encodings** imports 10,000 bundled features offline.
+- **Import Online Face Photos** downloads 200 images after confirmation. It requires `curl` and CA certificates. Extraction runs locally.
+
+All three imports replace matching Face IDs. Stopping keeps the records already saved. Failed images are skipped.
+
+**The bundled features use reviewed demonstration data.**
 The approved samples may be random vectors or features extracted from AI-generated face images;
 random vectors generated by `generate-demo-features` use IDs `synthetic-*`, group `synthetic-demo`,
 and tag `not-a-person`, and only test import, paging and performance. Image-derived samples can be
 searched with their corresponding AI images; neither sample measures real-world recognition accuracy.
 Import your own authorized adult photos/features to verify real matches. JSON follows the Android HF1 exchange schema.
-Folder import uses filenames as IDs and skips bad/no-face images; completed batches survive cancellation.
-Export preserves original HF1 data and refuses to overwrite an existing file. SDK capacity is 50,000 records.
+The CLI export preserves original HF1 data and refuses to overwrite an existing file. SDK capacity is 50,000 records.
 Exports and saved settings/references use private file permissions (`0600`). Concurrent exports never replace
 an existing file or symbolic link. Error details can retry the current library query, selected photo,
 comparison slot or settings draft without clearing the selection.
@@ -204,9 +226,16 @@ runtime=runtimes/x86_64  # ARM64: runtimes/arm64
 ./build/hiface_demo self-test --builtin
 ```
 
-Photo enrollment, including CLI `enroll` and folder imports, requires exactly one detected face; a second face is rejected even if it is too small to extract.
+Manual photo enrollment and CLI `enroll` require exactly one detected face. A second face is rejected even if it is too small to extract.
 
-CLI enrollment/import are upserts; desktop single enrollment rejects duplicate IDs. Import commits in batches.
+Enrollment and import update matching Face IDs. For repeated IDs in a batch, the last entry supplies the feature, timestamp, group and tag. An invalid record or a write failure rolls back that batch and preserves earlier commits.
+
+For `gallery-import`, each object in `entries` can include an employee ID (`"extra": "staff-001"`) or a nickname (`"extra": "Lin"`).
+
+To import an employee ID and a nickname together, escape the quotes inside the JSON string, as in `"extra": "{\"staffId\":\"staff-001\",\"nickname\":\"Lin\"}"`. The decoded `extra` string must fit in 1024 UTF-8 bytes and contain no NUL. This example uses 40 bytes.
+
+Omitting `extra` or passing `null` preserves an existing value and defaults to an empty string for new records. Use `""` to clear it. For repeated IDs, the last explicitly supplied string wins. `gallery-export` includes `extra` in each record. See `readFeatureFile`, `saveEntries` and `exportFeatureFile` in `src/common/gallery.cpp`.
+
 `generate-demo-features OUTPUT.json` creates 10k synthetic vectors without models or personal data.
 `-DBUILD_TESTING=ON` enables integration tests; run `ctest --test-dir build --output-on-failure`.
 On native Linux, these include thread-start failure injection, synthetic camera disconnect/recovery,
@@ -242,13 +271,30 @@ Model files are protected runtime assets, not training/source models. Keep SDK/r
 [SDK support](https://github.com/FaceSDKPro/HelloFace/issues).
 
 SDK Settings automatically saves resolution presets, mirror and camera rotation (whole-UI rotation in embedded mode). Exact dimensions, FPS and video format are in the expandable Advanced video settings section; use Apply changes for typed values. These preferences do not change workflow settings. Detection, guided capture and enrollment accept a photo through their Menu; selecting it closes the live camera.
-Enrollment first captures a preview, then requires an ID and explicit confirmation. Duplicate search IDs require another replacement confirmation and retain the editable draft when declined; retake, cancellation or leaving discards it. Enrollment does not replace the verification reference.
-Select either photo slot to add or replace its image. Compare uses the cached features once both photos are ready. The footer shows the similarity percentage and lets you copy it. A failed replacement keeps the previous preview and asks you to select another photo. Face library uses a compact table in wide desktop windows and cards on narrow windows or embedded displays with per-record Edit and Delete actions, a single exact-ID query, and 100-row batches appended while scrolling or dragging. Clearing a query restores the list; metadata dialogs support the on-screen keyboard and retry after errors. Add face opens enrollment. The Tools menu contains refresh, confirmed imports and HF1 exchange. Refresh keeps the active Face ID filter. Back from exchange returns to the list, and JSON export includes the full library. Portrait image search uses a large photo with a horizontal result strip.
+Enrollment first captures a preview, then requires an ID and explicit confirmation. Saving replaces an existing ID. Retaking, cancelling or leaving discards the draft. Enrollment does not replace the verification reference.
+Select either photo slot to add or replace its image. Compare uses the cached features once both photos are ready. The footer shows the similarity percentage and lets you copy it. A failed replacement keeps the previous preview and asks you to select another photo. Face library uses a compact table in wide desktop windows and cards on narrow windows or embedded displays with per-record Edit and Delete actions, a single exact-ID query, and 100-row batches appended while scrolling or dragging. Clearing a query restores the list; metadata dialogs support the on-screen keyboard and retry after errors. Add face opens enrollment. Open the menu to import demo data or up to 100 local photos. Portrait image search uses a large photo with a horizontal result strip.
 Pending enrollment pauses analysis. Page changes discard old images/search results, and changing the reference clears unrelated previews.
 
-The embedded RGB/IR page uses the public paired-search API in SDK 0.8.8. Set
+The embedded RGB/IR page uses the SDK's public paired-search API. Set
 `HIFACE_DISPLAY_MODE=embedded`, select distinct RGB and IR devices and rotations
 in its Settings, then start search. The ordinary desktop remains landscape and
-RGB-only. A fresh pair and a current IR pass are required for every match;
-missing frames, multiple faces and geometric misalignment do not use RGB fallback.
+RGB-only. Dual-camera search shows a Face ID only when identity matching and IR
+liveness both pass on the same fresh pair. The RGB preview uses the same boxes as
+regular search, with 10% extra width on each side for display. Gray means pending.
+Red indicates a mismatch or rejected liveness. A green box shows up to eight
+characters of the Face ID, similarity and the IR score for that pair.
+
+The dual-camera match interval defaults to 200 ms. Reset restores 200 ms. For both new and saved settings, values below 200 ms are raised to 200 ms and values above 5000 ms are capped at 5000 ms.
+
+During the interval, a single continuously detected face can keep its green box and label at the
+latest position for up to 500 ms from the match. A gap over 300 ms, a large jump, a missing or additional face,
+or an invalid pair clears the previous match. The result card shows the latest repeated score at most once every
+500 ms and updates immediately when the ID or verdict changes. Scores expire after 1.5 seconds without another
+score. Detection-only frames never extend either deadline. Retained results have no effect on IR liveness
+or illumination.
+
+An IR rejection shows only the liveness
+score. Missing frames, multiple faces and geometric misalignment never trigger
+RGB fallback. The page clears previous results after about 500 ms without a
+synchronized pair or 1.5 seconds without a fresh detection result.
 Camera calibration and target-hardware acceptance remain required.

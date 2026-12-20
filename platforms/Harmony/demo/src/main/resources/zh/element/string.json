@@ -17,14 +17,6 @@
       "value": "用于演示宿主通过 CameraKit 采集人脸分析帧"
     },
     {
-      "name": "search_import_features",
-      "value": "导入1万条人脸特征"
-    },
-    {
-      "name": "search_import_images",
-      "value": "导入1千张人脸图片"
-    },
-    {
       "name": "demo_147a97d224b0",
       "value": "低 · {0} × {1}"
     },
@@ -65,16 +57,8 @@
       "value": "0.75–0.85，数值越高，匹配要求越严格。"
     },
     {
-      "name": "demo_c7b8865d54b9",
-      "value": "0–3000 ms，默认 0；匹配成功后等待，不控制帧率。"
-    },
-    {
-      "name": "demo_77fd2a70b71d",
-      "value": "0–3000 毫秒，默认 0；匹配成功后等待的时间。"
-    },
-    {
-      "name": "demo_630560291d37",
-      "value": "0–3000 毫秒，默认 0；匹配成功后等待，不控制帧率。"
+      "name": "demo_6604a1132321",
+      "value": "范围200-5000毫秒，默认200毫秒。"
     },
     {
       "name": "demo_3dd59e6d18b6",
@@ -129,10 +113,6 @@
       "value": "Face ID"
     },
     {
-      "name": "demo_36082d31ac5a",
-      "value": "Face ID “{0}” 已存在，替换为本次采集？"
-    },
-    {
       "name": "demo_6dd1d3afec05",
       "value": "Face ID 与特征保存失败"
     },
@@ -143,10 +123,6 @@
     {
       "name": "demo_1ac4df78590a",
       "value": "Face ID 与特征已保存到 Demo"
-    },
-    {
-      "name": "demo_3f85ac882046",
-      "value": "Face ID 已存在"
     },
     {
       "name": "demo_5c04a6f0e7b3",
@@ -745,20 +721,28 @@
       "value": "实时检测已开启"
     },
     {
-      "name": "demo_e105ecdf5b50",
-      "value": "导入 1 万条内置 HF1 特征，覆盖同 Face ID 记录。"
+      "name": "demo_f322f6a65b0d",
+      "value": "导入网络人脸图"
     },
     {
-      "name": "demo_f5a636d3f4fe",
-      "value": "导入1万条人脸特征"
+      "name": "demo_4b822b0e0443",
+      "value": "导入本地人脸图"
     },
     {
-      "name": "demo_93c1002c4c3c",
-      "value": "导入1千张人脸图片"
+      "name": "demo_f18498e1c035",
+      "value": "本批图片的文件夹名（可选）"
     },
     {
-      "name": "demo_5d549419fa57",
-      "value": "导入内置的 1 万条 HF1 特征，覆盖同 Face ID 记录。"
+      "name": "demo_54cfc36dc9d2",
+      "value": "Face ID 为文件夹名_文件名，去掉最后一个扩展名。无法获取文件夹名且未填写时只用文件名。相同 ID 将覆盖原记录。"
+    },
+    {
+      "name": "demo_d20081086c5d",
+      "value": "一次最多选择 100 张图片"
+    },
+    {
+      "name": "demo_b5a5a3414192",
+      "value": "点击查找重试，或重新进入人脸库。"
     },
     {
       "name": "demo_d613fefae300",
@@ -811,10 +795,6 @@
     {
       "name": "demo_8c2808528338",
       "value": "已加载 · {0} · 坐标校正{1}"
-    },
-    {
-      "name": "demo_caeed4cdc7de",
-      "value": "已取消覆盖"
     },
     {
       "name": "demo_56fb72a36eda",
@@ -965,12 +945,12 @@
       "value": "恢复默认参数"
     },
     {
-      "name": "demo_7ba45d8ff666",
-      "value": "成功后的间隔"
+      "name": "demo_d0927c812431",
+      "value": "匹配成功后的间隔"
     },
     {
-      "name": "demo_29a80829f157",
-      "value": "成功间隔 {0} ms"
+      "name": "demo_5fa1fa747885",
+      "value": "匹配后间隔 {0} ms"
     },
     {
       "name": "demo_7feafea5a88b",
@@ -993,12 +973,8 @@
       "value": "批量导入"
     },
     {
-      "name": "demo_d607a66a3dbb",
-      "value": "批量导入人脸图片"
-    },
-    {
-      "name": "demo_aa4e5afaed94",
-      "value": "批量导入人脸特征"
+      "name": "demo_a3d71ca9768c",
+      "value": "导入人脸特征编码"
     },
     {
       "name": "demo_e82f73f09dfa",
@@ -1245,10 +1221,6 @@
       "value": "标记与预览左右相反时开启，不影响识别。"
     },
     {
-      "name": "demo_6e2fc1ff6c5c",
-      "value": "检查失败：{0}"
-    },
-    {
       "name": "demo_06df81234774",
       "value": "检测到 {0} 个人脸，搜索匹配成功 {1} 个"
     },
@@ -1341,10 +1313,6 @@
       "value": "正在加载更多…"
     },
     {
-      "name": "demo_4b22bd7ab475",
-      "value": "正在匹配人脸库"
-    },
-    {
       "name": "demo_43f3dc12a607",
       "value": "正在启动…"
     },
@@ -1393,20 +1361,12 @@
       "value": "正在搜索"
     },
     {
-      "name": "demo_229a6480ac16",
-      "value": "正在新增搜索库记录…"
-    },
-    {
       "name": "demo_b86d4ba5f304",
       "value": "正在查找 {0}…"
     },
     {
       "name": "demo_8bbb38569df1",
       "value": "正在查询…"
-    },
-    {
-      "name": "demo_7eaf894907ae",
-      "value": "正在检查搜索库中的 faceId…"
     },
     {
       "name": "demo_177fcca1ab8a",
@@ -1419,10 +1379,6 @@
     {
       "name": "demo_744f68e32f03",
       "value": "正在生成预览，完成后确认录入"
-    },
-    {
-      "name": "demo_f5536cc82284",
-      "value": "正在覆盖搜索库记录…"
     },
     {
       "name": "demo_f9374e14ec68",
@@ -1821,28 +1777,20 @@
       "value": "确认录入信息"
     },
     {
-      "name": "demo_d788c6261163",
-      "value": "确认覆盖"
-    },
-    {
-      "name": "demo_c0f5c23fc133",
-      "value": "确认覆盖 {0} 的人脸特征和分组？"
-    },
-    {
       "name": "demo_848c0ff5c1a0",
       "value": "确认这张人脸照片？"
     },
     {
-      "name": "demo_cf365f844a6c",
-      "value": "离线导入内置的 1 万条 HF1 特征，更新同 Face ID 记录。"
+      "name": "demo_2556a7f7630b",
+      "value": "离线导入 1 万条内置人脸特征编码，覆盖相同 Face ID 的记录。"
     },
     {
       "name": "demo_9cb4f4bddc67",
       "value": "离线｜数据安全｜高效"
     },
     {
-      "name": "demo_c1e79c106b1f",
-      "value": "等待下一次搜索"
+      "name": "demo_8a755a10d221",
+      "value": "搜索成功"
     },
     {
       "name": "demo_e6ae87dff6d6",
@@ -1885,28 +1833,20 @@
       "value": "置信度 %.1f%%"
     },
     {
-      "name": "demo_61b3c566c5da",
-      "value": "联网导入 1 千张图片，每张提取最大人脸，更新同 Face ID 记录。失败图片跳过；停止时保存已完成的尾批，保留已保存数据。"
+      "name": "demo_7b02595f73a8",
+      "value": "联网导入 200 张图片，每张提取最大人脸，更新同 Face ID 记录。失败图片跳过；停止时保存已完成的尾批，保留已保存数据。"
     },
     {
-      "name": "demo_57782c6b829a",
-      "value": "联网导入 1 千张图片，覆盖同 Face ID 记录。跳过失败图片，保留已保存批次。"
+      "name": "demo_68c265f70007",
+      "value": "联网导入 200 张图片，覆盖同 Face ID 记录。跳过失败图片，保留已保存批次。"
     },
     {
-      "name": "demo_be2bd874af40",
-      "value": "联网导入 1 千张图片，覆盖同 Face ID 记录；已保存批次保留。"
+      "name": "demo_57b810435df3",
+      "value": "联网导入 200 张图片，覆盖同 Face ID 记录；已保存批次保留。"
     },
     {
       "name": "demo_6a1215198c3b",
       "value": "自动适配镜头；低档适合近距离，中档适合日常检测与活体。实际尺寸见相机页。"
-    },
-    {
-      "name": "demo_4ce4c98eb27e",
-      "value": "覆盖"
-    },
-    {
-      "name": "demo_86938b578cad",
-      "value": "覆盖搜索库记录？"
     },
     {
       "name": "demo_087669f2ca47",
@@ -1971,10 +1911,6 @@
     {
       "name": "demo_83562a5ab678",
       "value": "该 Face ID 的特征不存在"
-    },
-    {
-      "name": "demo_1d97d232d504",
-      "value": "该 ID 已存在"
     },
     {
       "name": "demo_a1765df14aa3",
@@ -2109,8 +2045,8 @@
       "value": "请输入 0.75–0.85 之间的数值"
     },
     {
-      "name": "demo_c8c131de25ab",
-      "value": "请输入 0–3000 之间的整数"
+      "name": "demo_99461068123a",
+      "value": "请输入整数毫秒数"
     },
     {
       "name": "demo_cb8865f30008",
@@ -2351,10 +2287,6 @@
     {
       "name": "demo_e61fd71a19f7",
       "value": "非同一人"
-    },
-    {
-      "name": "demo_13bfdde174b9",
-      "value": "入镜即识别"
     },
     {
       "name": "demo_c9856fa210d5",
@@ -2619,10 +2551,6 @@
     {
       "name": "demo_6c615b4052e9",
       "value": "内存或存储空间不足"
-    },
-    {
-      "name": "demo_0085c3087dd7",
-      "value": "人脸记录已存在"
     },
     {
       "name": "demo_4219eb3231b8",

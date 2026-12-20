@@ -1,6 +1,16 @@
 import Foundation
 
-enum FacePhotoStore { static func remove(faceID: String) async {} }
+struct HiFaceRGBAImage: Sendable {
+    func makeCGImage() -> Int { 1 }
+}
+struct TestPhotoCapture: Sendable {
+    let feature: String
+    let alignedFace: HiFaceRGBAImage?
+}
+enum FacePhotoStore {
+    static func remove(faceID: String) async {}
+    static func save(image: Int?, faceID: String) async {}
+}
 
 // Use matching SDK stubs with the real Demo Model to control database-open and import completion
 // ordering.
@@ -20,7 +30,7 @@ struct FaceSearchEntry: Sendable {
     }
 }
 struct HiFaceError: Error {
-    enum Code { case notFound, internalError, databaseError }
+    enum Code { case notFound, internalError, databaseError, imageNoFace, imageFaceTooSmall }
     let code: Code
     let message: String
 }
@@ -36,7 +46,13 @@ actor FaceSearchDatabase {
         return entries.dropFirst(offset).prefix(limit).map(\.metadata)
     }
     func entry(faceID: String) throws -> FaceSearchEntry {
+        if let entry = entries.first(where: { $0.faceID == faceID }) { return entry }
         throw HiFaceError(code: .notFound, message: "missing")
+    }
+    func saveFeature(faceID: String, feature: String) throws {
+        precondition(feature == "test-feature")
+        entries.removeAll { $0.faceID == faceID }
+        entries.append(FaceSearchEntry(faceID: faceID))
     }
     func delete(faceID: String) throws -> Bool { true }
     func close() { closes += 1 }
@@ -71,10 +87,17 @@ final class HiFaceSDK: @unchecked Sendable {
     @MainActor init() { Self.instances.append(self) }
     var isClosed: Bool { lock.withLock { closed } }
     static func openSearchDatabase() throws -> FaceSearchDatabase { try opener.open() }
+    func capture(_ image: HiFaceRGBAImage) async -> Result<TestPhotoCapture, HiFaceError> {
+        .success(TestPhotoCapture(feature: "test-feature", alignedFace: image))
+    }
     func close() { lock.withLock { closed = true } }
 }
 enum DemoErrorPresentation { static func message(for error: Error) -> String { (error as? HiFaceError)?.message ?? error.localizedDescription } }
-enum FaceSearchDemoImportKind { case features, images; var title: String { "import" } }
+enum FacePhotoPicker {
+    static let libraryLimit = 100
+    typealias Loader = @MainActor (FaceSearchImportControl) async -> LibraryPhoto?
+}
+enum FaceSearchDemoImportKind { case features, images, local; var title: String { "import" } }
 struct FaceSearchDemoImportSummary { let imported: Int; let failed: Int; var stopped = false }
 struct FaceSearchDemoImportProgress { let processed: Int; let total: Int; let imported: Int; let failed: Int }
 @MainActor enum FaceSearchDemoImporter {
@@ -122,7 +145,54 @@ struct FaceSearchDemoImportProgress { let processed: Int; let total: Int; let im
         try await partialImportFailure(shutdownDuringImport: true)
         try await paginationUsesTailIdentitiesAndReusesConnection()
         try await stopClearsConfirmations()
-        print("SearchLibraryModelTests passed (9 lifecycle/pagination/import regressions)")
+        try await singlePhotoImportShowsNewEntry()
+        try await multiPhotoImport()
+        print("SearchLibraryModelTests passed (11 lifecycle/pagination/import regressions)")
+    }
+
+    @MainActor static func multiPhotoImport() async throws {
+        let database = FaceSearchDatabase()
+        HiFaceSDK.opener.configure([{ database }])
+        let model = SearchLibraryModel()
+        var loaded = 0
+        let load: FacePhotoPicker.Loader = { _ in
+            loaded += 1
+            return loaded == 2 ? nil : LibraryPhoto(image: HiFaceRGBAImage(), filename: "员工.\(loaded).JPEG", suggestedName: nil)
+        }
+        model.importPhotos([])
+        precondition(!model.isWorking && model.importNotice == nil)
+        model.importPhotos(Array(repeating: load, count: 101))
+        precondition(!model.isWorking && model.importNotice != nil && loaded == 0)
+        model.importPhotos(Array(repeating: load, count: 100))
+        try await waitUntil { !model.isImporting }
+        precondition(loaded == 100 && model.query.isEmpty && Set(model.people.map(\.id)).count == 99)
+        precondition(model.importNotice?.contains("99") == true)
+        model.importPhotos([load, { control in control.stop(); return nil }, load])
+        try await waitUntil { !model.isImporting }
+        precondition(loaded == 101 && model.people.count == 100)
+        model.stop()
+    }
+
+    @MainActor static func singlePhotoImportShowsNewEntry() async throws {
+        let database = FaceSearchDatabase()
+        HiFaceSDK.opener.configure([{ database }])
+        resetImporter()
+        let model = SearchLibraryModel()
+        let photo = LibraryPhoto(image: HiFaceRGBAImage(), filename: "temporary.jpeg", suggestedName: "张三.正面")
+        precondition(photo.faceID(folder: "") == "张三.正面")
+        precondition(photo.faceID(folder: String(repeating: "名", count: 342)) == nil)
+        model.importPhotos([{ _ in photo }], folder: "研发部")
+        try await waitUntil { !model.isWorking }
+        let count = try await database.count()
+        precondition(count == 1 && model.query == "研发部_张三.正面")
+        precondition(!model.hasError && model.people.map(\.id) == [model.query])
+        precondition(HiFaceSDK.instances.count == 1 && HiFaceSDK.instances[0].isClosed)
+        let same = LibraryPhoto(image: HiFaceRGBAImage(), filename: "temporary.jpeg", suggestedName: "张三.正面.PNG")
+        model.importPhotos([{ _ in same }], folder: "研发部")
+        try await waitUntil { !model.isWorking }
+        let afterUpdate = try await database.count()
+        precondition(afterUpdate == 1 && model.query == "研发部_张三.正面")
+        model.stop()
     }
 
     @MainActor static func paginationUsesTailIdentitiesAndReusesConnection() async throws {

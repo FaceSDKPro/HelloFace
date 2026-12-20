@@ -1,18 +1,16 @@
 import Foundation
 import HiFace
 
-/// Select the reviewed feature-manifest or image-manifest demonstration import workflow.
-///
-/// 选择已审定的特征清单或图片清单演示导入流程。
 enum FaceSearchDemoImportKind: String, Identifiable, Sendable {
-    case features
-    case images
+    case features, images, local
 
     var id: String { rawValue }
     var title: String {
-        self == .features
-            ? DemoL10n.text("导入1万条人脸特征")
-            : DemoL10n.text("导入1千张人脸图片")
+        switch self {
+        case .features: DemoL10n.text("导入人脸特征编码")
+        case .images: DemoL10n.text("导入网络人脸图")
+        case .local: DemoL10n.text("导入本地人脸图")
+        }
     }
 }
 
@@ -40,10 +38,10 @@ struct FaceSearchDemoImportProgress: Sendable {
 /// test images and use a CDN for business integration.
 ///
 /// Demo Resources 专用批量导入器；数据不属于 SDK。特征按 1000 条写库，图片有界预下载、串行提取。
-/// images_1000.json 仅供演示；业务接入时替换为已获授权的人脸测试图片 URL，并使用 CDN 加速。
+/// images_200.json 仅供演示；业务接入时替换为已获授权的人脸测试图片 URL，并使用 CDN 加速。
 enum FaceSearchDemoImporter {
     private static let featureCount = 10_000
-    private static let imageCount = 1000
+    private static let imageCount = 200
     private static let featureBatchSize = 1_000
     // Keep fewer extracted image features pending before each database commit.
     private static let imageBatchSize = 100
@@ -74,7 +72,7 @@ enum FaceSearchDemoImporter {
                     feature: value.feature,
                     updateTimeMilliseconds: value.updateTimeMillis,
                     tag: value.tag,
-                    group: value.group
+                    group: value.group, extra: value.extra
                 ))
             if batch.count == featureBatchSize {
                 // saveFeatures commits the whole batch atomically. Count it only after the write succeeds.
@@ -106,7 +104,7 @@ enum FaceSearchDemoImporter {
         downloadImage: @escaping @Sendable (String) async throws -> Data = { try await download($0) },
         progress: @escaping @MainActor @Sendable (FaceSearchDemoImportProgress) -> Void
     ) async throws -> FaceSearchDemoImportSummary {
-        let manifest: ImageManifest = try decodeResource(named: "images_1000")
+        let manifest: ImageManifest = try decodeResource(named: "images_200")
         guard manifest.schemaVersion == 1,
               manifest.imageFormat == "url",
               manifest.entryCount == imageCount,
@@ -169,7 +167,7 @@ enum FaceSearchDemoImporter {
                             feature: feature,
                             updateTimeMilliseconds: value.updateTimeMillis,
                             tag: value.tag,
-                            group: value.group
+                            group: value.group, extra: value.extra
                         ))
                     case .failure:
                         failed += 1
@@ -274,13 +272,14 @@ private struct FeatureManifestEntry: Decodable, Sendable {
     let feature: String
     let group: String
     let tag: String
+    let extra: String?
     let updateTimeMillis: Int64
 
     /// Feature-manifest JSON keys mapping faceId to the Swift faceID property.
     ///
     /// 将特征清单 JSON 的 faceId 映射到 Swift faceID 属性的字段名。
     private enum CodingKeys: String, CodingKey {
-        case faceID = "faceId", feature, group, tag, updateTimeMillis
+        case faceID = "faceId", feature, group, tag, extra, updateTimeMillis
     }
 }
 
@@ -303,13 +302,14 @@ private struct ImageManifestEntry: Decodable, Sendable {
     let imageURL: String
     let group: String
     let tag: String
+    let extra: String?
     let updateTimeMillis: Int64
 
     /// Image-manifest JSON keys mapping faceId/imageUrl to the Swift property names.
     ///
     /// 将图片清单 JSON 的 faceId/imageUrl 映射到 Swift 属性名的字段名。
     private enum CodingKeys: String, CodingKey {
-        case faceID = "faceId", imageURL = "imageUrl", group, tag, updateTimeMillis
+        case faceID = "faceId", imageURL = "imageUrl", group, tag, extra, updateTimeMillis
     }
 }
 

@@ -41,7 +41,7 @@ class HeldSearchScore {
   readonly livenessScore: number | undefined;
   readonly spoofRejected: boolean;
   readonly finalResult: boolean;
-  private readonly visualValue: FaceSearchOverlayVisual;
+  private visualValue: FaceSearchOverlayVisual | undefined = undefined;
 
   constructor(face: FaceSearchFace, frameId: number, deadline: number,
     livenessScore: number | undefined = undefined, spoofRejected: boolean = false,
@@ -52,7 +52,6 @@ class HeldSearchScore {
     this.livenessScore = livenessScore;
     this.spoofRejected = spoofRejected;
     this.finalResult = finalResult;
-    this.visualValue = this.makeVisual();
   }
 
   completed(livenessScore: number | undefined, spoofRejected: boolean): HeldSearchScore {
@@ -61,7 +60,17 @@ class HeldSearchScore {
   }
 
   visual(): FaceSearchOverlayVisual {
+    // A final result may replace this provisional score before the next Canvas pass.
+    if (this.visualValue === undefined) this.visualValue = this.makeVisual();
     return this.visualValue;
+  }
+
+  reuseVisual(previous: HeldSearchScore): boolean {
+    if (this.face.faceId !== previous.face.faceId || this.face.similarity !== previous.face.similarity ||
+      this.face.thresholdPassed !== previous.face.thresholdPassed || this.spoofRejected !== previous.spoofRejected ||
+      this.livenessScore !== previous.livenessScore || this.finalResult !== previous.finalResult) return false;
+    this.visualValue = previous.visualValue;
+    return true;
   }
 
   private makeVisual(): FaceSearchOverlayVisual {
@@ -101,6 +110,9 @@ export class FaceSearchOverlayState {
     [undefined, undefined, undefined, undefined, undefined];
   private scratch: Array<HeldSearchScore | undefined> =
     [undefined, undefined, undefined, undefined, undefined];
+  private readonly reported: Array<HeldSearchScore | undefined> =
+    [undefined, undefined, undefined, undefined, undefined];
+  private reportedLiveness: boolean | undefined = undefined;
   private scoredThisFrame: number = 0;
   private newestFrameId: number = -1;
   private rejectedThrough: number = -1;
@@ -110,6 +122,21 @@ export class FaceSearchOverlayState {
   private associationEnabled: boolean = true;
 
   frame(): FaceSearchFrame | undefined { return this.displayed; }
+
+  // A moving box keeps its score. Only changes to confirmed values affect the result card.
+  consumeResultChange(includeLiveness: boolean): boolean {
+    let changed: boolean = this.reportedLiveness !== includeLiveness;
+    this.reportedLiveness = includeLiveness;
+    for (let index: number = 0; index < this.scores.length; index++) {
+      const score: HeldSearchScore | undefined = this.scores[index];
+      const current: HeldSearchScore | undefined = score?.finalResult ? score : undefined;
+      const previous: HeldSearchScore | undefined = this.reported[index];
+      if (current === previous) continue;
+      this.reported[index] = current;
+      if (current === undefined || previous === undefined || !current.reuseVisual(previous)) changed = true;
+    }
+    return changed;
+  }
 
   // Share confirmation and expiry with the overlay; never truncate a Face ID in the result card.
   //
@@ -141,11 +168,8 @@ export class FaceSearchOverlayState {
       if (best === undefined || value.face.similarity > best.face.similarity!) best = value;
     }
     if (best === undefined) return '';
-    let text: string = `${best.face.faceId!}=${best.face.similarity!.toFixed(2)}`;
-    if (includeLiveness && best.livenessScore !== undefined && Number.isFinite(best.livenessScore)) {
-      text += `, Liveness=${best.livenessScore.toFixed(2)}`;
-    }
-    return text;
+    if (includeLiveness || best.livenessScore === undefined) return best.visual().caption;
+    return `${best.face.faceId!}=${best.face.similarity!.toFixed(2)}`;
   }
 
   bestScoreCaption(includeLiveness: boolean, maxSimilarityLabel: string = DemoL10n.text("最相似")): string {
@@ -197,7 +221,8 @@ export class FaceSearchOverlayState {
     // 已超时消失的画面不能被同一帧晚到的评分回调重新显示。
     if (sameFrame && this.displayed === undefined) return expired;
     const previous: FaceSearchFrame | undefined = this.displayed;
-    const wasVisible: boolean = previous !== undefined && previous.faces.length > 0;
+    let redraw: boolean = expired || (previous?.faces.length ?? 0) !== frame.faces.length ||
+      (frame.faces.length > 0 && (frame.imageWidth !== previous?.imageWidth || frame.imageHeight !== previous?.imageHeight));
     const continuous: boolean = previous !== undefined &&
       frame.imageWidth === previous.imageWidth && frame.imageHeight === previous.imageHeight &&
       now - this.lastFrameAt <= MAX_ASSOCIATION_GAP_MILLIS;
@@ -219,6 +244,12 @@ export class FaceSearchOverlayState {
       } else {
         next[index] = old;
       }
+      if (!redraw && previous !== undefined) {
+        const before: FaceSearchBounds = previous.faces[index].bounds;
+        const after: FaceSearchBounds = face.bounds;
+        redraw = next[index] !== this.scores[index] || before.x !== after.x || before.y !== after.y ||
+          before.width !== after.width || before.height !== after.height;
+      }
     }
     if (!sameFrame) {
       this.frameDeadline = now + STALE_FRAME_MILLIS;
@@ -231,11 +262,8 @@ export class FaceSearchOverlayState {
     for (let index: number = 0; index < this.scratch.length; index += 1) {
       this.scratch[index] = undefined;
     }
-    // Empty frames still advance frameId to prevent late scores from reviving boxes, without repeatedly
-    // submitting empty Canvas draws.
-    //
-    // 空帧仍推进 frameId，防止晚到评分复活旧框，但无需不断提交空 Canvas 绘制。
-    return expired || wasVisible || frame.faces.length > 0;
+    // Stationary and empty frames still advance frame IDs and expiry without repainting.
+    return redraw;
   }
 
   complete(result: FaceSearchResult, now: number): boolean {
@@ -356,9 +384,11 @@ export class FaceSearchOverlayState {
 
   clear(): void {
     this.displayed = undefined;
+    this.reportedLiveness = undefined;
     for (let index: number = 0; index < this.scores.length; index += 1) {
       this.scores[index] = undefined;
       this.scratch[index] = undefined;
+      this.reported[index] = undefined;
     }
     this.newestFrameId = -1;
     this.rejectedThrough = -1;

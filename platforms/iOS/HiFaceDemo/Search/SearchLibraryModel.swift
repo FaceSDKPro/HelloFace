@@ -1,6 +1,30 @@
 import Foundation
 import HiFace
 import SwiftUI
+import UniformTypeIdentifiers
+
+// The picker may suggest an original name with or without a suffix. Never take the
+// directory from its temporary file representation.
+struct LibraryPhoto: Sendable {
+    let image: HiFaceRGBAImage
+    let filename: String
+    let suggestedName: String?
+
+    func faceID(folder: String) -> String? {
+        let prefix = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suggested = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = (suggested.isEmpty ? filename : suggested) as NSString
+        let ext = name.pathExtension
+        let hasExtension = suggested.isEmpty || ext.lowercased() == (filename as NSString).pathExtension.lowercased()
+            || UTType(filenameExtension: ext)?.conforms(to: .image) == true
+        let stem = (hasExtension ? name.deletingPathExtension : name as String)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = prefix.isEmpty ? stem : "\(prefix)_\(stem)"
+        guard !stem.isEmpty, id.utf8.count <= 1024,
+              id.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\\0\r\n")) == nil else { return nil }
+        return id
+    }
+}
 
 /// Sendable row metadata for library UI, without retaining an SDK feature/result handle.
 ///
@@ -21,10 +45,10 @@ struct SearchLibraryPerson: Identifiable, Sendable, Equatable {
     }
 }
 
-/// Face-library management with exact lookup, paging, deletion, and two bulk-import modes; screen
+/// Face-library management with exact lookup, paging, deletion, and imports; screen
 /// lifecycle owns connections and tasks.
 ///
-/// 人脸库管理：精确查询、滚动加载、删除和两种批量导入；连接与任务由页面生命周期管理。
+/// 人脸库管理：精确查询、滚动加载、删除和批量导入；连接与任务由页面生命周期管理。
 @MainActor
 final class SearchLibraryModel: ObservableObject {
     @Published var status = DemoL10n.text("读取中…")
@@ -110,6 +134,44 @@ final class SearchLibraryModel: ObservableObject {
         loadFirstPage()
     }
 
+    func importPhotos(_ photos: [FacePhotoPicker.Loader], folder: String = "") {
+        guard !photos.isEmpty, !isImporting else { return }
+        guard photos.count <= FacePhotoPicker.libraryLimit else {
+            importNotice = DemoL10n.text("一次最多选择 100 张图片")
+            return
+        }
+        startImport(.local, photos: photos, folder: folder)
+    }
+
+    // Load, capture and save one photo before asking the next provider for pixels.
+    private func savePhotos(_ photos: [FacePhotoPicker.Loader], folder: String, database: FaceSearchDatabase,
+                            control: FaceSearchImportControl,
+                            progress: (FaceSearchDemoImportProgress) -> Void) async throws -> (FaceSearchDemoImportSummary, String?) {
+        let sdk = HiFaceSDK()
+        defer { sdk.close() }
+        var saved = 0, processed = 0
+        var singleID: String?
+        for load in photos {
+            if control.isStopped { break }
+            if let photo = await load(control), !control.isStopped, let id = photo.faceID(folder: folder) {
+                let result = await sdk.capture(photo.image)
+                if control.isStopped { break }
+                switch result {
+                case .failure(let error):
+                    if error.code != .imageNoFace && error.code != .imageFaceTooSmall { throw error }
+                case .success(let face):
+                    try await database.saveFeature(faceID: id, feature: face.feature)
+                    saved += 1
+                    if photos.count == 1 { singleID = id }
+                    await FacePhotoStore.save(image: face.alignedFace?.makeCGImage(), faceID: id)
+                }
+            } else if control.isStopped { break }
+            processed += 1
+            progress(.init(processed: processed, total: photos.count, imported: saved, failed: processed - saved))
+        }
+        return (.init(imported: saved, failed: processed - saved, stopped: processed < photos.count), singleID)
+    }
+
     /// Prefetch when the final ten rows become visible, checking only that small window.
     ///
     /// 最后 10 条记录进入可见范围时预加载下一批，只检查这个小窗口。
@@ -192,6 +254,11 @@ final class SearchLibraryModel: ObservableObject {
     func confirmImport() {
         guard let kind = pendingImport, !isImporting else { return }
         pendingImport = nil
+        startImport(kind)
+    }
+
+    private func startImport(_ kind: FaceSearchDemoImportKind, photos: [FacePhotoPicker.Loader] = [],
+                             folder: String = "") {
         let generation = beginOperation(status: DemoL10n.text("准备{0}…", [String(describing: kind.title)]))
         let control = FaceSearchImportControl()
         importControl = control
@@ -217,6 +284,7 @@ final class SearchLibraryModel: ObservableObject {
             var saved = 0
             let message: String
             let failed: Bool
+            var singleID: String?
             do {
                 let progress: @MainActor @Sendable (FaceSearchDemoImportProgress) -> Void = { [weak self] value in
                     saved = value.imported
@@ -227,6 +295,9 @@ final class SearchLibraryModel: ObservableObject {
                 openedDatabase = database
                 let summary: FaceSearchDemoImportSummary
                 switch kind {
+                case .local:
+                    (summary, singleID) = try await savePhotos(photos, folder: folder, database: database,
+                                                               control: control, progress: progress)
                 case .features:
                     summary = try await FaceSearchDemoImporter.importFeatures(
                         database: database,
@@ -257,10 +328,16 @@ final class SearchLibraryModel: ObservableObject {
             guard isCurrent(generation) else { return }
             do {
                 if let openedDatabase, !failed || saved > 0 {
-                    let snapshot = try await Self.firstPage(database: openedDatabase)
+                    let snapshot: ListSnapshot
+                    if let singleID {
+                        snapshot = try await ListSnapshot(count: openedDatabase.count(),
+                            people: [SearchLibraryPerson(openedDatabase.entry(faceID: singleID))])
+                    } else {
+                        snapshot = try await Self.firstPage(database: openedDatabase)
+                    }
                     guard isCurrent(generation) else { return }
-                    query = ""
-                    apply(snapshot)
+                    query = singleID ?? ""
+                    apply(snapshot, lookup: singleID != nil)
                 }
                 status = message
                 hasError = failed

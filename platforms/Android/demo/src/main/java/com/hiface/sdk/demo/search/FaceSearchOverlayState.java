@@ -2,7 +2,9 @@ package com.hiface.sdk.demo.search;
 
 import com.hiface.sdk.search.FaceSearchFace;
 import com.hiface.sdk.search.FaceSearchFrame;
+import com.hiface.sdk.search.FaceSearchProgress;
 import com.hiface.sdk.search.FaceSearchResult;
+import com.hiface.sdk.search.InfraredSearchInfo;
 import java.util.Arrays;
 import java.util.List;
 
@@ -15,6 +17,7 @@ import java.util.List;
 final class FaceSearchOverlayState {
     static final long STALE_FRAME_MILLIS = 1200;
     static final long SCORE_HOLD_MILLIS = 1000;
+    static final long IR_MATCH_HOLD_MILLIS = 500;
     static final long MAX_ASSOCIATION_GAP_MILLIS = 300;
     static final int COLOR_PENDING = 0xFFA4B4C9;
     static final int COLOR_UNMATCHED = 0xFFFF3C3C;
@@ -25,6 +28,7 @@ final class FaceSearchOverlayState {
     //
     // 搜索最多选中五张脸，双缓冲避免每次检测都新建评分数组。
     private Score[] scores = new Score[5], scratch = new Score[5];
+    private final Score[] reported = new Score[5];
     // Bit i marks a fresh score already accepted for face slot i in the current frame.
     private int scoredThisFrame;
     // Track the newest accepted frame and the inclusive cutoff for incoming scores that must stay hidden.
@@ -32,6 +36,9 @@ final class FaceSearchOverlayState {
     // Monotonic times for dropping stale boxes and checking continuity with the previous frame.
     private long frameDeadline, lastFrameAt;
     private boolean associationEnabled = true;
+    private boolean infraredRequired;
+    private boolean infraredInterval;
+    private Score intervalCandidate;
     // Ignore terminal callbacks at or below the last completed frame ID.
     private long completedThrough = -1;
     private final String similarityLabel;
@@ -57,9 +64,8 @@ final class FaceSearchOverlayState {
         final FaceSearchFace face;
         final long frameId, deadline;
         final String label;
-        final String details;
-        final String caption;
-        final boolean livenessRejected;
+        private String details, caption;
+        final boolean livenessRejected, showIdentity;
         final boolean finalResult;
         final Float livenessScore;
 
@@ -71,21 +77,34 @@ final class FaceSearchOverlayState {
             this.livenessRejected = livenessRejected;
             this.finalResult = finalResult;
             this.livenessScore = livenessScore;
-            boolean matched = !livenessRejected && face.isThresholdPassed() && face.getFaceId() != null;
+            boolean pending = infraredRequired && !finalResult && face.isThresholdPassed();
+            showIdentity = !pending && !livenessRejected && face.isThresholdPassed() && face.getFaceId() != null;
             // Only a database score can establish an identity mismatch; low scores remain in SDK results.
             //
             // 只有查库给出分数，才能断言身份未匹配；低分仍保留在 SDK 结果中。
-            String identity = matched ? face.getFaceId()
+            String identity = showIdentity ? face.getFaceId()
                     : face.getSimilarity() != null ? unmatchedLabel : "";
-            label = livenessRejected ? livenessRejectedLabel : identity;
-            String similarity = matched && face.getSimilarity() != null
+            label = pending ? "" : livenessRejected ? livenessRejectedLabel : identity;
+        }
+
+        // A provisional score is often replaced before the next draw. Format only visible lines.
+        String details() {
+            if (details != null) return details;
+            String similarity = showIdentity && face.getSimilarity() != null
                     ? similarityLabel + " " + SearchUi.formatScore(face.getSimilarity()) : "";
             String liveness = livenessScore != null
                     ? livenessLabel + " " + SearchUi.formatScore(livenessScore) : "";
             details = similarity.isEmpty() ? liveness : liveness.isEmpty()
                                                         ? similarity : similarity + " · " + liveness;
-            caption = matched && face.getSimilarity() != null
-                    ? SearchUi.matchCaption(face.getFaceId(), face.getSimilarity(), livenessScore) : "";
+            return details;
+        }
+
+        String caption() {
+            if (caption == null) {
+                caption = showIdentity && face.getSimilarity() != null
+                        ? SearchUi.matchCaption(face.getFaceId(), face.getSimilarity(), livenessScore) : "";
+            }
+            return caption;
         }
     }
 
@@ -113,11 +132,28 @@ final class FaceSearchOverlayState {
     }
 
     String details(int index) {
-        return scores[index] == null ? "" : scores[index].details;
+        return scores[index] == null ? "" : scores[index].details();
     }
 
     String caption(int index) {
-        return scores[index] == null ? "" : scores[index].caption;
+        Score value = drawingScore(index);
+        return value == null ? "" : value.caption();
+    }
+
+    // Only paint may use a previous match. The current pair's scores and results stay untouched.
+    private Score drawingScore(int index) {
+        return index == 0 && infraredInterval && scores[0] == null ? intervalCandidate : scores[index];
+    }
+
+    // A moving box keeps its immutable score. Only confirmed scores, in display order, affect the card.
+    boolean consumeResultChange() {
+        boolean changed = false;
+        for (int i = 0; i < scores.length; i++) {
+            Score result = scores[i] != null && scores[i].finalResult ? scores[i] : null;
+            changed |= reported[i] != result;
+            reported[i] = result;
+        }
+        return changed;
     }
 
     // Read full, confirmed identities from the same expiring samples as the boxes.
@@ -143,8 +179,9 @@ final class FaceSearchOverlayState {
             } else {
                 text.append(unmatchedLabel);
             }
-            if (!value.details.isEmpty()) {
-                text.append('\n').append(value.details);
+            String details = value.details();
+            if (!details.isEmpty()) {
+                text.append('\n').append(details);
             }
         }
         return text.toString();
@@ -169,8 +206,8 @@ final class FaceSearchOverlayState {
         if (best == null) {
             return "";
         }
-        return SearchUi.matchCaption(best.face.getFaceId(), best.face.getSimilarity(),
-                includeLiveness ? best.livenessScore : null);
+        if (includeLiveness || best.livenessScore == null) return best.caption();
+        return SearchUi.matchCaption(best.face.getFaceId(), best.face.getSimilarity(), null);
     }
 
     String bestScoreCaption(boolean includeLiveness, String maxSimilarityLabel) {
@@ -216,7 +253,7 @@ final class FaceSearchOverlayState {
      * 无评分为灰框；活体拒绝优先红框，相似度达标的采样需终态确认后才显示绿框。
      */
     int color(int index) {
-        Score score = scores[index];
+        Score score = drawingScore(index);
         return score == null ? COLOR_PENDING : score.livenessRejected
                                                ? COLOR_UNMATCHED : score.face.isThresholdPassed() && !score.finalResult
                                                                    ? COLOR_PENDING : colorOf(score.face);
@@ -232,6 +269,7 @@ final class FaceSearchOverlayState {
             return 0;
         }
         long deadline = frameDeadline;
+        if (intervalCandidate != null) deadline = Math.min(deadline, intervalCandidate.deadline);
         for (Score score : scores) {
             if (score != null) {
                 deadline = Math.min(deadline, score.deadline);
@@ -266,6 +304,7 @@ final class FaceSearchOverlayState {
         Score[] next = scratch;
         if (!sameFrame) {
             scoredThisFrame = 0;
+            if (infraredRequired) intervalCandidate = continuous ? previousInfraredMatch(value) : null;
         }
         for (int i = 0; i < current.size(); i++) {
             // Detection and scoring callbacks for the same SDK frame have identical face order and coordinates, so
@@ -276,12 +315,14 @@ final class FaceSearchOverlayState {
                                            ? associate(current, i, displayed.getFaces()) : -1;
             Score old = previous < 0 ? null : scores[previous];
             FaceSearchFace face = current.get(i);
-            if (face.getSimilarity() != null && value.getFrameId() > rejectedThrough) {
+            if (face.getSimilarity() != null && value.getFrameId() > rejectedThrough
+                    && (!infraredRequired || value.getInfrared() != null && value.getInfrared().isPassed())) {
                 // Duplicate scoring callbacks must not extend a score's display lifetime.
                 //
                 // 重复的评分回调不能延长本次评分的显示期限。
+                long hold = infraredRequired && face.isThresholdPassed() ? IR_MATCH_HOLD_MILLIS : SCORE_HOLD_MILLIS;
                 next[i] = (scoredThisFrame & (1 << i)) != 0 ? old
-                        : new Score(face, value.getFrameId(), now + SCORE_HOLD_MILLIS, null, false, false);
+                        : new Score(face, value.getFrameId(), now + hold, null, false, false);
                 scoredThisFrame |= 1 << i;
             } else {
                 next[i] = old;
@@ -320,6 +361,26 @@ final class FaceSearchOverlayState {
         }
         completedThrough = frameId;
         boolean rejected = result.getEndReason() == FaceSearchResult.EndReason.SPOOF_DETECTED;
+        Float liveness;
+        if (infraredRequired) {
+            if (frameId != newestFrameId || frameId <= rejectedThrough) return;
+            InfraredSearchInfo ir = frame.getInfrared(), current = displayed.getInfrared();
+            if (ir == null || current == null || ir.getSourceId() != current.getSourceId()
+                    || ir.getPairId() != current.getPairId() || frame.getFaces().size() != 1
+                    || displayed.getFaces().size() != 1) {
+                rejectScoresThrough(frameId);
+                return;
+            }
+            rejected |= ir.getStatus() == InfraredSearchInfo.Status.REJECTED;
+            if (!rejected && (!ir.isPassed() || (frame.getFaces().get(0).isThresholdPassed()
+                    && SearchUi.confirmedInfraredMatch(result) == null))) {
+                rejectScoresThrough(frameId);
+                return;
+            }
+            liveness = ir.getRealScore();
+        } else {
+            liveness = result.getLivenessScore();
+        }
         boolean matched = false;
         for (FaceSearchFace face : frame.getFaces()) {
             matched |= face.isThresholdPassed();
@@ -349,7 +410,7 @@ final class FaceSearchOverlayState {
                 //
                 // 可补全已经沿用到新坐标的同一份评分，但不能延长原来的显示期限。
                 scores[i] = new Score(score.face, frameId, score.deadline,
-                        result.getLivenessScore(), rejected, true);
+                        liveness, rejected, true);
                 updated = true;
             }
         }
@@ -357,7 +418,7 @@ final class FaceSearchOverlayState {
         if (rejected && !updated && frameId == newestFrameId && (scoredThisFrame & 1) == 0
                 && frame.getFaces().size() == 1 && displayed.getFaces().size() == 1) {
             scores[0] = new Score(frame.getFaces().get(0), frameId,
-                    now + SCORE_HOLD_MILLIS, result.getLivenessScore(), true, true);
+                    now + SCORE_HOLD_MILLIS, liveness, true, true);
             scoredThisFrame |= 1;
         }
         // Keep this exact frame's negative outcome visible after old positive scores are invalidated.
@@ -369,10 +430,35 @@ final class FaceSearchOverlayState {
                 FaceSearchFace face = frame.getFaces().get(i);
                 if (scores[i] == null && !face.isThresholdPassed()) {
                     scores[i] = new Score(face, frameId, now + SCORE_HOLD_MILLIS,
-                            result.getLivenessScore(), false, true);
+                            liveness, false, true);
                 }
             }
         }
+    }
+
+    void requireInfrared() {
+        infraredRequired = true;
+        setAssociationEnabled(false);
+    }
+
+    // The SDK delivers a frame first and reports progress only when the stage or counts change.
+    void infraredProgress(FaceSearchProgress progress) {
+        infraredInterval = progress.getStage() == FaceSearchProgress.Stage.SUCCESS_INTERVAL
+                && progress.getDetectedCount() == 1 && progress.getSelectedCount() == 1;
+        if (!infraredInterval) intervalCandidate = null;
+    }
+
+    private Score previousInfraredMatch(FaceSearchFrame frame) {
+        Score prior = drawingScore(0);
+        if (prior == null || !prior.finalResult || !prior.showIdentity || prior.livenessScore == null
+                || displayed.getFaces().size() != 1 || frame.getFaces().size() != 1) return null;
+        InfraredSearchInfo old = displayed.getInfrared(), ir = frame.getInfrared();
+        FaceSearchFace face = frame.getFaces().get(0);
+        if (old == null || ir == null || ir.getSourceId() != old.getSourceId() || ir.getPairId() <= old.getPairId()
+                || ir.getStatus() != InfraredSearchInfo.Status.NOT_EVALUATED || ir.getRealScore() != null
+                || ir.getDetectedCount() != 0 || face.getSimilarity() != null
+                || !near(face.getBounds(), displayed.getFaces().get(0).getBounds())) return null;
+        return prior;
     }
 
     /**
@@ -382,7 +468,7 @@ final class FaceSearchOverlayState {
      * 单人模式检出多人时看不到未选中的框，关闭关联以免把最大脸切换误认为同一个人。
      */
     boolean setAssociationEnabled(boolean enabled) {
-        if (associationEnabled == enabled) {
+        if (associationEnabled == enabled || (infraredRequired && enabled)) {
             return false;
         }
         associationEnabled = enabled;
@@ -403,6 +489,7 @@ final class FaceSearchOverlayState {
      */
     void rejectScoresThrough(long frameId) {
         rejectedThrough = Math.max(rejectedThrough, frameId);
+        if (intervalCandidate != null && intervalCandidate.frameId <= rejectedThrough) intervalCandidate = null;
         for (int i = 0; i < scores.length; i++) {
             if (scores[i] != null && scores[i].frameId <= rejectedThrough) {
                 scores[i] = null;
@@ -420,10 +507,15 @@ final class FaceSearchOverlayState {
             boolean changed = hasVisibleFaces();
             displayed = null;
             Arrays.fill(scores, null);
+            intervalCandidate = null;
             frameDeadline = 0;
             return changed;
         } else {
             boolean changed = false;
+            if (intervalCandidate != null && now >= intervalCandidate.deadline) {
+                intervalCandidate = null;
+                changed = true;
+            }
             for (int i = 0; i < scores.length; i++) {
                 if (scores[i] != null && now >= scores[i].deadline) {
                     scores[i] = null;
@@ -441,6 +533,8 @@ final class FaceSearchOverlayState {
      */
     void clear() {
         displayed = null;
+        infraredInterval = false;
+        intervalCandidate = null;
         Arrays.fill(scores, null);
         Arrays.fill(scratch, null);
         newestFrameId = rejectedThrough = -1;

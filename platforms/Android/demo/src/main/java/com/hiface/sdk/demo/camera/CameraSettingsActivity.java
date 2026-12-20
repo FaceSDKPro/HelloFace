@@ -16,7 +16,6 @@ import androidx.camera.core.ZoomState;
 import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.core.content.ContextCompat;
 import com.google.common.util.concurrent.ListenableFuture;
-import com.hiface.sdk.demo.BuildConfig;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.ui.DemoWindowInsets;
 import java.text.DecimalFormat;
@@ -66,6 +65,74 @@ public final class CameraSettingsActivity extends AppCompatActivity {
             }
         });
         mirror.setOnCheckedChangeListener((button, checked) -> CameraSettings.setMirrorCoordinates(checked));
+        bindDefaultCamera();
+        bindZoomPresets();
     }
 
+    private void bindDefaultCamera() {
+        findViewById(R.id.cameraDefaultLensSettings).setVisibility(View.VISIBLE);
+        RadioGroup facing = findViewById(R.id.cameraDefaultLens);
+        facing.check(CameraSettings.prefersBackCamera() ? R.id.cameraDefaultBack : R.id.cameraDefaultFront);
+        facing.setOnCheckedChangeListener((group, checkedId) -> {
+            if (checkedId == R.id.cameraDefaultFront || checkedId == R.id.cameraDefaultBack) {
+                CameraSettings.setPrefersBackCamera(checkedId == R.id.cameraDefaultBack);
+                bindZoomPresets();
+            }
+        });
+    }
+
+    private void bindZoomPresets() {
+        View controls = findViewById(R.id.cameraZoomSettings);
+        controls.setVisibility(View.GONE);
+        ListenableFuture<ProcessCameraProvider> provider = ProcessCameraProvider.getInstance(this);
+        provider.addListener(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            try {
+                CameraInfo camera = CameraPreviewFragment.chooseCamera(provider.get().getAvailableCameraInfos());
+                ZoomState state = CameraPreviewFragment.zoomState(camera);
+                if (state != null) {
+                    showZoomPresets(state.getMinZoomRatio(), state.getMaxZoomRatio());
+                    controls.setVisibility(View.VISIBLE);
+                }
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException | RuntimeException error) {
+                Log.w("CameraSettings", "Unable to read camera zoom limits", error);
+            }
+        }, ContextCompat.getMainExecutor(this));
+    }
+
+    private void showZoomPresets(float min, float max) {
+        Spinner zoom = findViewById(R.id.cameraZoomPreset);
+        float target = CameraSettings.boundedZoom(CameraSettings.zoomRatio(), min, max);
+        List<Float> presets = CameraSettings.zoomPresets(min, max, target);
+        int selected = presets.indexOf(target);
+        DecimalFormat format = new DecimalFormat("0.0##");
+        String[] labels = new String[presets.size()];
+        for (int i = 0; i < presets.size(); i++) {
+            labels[i] = getString(R.string.camera_zoom_ratio, format.format(presets.get(i)));
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        zoom.setOnItemSelectedListener(null);
+        zoom.setAdapter(adapter);
+        zoom.setSelection(selected, false);
+        zoom.setEnabled(presets.size() > 1);
+        zoom.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private int previous = selected;
+
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                // Binding a narrower lens must not overwrite the preferred zoom for the other lens.
+                if (position != previous) {
+                    previous = position;
+                    CameraSettings.setZoomRatio(presets.get(position));
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+    }
 }

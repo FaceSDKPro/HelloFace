@@ -9,12 +9,12 @@
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.41.har"
+    "hiface": "file:../libs/hiface-0.8.50.har"
   }
 }
 ```
 
-在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.41`，或把依赖改为 `"hiface": "0.8.41"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
+在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.50`，或把依赖改为 `"hiface": "0.8.50"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -109,6 +109,8 @@ struct Index {
 
 ### 活体与 1:1 验证
 
+已有两份人脸特征时，静态比对只需“特征与比对”授权。相机 1:1 还需“人脸采集”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。只配置动作时不会执行静默检测。
+
 分别使用 `liveness().startCameraLiveness(config, listener)` 和 `verification().startCameraVerification(config, listener)` 启动流程，再持续送入相机帧。已有两份特征时，`verification().compare(left, right)` 返回 0–1 的相似度。相似度仅反映特征接近程度。
 
 | 参数 | 范围与默认值 | 用途 |
@@ -131,23 +133,48 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和�
 
 ### 人脸库与搜索
 
+入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。相机搜索无需采集授权，从图片采集人脸再搜索时还需采集授权。若无需活体，请将 `needsLiveness` 设为 `false`。开启 RGB 静默检测还需 RGB 活体授权。
+
 用 `await HiFaceSdk.openSearchDatabase(context)` 打开独立人脸库。通过 `saveFeature` 或 `saveFeatures` 按 Face ID 新增或更新，单批可保存 1–1,000 条。用 `search` 按特征查库。`list` / `listRecent` 返回元数据，`listFeatures` 分页读取含特征的记录。由调用方关闭显式打开的人脸库。等待写入完成再关闭人脸库。
 
-单库最多 50,000 条。批量保存全部成功或全部回滚，重复 ID 以本批最后一条为准。`contains` 返回是否存在，`get` 不存在时返回 `NOT_FOUND`，`delete` 返回是否实际删除。
+单库容量上限为 50,000 条。保存相同 Face ID 会更新特征、时间、分组和标签。保存时未提供分组或标签，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。`contains` 返回是否存在，`get` 不存在时返回 `NOT_FOUND`，`delete` 返回是否实际删除。
 
 `deleteFeatures` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`deleteByGroup` 按非空组名精确匹配，`clearAll()` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时返回实际删除条数。
 
-分页 `offset` 为 0–2,147,483,647，默认 0；`limit` 为 1–1,000，默认 100。`list` / `listFeatures` 按 Face ID 排序，`listRecent` 按更新时间倒序。`updateTimeMillis` 为非负安全整数的 Unix 毫秒时间，默认 0 使用当前时间。`updateMetadata` 传 `undefined` 保留分组或标签，空串清空，至少指定一项。独立连接须由调用方 `close()`，SDK 关闭不代替该操作。
+分页 `offset` 为 0–2,147,483,647，默认 0；`limit` 为 1–1,000，默认 100。`list` / `listFeatures` 按 Face ID 排序，`listRecent` 按更新时间倒序。`updateTimeMillis` 为非负安全整数的 Unix 毫秒时间，默认 0 使用当前时间。独立连接须由调用方 `close()`，SDK 关闭不代替该操作。
 
 **人脸记录与筛选**
 
-| 参数 | 范围与默认值 | 用途 |
+| 字段 | UTF-8 长度与默认值 | 用途 |
 |---|---|---|
-| Face ID | 必填，1–1024 个 UTF-8 字节，不允许 NUL，无默认值 | 应用指定的记录标识。保存相同 ID 会更新该记录；不是分组或标签筛选条件。 |
-| `group` | 可选，最多 1024 个 UTF-8 字节，不允许 NUL；默认不筛选 | 人脸所属分组。查询时精确匹配该分组，空串表示不限分组。 |
-| `tag` | 可选，最多 1024 个 UTF-8 字节，不允许 NUL；默认不筛选 | 应用自定义的业务标签。查询时精确匹配该标签，空串表示不限标签。 |
+| Face ID（`faceId`） | 必填，1–1024 个 UTF-8 字节 | 应用分配的记录 ID，全库唯一，区分大小写。不同分组使用同一 ID 也会更新同一条记录。 |
+| `group` | 可选，最多 1024 个 UTF-8 字节，默认空串 | 分组，例如 `building-A`。查询时精确匹配，空串表示不限分组。 |
+| `tag` | 可选，最多 1024 个 UTF-8 字节，默认空串 | 业务标签，例如 `staff`。查询时精确匹配，空串表示不限标签。 |
+| `extra` | 可选，最多 1024 个 UTF-8 字节，新记录默认空串 | 业务文本，可存放工号 `staff-001`、昵称 `小林` 或 JSON 字符串。不参与筛选、相似度计算或排序。 |
 
-同时指定分组和标签时，两项都必须匹配；均不指定时搜索全库。
+四个字段各自最多 **1024 个 UTF-8 字节**，内容不得含 NUL。例如，`中` 占 3 字节，连续 341 个占 1023 字节，342 个占 1026 字节。超限会导致保存失败，SDK 不会自动截短。
+
+同时指定分组和标签时，两项都必须匹配。均不指定时搜索全库。
+
+**保存、修改和读取 `extra`**
+
+要同时保存工号和昵称，可将它们序列化为一个 JSON 字符串，例如 `{"staffId":"staff-001","nickname":"小林"}`（43 个 UTF-8 字节）。1024 字节的上限适用于整个字符串，包括键名、引号、标点和空格。ArkTS 可从 `@kit.ArkTS` 导入 `util`，用 `util.TextEncoder.create('utf-8').encodeInto(extra).length` 计算字节数。
+
+SDK 按普通文本读写 `extra`。只修改昵称时，应用需先解析原值，再写回修改后的完整 JSON 字符串。
+
+`saveFeature` 的第 6 个参数是 `extra`。批量 `saveFeatures` 使用 `FaceSearchFeatureEntry`，构造时第 6 个参数是 `featureSpaceId`，第 7 个才是 `extra`。
+
+省略 `extra` 或传 `undefined` 时，新记录写入空串，已有记录保留原值。传 `""` 清空。同批重复 ID 的 `extra` 以最后一次显式传入的字符串为准，包括空串。
+
+`updateMetadata` 至少指定 `group`、`tag`、`extra` 之一。`undefined` 保留对应字段，`""` 清空。下面只修改已有记录的 `extra`，并使用当前时间。特征、分组和标签保持不变。
+
+```typescript
+const updated = await database.updateMetadata('face-001', undefined, undefined, 0, 'staff-001');
+```
+
+检查 `updated.isSuccess()` 确认写入成功。
+
+从 `get`、`list`、`listRecent` 和 `listFeatures` 返回的记录读取 `.extra`。按特征搜索命中后用 `match.entry.extra`。相机实时结果不含 `extra`，可按命中的 Face ID 查询当前记录。
 
 **按已有特征查库（`FaceSearchConfig`）**
 
@@ -165,13 +192,21 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和�
 | `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
 | `returnFrameJpeg` | 默认 `false` | 设为 `true` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
 | `threshold` | 0.75–0.85（含端点），默认 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
-| `searchIntervalMillis` | 0–3,000 ms，默认 0 | 匹配成功后到下一轮的间隔。 |
+| `searchIntervalMillis` | 200–5,000 ms，默认 200 ms | 仅匹配成功后等待，期间继续检测人脸。低于 200（含 0）按 200 处理，高于 5,000 按 5,000 处理。 |
 | `searchTimeoutMillis` | 1,000–3,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。 |
 | `maxFacesPerFrame` | 1–5，默认 3 | 多人模式处理上限。单人模式仅处理最大脸。 |
+
+**如何判断一次新的匹配**
+
+只有本轮返回 `FaceSearchEndReason.MATCH_FOUND` 时才开始成功间隔。多人搜索还要逐脸检查 `thresholdPassed`，不能把同一帧里的其他人都视为已匹配。
+
+例如将 `searchIntervalMillis` 设为 `5000`。命中后继续送帧，间隔内仍检测人脸。收到 `FaceSearchStage.SUCCESS_INTERVAL` 时，本帧没有新的查库结果，请勿重复签到或放行。间隔结束后，SDK 在下一张符合条件的帧上重新搜索。
 
 启动流程和搜索均须先等待 Promise、检查结果，再保存 `FaceRequest` 或 `FaceSearchSession`。等待中页面可能已退出；成功返回后仍须确认页面/SDK 有效，否则立即取消或关闭返回句柄。搜索的 `pause()` 保留流程占用，切换功能前应 `close()`；`setConfig()` 更新配置并作废旧结果，`resume()` 恢复。`onFrame` 用于显示，业务读取 `onResult`；运行中的技术错误会暂停会话，修复后再恢复。
 
 开启活体后，人脸框宽或高超过旋转后画面对应边长的 70% 时提示后退，等待新帧。关闭活体的 1:N 和 M:N 搜索沿用原尺寸规则。
+
+Demo 使用最新检测坐标画框。成功间隔内，若相邻检测相隔不超过 300 毫秒且人脸框能唯一对应，绿框和评分从收到原评分起最多保留 1 秒。框移动时，底部结果保持稳定。新判定会替换旧结果，丢脸或关联不明确时清除旧评分。1.2 秒没有新帧时清除人脸框。业务判断始终使用 `onResult`。
 
 先看 `endReason`。`SPOOF_DETECTED` 表示活体未通过。本轮直接结束，保留活体分数，不提取特征、不查库，也不返回身份或相似度。`frameId` 标识同一次采样。`frameJpeg` 是可选的结束帧整图，绘制人脸框时按原始帧尺寸换算。
 

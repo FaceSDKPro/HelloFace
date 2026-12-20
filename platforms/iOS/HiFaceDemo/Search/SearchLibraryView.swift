@@ -14,6 +14,9 @@ struct SearchLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsImportExit = false
     @State private var exitAfterImport = false
+    @State private var pickingPhoto = false
+    @State private var selectedPhotos: [FacePhotoPicker.Loader] = []
+    @State private var photoFolder = ""
 
     var body: some View {
         VStack(spacing: 9) {
@@ -72,8 +75,28 @@ struct SearchLibraryView: View {
             isVisible = true
             updatePageActivity(for: scenePhase)
         }
-        .onDisappear { isVisible = false; isSuspended = true; model.stop() }
+        .onDisappear { isVisible = false; isSuspended = true; selectedPhotos = []; model.stop() }
         .onChange(of: scenePhase, perform: updatePageActivity)
+        .sheet(isPresented: $pickingPhoto) {
+            FacePhotoPicker.library { photos in
+                pickingPhoto = false
+                if isVisible, !isSuspended {
+                    photoFolder = ""
+                    selectedPhotos = photos
+                }
+            }
+        }
+        .demoDialog(isPresented: !selectedPhotos.isEmpty, onDismiss: { selectedPhotos = [] }) {
+            CameraDialogTitle(title: FaceSearchDemoImportKind.local.title,
+                              subtitle: DemoL10n.text("Face ID 为文件夹名_文件名，去掉最后一个扩展名。无法获取文件夹名且未填写时只用文件名。相同 ID 将覆盖原记录。"),
+                              symbol: "photo.stack")
+            TextField(DemoL10n.text("本批图片的文件夹名（可选）"), text: $photoFolder).demoTextInputStyle()
+            Button(DemoL10n.text("开始导入")) {
+                model.importPhotos(selectedPhotos, folder: photoFolder)
+                selectedPhotos = []
+            }
+            Button(DemoL10n.text("取消"), role: .cancel) { selectedPhotos = [] }
+        }
         .onChange(of: model.isImporting) { importing in
             if !importing { confirmsImportExit = false }
         }
@@ -112,8 +135,8 @@ struct SearchLibraryView: View {
             CameraDialogTitle(
                 title: model.pendingImport?.title ?? DemoL10n.text("批量导入"),
                 subtitle: model.pendingImport == .features
-                    ? DemoL10n.text("导入内置的 1 万条 HF1 特征，覆盖同 Face ID 记录。")
-                    : DemoL10n.text("联网导入 1 千张图片，覆盖同 Face ID 记录。跳过失败图片，保留已保存批次。"),
+                    ? DemoL10n.text("离线导入 1 万条内置人脸特征编码，覆盖相同 Face ID 的记录。")
+                    : DemoL10n.text("联网导入 200 张图片，覆盖同 Face ID 记录。跳过失败图片，保留已保存批次。"),
                 symbol: "square.and.arrow.down"
             )
             Button(DemoL10n.text("开始导入"), action: model.confirmImport)
@@ -127,7 +150,10 @@ struct SearchLibraryView: View {
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
-                    Button(DemoL10n.text("刷新"), systemImage: "arrow.clockwise", action: model.clearLookup)
+                    Button(FaceSearchDemoImportKind.local.title, systemImage: "photo.stack") {
+                        queryFocused = false
+                        pickingPhoto = true
+                    }
                     Button(FaceSearchDemoImportKind.features.title, systemImage: "doc.text") {
                         model.requestImport(.features)
                     }
@@ -164,7 +190,7 @@ struct SearchLibraryView: View {
                 Text(model.hasError ? DemoL10n.text("操作失败") : model.isWorking ? DemoL10n.text("正在读取…") :
                      (model.isLookup ? DemoL10n.text("未找到该 Face ID") : DemoL10n.text("当前范围内暂无已录入人脸")))
                     .font(.headline)
-                Text(model.hasError ? DemoL10n.text("请重试，或使用右上角菜单刷新。") : model.isLookup
+                Text(model.hasError ? DemoL10n.text("点击查找重试，或重新进入人脸库。") : model.isLookup
                      ? DemoL10n.text("请检查 Face ID，或清空输入返回全部记录。")
                      : DemoL10n.text("从右上角菜单导入演示数据。"))
                     .font(.footnote)
@@ -187,6 +213,7 @@ struct SearchLibraryView: View {
         guard isVisible else { return }
         if phase == .background, !isSuspended {
             isSuspended = true
+            selectedPhotos = []
             model.stop()
         } else if phase == .active, isSuspended {
             isSuspended = false

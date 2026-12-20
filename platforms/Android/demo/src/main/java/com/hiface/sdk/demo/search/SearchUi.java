@@ -26,6 +26,9 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.hiface.sdk.common.HiFaceError;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.ui.DemoErrorUi;
+import com.hiface.sdk.search.FaceSearchFace;
+import com.hiface.sdk.search.FaceSearchFrame;
+import com.hiface.sdk.search.FaceSearchResult;
 import java.util.Locale;
 
 /**
@@ -35,6 +38,20 @@ import java.util.Locale;
  */
 public final class SearchUi {
     private SearchUi() {
+    }
+
+    /** The paired overlay and result card must agree on a single confirmed identity. */
+    public static FaceSearchFace confirmedInfraredMatch(FaceSearchResult result) {
+        FaceSearchFrame frame = result.getFrame();
+        if (result.getEndReason() != FaceSearchResult.EndReason.MATCH_FOUND
+                || frame.getInfrared() == null || !frame.getInfrared().isPassed()
+                || frame.getFaces().size() != 1) {
+            return null;
+        }
+        FaceSearchFace face = frame.getFaces().get(0);
+        Float score = face.getSimilarity();
+        return face.isThresholdPassed() && face.getFaceId() != null && !face.getFaceId().isEmpty()
+                && score != null && !Float.isNaN(score) && !Float.isInfinite(score) ? face : null;
     }
 
     public static String matchCaption(String faceId, float similarity, Float liveness) {

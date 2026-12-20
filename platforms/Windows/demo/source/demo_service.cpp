@@ -101,9 +101,6 @@ DemoService::DemoService(const std::filesystem::path& database)
 void DemoService::startFlow(const FlowOptions& options) {
     auto configured = options;
     if (configured.kind == FlowKind::Capture) configured.frontal_hold_ms = kCaptureHoldMs;
-    // Recording follows the selected card. Optionally pass a FaceResultEncryption
-    // as the second argument to beginFlow. Use a backend-issued sessionId and encryptionKey. site is
-    // reserved and currently requires a non-empty UTF-8 placeholder such as "reserved".
     client_.beginFlow(configured);
     progress_ = {};
     flow_kind_ = options.kind;
@@ -140,10 +137,8 @@ Update DemoService::process(const CameraFrame& frame, const std::function<bool()
         update.capture_deadline_ms = progress_.capture_deadline_ms;
     } else if (update.paused) update.message = uiText(u8"搜索已暂停");
     else if (!update.searching) update.message = uiText(u8"检测到 ") + std::to_string(update.faces.size()) + uiText(u8" 张人脸");
-    else {
-        update.message = searchStatusText(update, multi_search);
-        if (update.has_liveness) update.message += uiText(u8" | 活体=") + std::to_string(update.liveness_score);
-    }
+    // Scores and identities are formatted together by the visible search result.
+    else if (!update.matched) update.message = searchStatusText(update, multi_search);
     return update;
 }
 Update DemoService::detectDetailed(const Image& image, uint32_t maximum, bool detailed) {

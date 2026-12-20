@@ -11,7 +11,7 @@ inline const char* importTitle(const ImportProgress& progress, bool active, bool
         : progress.phase == ImportPhase::Validating ? uiText(u8"正在校验文件…") : uiText(u8"正在导入人员…");
 }
 inline std::string importCounts(const ImportProgress& p) {
-    return uiText(u8"保存=") + std::to_string(p.saved) + uiText(u8" | 跳过=") + std::to_string(p.skipped)
+    return uiText(u8"保存=") + std::to_string(p.saved)
         + uiText(u8" | 失败=") + std::to_string(p.failed);
 }
 inline std::string importDetails(const ImportProgress& p) {
@@ -27,9 +27,9 @@ inline std::string importDetails(const ImportProgress& p) {
 }
 // Progress represents resolved/committed rows, never an uncommitted valid tail.
 //
-// 进度只计已处理失败/跳过及已提交条目，不把尚未落盘的尾批显示成已完成。
+// 进度只计已处理失败及已提交条目，不把尚未落盘的尾批显示成已完成。
 inline int importPosition(const ImportProgress& p) {
-    return p.total ? static_cast<int>(std::min<size_t>(1000, (p.saved + p.failed + p.skipped) * 1000 / p.total))
+    return p.total ? static_cast<int>(std::min<size_t>(1000, (p.saved + p.failed) * 1000 / p.total))
         : p.phase == ImportPhase::Finished && !p.stopped ? 1000 : 0;
 }
 }

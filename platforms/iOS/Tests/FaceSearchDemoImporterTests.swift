@@ -10,8 +10,10 @@ struct HiFaceError: Error {
 enum FaceFeatureFormat { static let featureSpaceID = "test-space" }
 struct FaceSearchFeatureEntry: Sendable {
     let faceID: String
-    init(faceID: String, feature: String, updateTimeMilliseconds: Int64, tag: String, group: String) throws {
+    let extra: String?
+    init(faceID: String, feature: String, updateTimeMilliseconds: Int64, tag: String, group: String, extra: String? = nil) throws {
         self.faceID = faceID
+        self.extra = extra
         EntryStop.shared.onEntry(faceID)
     }
 }
@@ -30,10 +32,14 @@ final class EntryStop: @unchecked Sendable {
 }
 actor FaceSearchDatabase {
     private(set) var writes: [[String]] = []
+    private(set) var extras: [String: String] = [:]
     let failAt: Int?
     init(failAt: Int? = nil) { self.failAt = failAt }
     func saveFeatures(_ batch: [FaceSearchFeatureEntry]) throws {
         if writes.count == failAt { throw HiFaceError(code: .processingFailed, message: "disk full") }
+        for entry in batch {
+            if let extra = entry.extra { extras[entry.faceID] = extra }
+        }
         writes.append(batch.map(\.faceID))
     }
 }
@@ -64,9 +70,11 @@ final class Counter: @unchecked Sendable {
     }
     static func prepareResources() throws {
         let folder = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
-        let images = (0..<1000).map { ["faceId": "\($0)", "imageUrl": "https://example.test/\($0)", "group": "image", "tag": "", "updateTimeMillis": 0] as [String: Any] }
+        var images = (0..<200).map { ["faceId": "\($0)", "imageUrl": "https://example.test/\($0)", "group": "image", "tag": "", "updateTimeMillis": 0] as [String: Any] }
+        images[0]["extra"] = "staff-001"
+        images[199]["extra"] = ""
         let features = (0..<10_000).map { ["faceId": "\($0)", "feature": "HF1:test", "group": "A", "tag": "", "updateTimeMillis": 0] as [String: Any] }
-        try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "imageFormat": "url", "entryCount": 1000, "entries": images]).write(to: folder.appendingPathComponent("images_1000.json"))
+        try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "imageFormat": "url", "entryCount": images.count, "entries": images]).write(to: folder.appendingPathComponent("images_200.json"))
         try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "featureFormat": "HF1", "featureSpaceId": "test-space", "entryCount": 10_000, "entries": features]).write(to: folder.appendingPathComponent("features_10000.json"))
     }
     @MainActor static func stoppedExtractionSavesTail() async throws {
@@ -141,7 +149,9 @@ final class Counter: @unchecked Sendable {
         let summary = try await FaceSearchDemoImporter.importImages(sdk: HiFaceSDK { .success("HF1:test") },
             database: database, control: FaceSearchImportControl(), downloadImage: { _ in Data([1]) }, progress: { _ in })
         let writes = await database.writes
-        precondition(!summary.stopped && summary.imported == 1000 && summary.failed == 0)
-        precondition(writes.map(\.count) == Array(repeating: 100, count: 10))
+        precondition(!summary.stopped && summary.imported == 200 && summary.failed == 0)
+        precondition(writes.map(\.count) == [100, 100])
+        let extras = await database.extras
+        precondition(extras == ["0": "staff-001", "199": ""])
     }
 }

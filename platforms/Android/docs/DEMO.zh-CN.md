@@ -5,6 +5,12 @@
 
 接口与接入要求见 [SDK API](SDK.zh-CN.md)。
 
+在首页打开 **SDK参数设置**，选择默认前置或后置摄像头、分析分辨率、坐标镜像校正和变焦倍率。设置自动保存，重新进入相机页面后生效。镜像校正只影响标记位置。默认 1×，按当前镜头支持的范围显示可选倍率。设置只作用于内置相机，双目 USB 摄像头在双目页单独设置。
+
+`CameraSettingsActivity` 负责显示选项，`CameraSettings` 保存设置，`CameraPreviewFragment` 在打开相机时应用设置。匹配门限、活体和成功间隔在人脸搜索页单独配置。
+
+人脸搜索在成功间隔内提示“搜索成功”，不显示倒计时。旧评分过期后，人脸框恢复灰色。人脸离开画面时清除身份与评分，提示“请正对镜头”。活体失败、单人模式下多人入镜或相机异常时，优先显示相应提示。
+
 人脸识别页的 1:1 验证与独立活体检测默认开启动作活体，预选“眨眼、点头”，可手动关闭或修改动作。
 
 相机验证和独立活体使用系统文字转语音播报正脸与动作提示。Demo 提供英文（`en-US`）和中文（`zh-CN`）提示，能否播报取决于设备是否有匹配的语音。提示文字相同则继续当前播报，提示变化时切换到新播报。屏幕会持续显示相机引导。
@@ -19,13 +25,39 @@
 
 | 模块 | 示例入口 |
 |---|---|
-| 相机 | [CameraPreviewFragment](../demo/src/main/java/com/hiface/sdk/demo/camera/CameraPreviewFragment.java) |
-| 搜索 | [FaceSearchActivity](../demo/src/main/java/com/hiface/sdk/demo/search/FaceSearchActivity.java) |
-| 人脸库 | [FaceSearchLibraryActivity](../demo/src/main/java/com/hiface/sdk/demo/search/FaceSearchLibraryActivity.java) |
+| 首页导航 | [DemoHomeActivity](../demo/src/main/java/com/hiface/sdk/demo/DemoHomeActivity.java) |
+| 相机预览与参数 | [CameraPreviewFragment](../demo/src/main/java/com/hiface/sdk/demo/camera/CameraPreviewFragment.java) · [CameraSettingsActivity](../demo/src/main/java/com/hiface/sdk/demo/camera/CameraSettingsActivity.java) |
+| 实时人脸检测 | [FaceDetectionActivity](../demo/src/main/java/com/hiface/sdk/demo/detection/FaceDetectionActivity.java) |
+| 1:1 参考录入 | [FaceRecognitionActivity](../demo/src/main/java/com/hiface/sdk/demo/recognition/FaceRecognitionActivity.java) · [FaceEnrollmentActivity](../demo/src/main/java/com/hiface/sdk/demo/verification/FaceEnrollmentActivity.java) |
+| 1:1 验证与独立活体 | [FaceVerificationActivity](../demo/src/main/java/com/hiface/sdk/demo/verification/FaceVerificationActivity.java) · [FaceLivenessActivity](../demo/src/main/java/com/hiface/sdk/demo/liveness/FaceLivenessActivity.java) |
+| 图片比对 | [FaceComparisonActivity](../demo/src/main/java/com/hiface/sdk/demo/comparison/FaceComparisonActivity.java) |
+| 相机搜索与录入 | [FaceSearchActivity](../demo/src/main/java/com/hiface/sdk/demo/search/FaceSearchActivity.java) · [FaceSearchEnrollmentActivity](../demo/src/main/java/com/hiface/sdk/demo/search/FaceSearchEnrollmentActivity.java) |
+| RGB/IR 双目搜索与录入 | [UVCCameraFaceSearchActivity](../demo/src/main/java/com/hiface/sdk/demo/search/uvc/UVCCameraFaceSearchActivity.java) · [UVCCameraFaceEnrollmentActivity](../demo/src/main/java/com/hiface/sdk/demo/search/uvc/UVCCameraFaceEnrollmentActivity.java) |
+| 图片搜索 | [FaceImageSearchActivity](../demo/src/main/java/com/hiface/sdk/demo/search/FaceImageSearchActivity.java) |
+| 人脸库管理 | [FaceSearchLibraryActivity](../demo/src/main/java/com/hiface/sdk/demo/search/FaceSearchLibraryActivity.java) |
+| 导入与业务字段 | [FaceSearchStore](../demo/src/main/java/com/hiface/sdk/demo/search/FaceSearchStore.java) |
 
 ## 演示数据
 
-`features_10000.json` 提供 1 万条离线特征；`images_1000.json` 提供 1 千张网络图片地址。它们不进入 SDK AAR。
+`features_10000.json` 提供 1 万条离线特征；`images_200.json` 提供 200 张网络图片的地址。它们不进入 SDK AAR。
+
+从 `FaceSearchLibraryActivity` 的人脸库菜单进入，`importFeatureDemo` 和 `importImageDemo` 分别导入特征和网络图片。内置样例省略了 `extra`。自定义清单中，`entries` 的每条记录都可添加工号 `"extra": "staff-001"` 或昵称 `"extra": "小林"`。
+
+同时导入工号和昵称时，将 JSON 字符串中的双引号转义，例如 `"extra": "{\"staffId\":\"staff-001\",\"nickname\":\"小林\"}"`。长度按解析清单后得到的 `extra` 字符串计算，最多 1024 个 UTF-8 字节，不得含 NUL。此例占 43 字节。
+
+`FaceSearchStore` 的 `readFeatureEntry` 和 `readImageEntry` 分别处理特征和图片清单，保存时会带上该字段。省略 `extra` 或传 `null` 时，新记录写入空串，已有记录保留原值。传 `""` 清空。`readExtra` 区分 `null` 和空串。`saveBatch` 调用 `db.saveFeatures(batch)` 批量保存。人脸库页面仅显示 ID、分组和标签。编辑分组或标签时保留 `extra`。
+
+图片搜索命中后，`FaceImageSearchActivity` 用 `match.getEntry().getFaceId()` 和 `match.getScore()` 生成标签。如需读取业务文本，可在同一处调用 `match.getEntry().getExtra()`。
+
+搜索录入时只需填写 Face ID 和分组，核对预览后确认保存。更新同一 ID 时会替换特征和分组、清空原标签，保留已有 `extra`。
+
+人脸库菜单按以下顺序提供三种导入方式。三种方式都会更新相同 Face ID 的记录。
+
+1. **导入本地人脸图** 可单选或多选，每次最多 100 张。Demo 在设备上逐张处理，提取最大人脸并保存头像，跳过无法读取或未检测到人脸的图片。
+2. **导入人脸特征编码** 离线导入 1 万条内置演示特征。
+3. **导入网络人脸图** 确认后下载 200 张图片，在设备上提取特征。每成功提取 100 条保存一次，最后不足 100 条也会保存。
+
+本地图片的 Face ID 使用“文件夹名_去掉最后一个扩展名的文件名”。例如，`研发部/张三.正面.jpg` 生成 `研发部_张三.正面`。Android 能读取照片所在的文件夹时会自动使用它，手动填写的文件夹名优先。没有文件夹名时只用去掉扩展名的文件名。不同目录的同名照片请分批导入并填写不同的文件夹名。
 
 导入时返回可选择继续或停止。停止后保存已完成数据，并显示保存和失败数量；单张图片失败跳过，写库失败保留此前保存的数据。
 

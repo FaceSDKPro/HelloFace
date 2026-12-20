@@ -14,7 +14,6 @@ import androidx.lifecycle.Lifecycle;
 import com.hiface.sdk.capture.FaceCaptureListener;
 import com.hiface.sdk.capture.FaceCaptureResult;
 import com.hiface.sdk.common.HiFaceError;
-import com.hiface.sdk.common.HiFaceErrorCode;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.camera.CameraFlowActivity;
 import com.hiface.sdk.demo.ui.CaptureStatusUi;
@@ -32,8 +31,7 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
     private FaceSearchStore.Request<?> saveRequest;
     private AlertDialog captureError;
     private AlertDialog confirmation;
-    private AlertDialog overwriteDialog;
-    // Unsaved capture retained while confirmation or duplicate-ID handling is visible.
+    // Keep the unsaved capture until confirmation or cancellation.
     private FaceCaptureResult pending;
     // Prevent save/retake from racing the asynchronous database write.
     private boolean saving;
@@ -149,7 +147,7 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
                     }
                     id.set(faceId);
                     group.set(group.value());
-                    save(dialog, capture, faceId, group.value(), false);
+                    save(dialog, capture, faceId, group.value());
                 }));
         SearchUi.showFormDialog(dialog, scroll, 17);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(getColor(android.R.color.white));
@@ -178,20 +176,15 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
         return image;
     }
 
-    /**
-     * Save captured features asynchronously and prevent duplicate submissions; confirm overwriting a
-     * duplicate ID and close enrollment on success.
-     *
-     * 异步保存采集特征并防止重复提交；重复 ID 转入覆盖确认，成功后关闭录入页。
-     */
+    /** Save once per confirmation and keep the capture for retry on failure. */
     private void save(AlertDialog dialog, FaceCaptureResult capture,
-            String faceId, String group, boolean overwriteConfirmed) {
+            String faceId, String group) {
         if (saving) {
             return;
         }
         saving = true;
         setConfirmationEnabled(dialog, false);
-        saveRequest = store.save(faceId, capture, group, overwriteConfirmed, saved -> {
+        saveRequest = store.save(faceId, capture, group, saved -> {
             saveRequest = null;
             saving = false;
             if (!getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)
@@ -205,31 +198,10 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
                 Toast.makeText(this, R.string.search_saved, Toast.LENGTH_SHORT).show();
                 setResult(RESULT_OK);
                 finish();
-            } else if (saved.requireError().getCode() == HiFaceErrorCode.ALREADY_EXISTS) {
-                showOverwriteConfirmation(dialog, capture, faceId, group);
             } else {
                 showError(saved.requireError());
             }
         });
-    }
-
-    /**
-     * A duplicate ID requires another confirmation before saveFeature replaces the existing record.
-     *
-     * 重复 ID 必须再次确认，确认后才调用统一的 saveFeature 覆盖已有记录。
-     */
-    private void showOverwriteConfirmation(AlertDialog dialog, FaceCaptureResult capture,
-            String faceId, String group) {
-        if (overwriteDialog != null) {
-            overwriteDialog.dismiss();
-        }
-        overwriteDialog = SearchUi.dialog(this)
-                .setTitle(R.string.search_exists)
-                .setMessage(getString(R.string.search_overwrite_message, faceId))
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.search_overwrite,
-                        (d, which) -> save(dialog, capture, faceId, group, true))
-                .show();
     }
 
     /**
@@ -300,9 +272,6 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
     protected void onDestroy() {
         if (captureError != null) {
             captureError.dismiss();
-        }
-        if (overwriteDialog != null) {
-            overwriteDialog.dismiss();
         }
         if (confirmation != null) {
             confirmation.dismiss();

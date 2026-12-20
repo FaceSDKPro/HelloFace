@@ -21,7 +21,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.ViewModelProvider;
@@ -31,7 +30,6 @@ import com.facesdkpro.uvccamera.Nv21Planes;
 import com.facesdkpro.uvccamera.PreviewTransform;
 import com.facesdkpro.uvccamera.StreamConfig;
 import com.facesdkpro.uvccamera.UvcCameraManager;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.hiface.sdk.HiFaceSdk;
 import com.hiface.sdk.capture.FaceCaptureListener;
 import com.hiface.sdk.capture.FaceCaptureResult;
@@ -68,7 +66,6 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
     private UvcEnrollmentState state;
     private UvcEnrollmentCameraSettings settings;
     private UvcEnrollmentConfirmation confirmation;
-    private AlertDialog overwrite;
     private FaceSearchStore store;
     private FaceSearchStore.Request<?> saveRequest;
     private FaceRequest captureRequest;
@@ -155,10 +152,6 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
             saveRequest = null;
         }
         saving = false;
-        if (overwrite != null) {
-            overwrite.dismiss();
-            overwrite = null;
-        }
         if (confirmation != null) {
             confirmation.dismiss();
             confirmation = null;
@@ -382,7 +375,7 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
         confirmation = new UvcEnrollmentConfirmation(this, state, new UvcEnrollmentConfirmation.Listener() {
             @Override
             public void save(String id, String group) {
-                saveCapture(id, group, false);
+                saveCapture(id, group);
             }
 
             @Override
@@ -402,14 +395,14 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
     }
 
     /** Allow one save at a time; check visibility and generation before updating its confirmation dialog. */
-    private void saveCapture(String id, String group, boolean replace) {
+    private void saveCapture(String id, String group) {
         if (saving || store == null || state.pending == null || confirmation == null) {
             return;
         }
         saving = true;
         confirmation.setSaving(true);
         long epoch = generation;
-        saveRequest = store.save(id, state.pending, group, replace, saved -> {
+        saveRequest = store.save(id, state.pending, group, saved -> {
             saveRequest = null;
             saving = false;
             if (!started || generation != epoch || confirmation == null || !confirmation.isShowing()) {
@@ -421,11 +414,6 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
                 Toast.makeText(this, R.string.search_saved, Toast.LENGTH_SHORT).show();
                 setResult(RESULT_OK);
                 finish();
-            } else if (saved.requireError().getCode() == HiFaceErrorCode.ALREADY_EXISTS) {
-                overwrite = new MaterialAlertDialogBuilder(this).setTitle(R.string.search_exists)
-                        .setMessage(getString(R.string.search_overwrite_message, id))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.search_overwrite, (d, w) -> saveCapture(id, group, true)).show();
             } else {
                 Toast.makeText(this, DemoErrorUi.messageFor(this, saved.requireError()), Toast.LENGTH_LONG).show();
             }

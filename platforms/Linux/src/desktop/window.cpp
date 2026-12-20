@@ -711,7 +711,10 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
         return true;
     }), launches.end());
     ui.syncRotation(state);
-    while (ui.XPending_fn(ui.display)) {
+    // Leave time for the next paint and heartbeat even if touch motion keeps
+    // arriving. Xlib retains pending events, including releases, in order.
+    constexpr int events_per_frame = 128;
+    for (int handled = 0; handled < events_per_frame && ui.XPending_fn(ui.display); ++handled) {
         XEvent event{}; ui.XNextEvent_fn(ui.display, &event); if (ui.XFilterEvent_fn(&event, ui.window)) continue;
         ui.redraw = true;
         if (event.type == ClientMessage && static_cast<Atom>(event.xclient.data.l[0]) == ui.delete_window) ui.ui.requestClose(state);

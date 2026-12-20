@@ -35,23 +35,4 @@ private:
     struct Board;
     std::unique_ptr<Board> board_;
 };
-
-// Board search-status lamp colors, including an explicit off state.
-//
-// 板级搜索状态灯颜色，包含明确关闭状态。
-enum class SearchLightColor { off, red, green, blue };
-
-// Owner of the selected search-status lamp backend; color changes and destruction leave hardware cleanup
-// inside that backend.
-//
-// 所选搜索状态灯后端的持有者，颜色切换及析构时的硬件清理留在后端。
-class SearchStatusLighting {
-public:
-    SearchStatusLighting();
-    ~SearchStatusLighting();
-    void setColor(SearchLightColor color) noexcept;
-private:
-    struct Board;
-    std::unique_ptr<Board> board_;
-};
 }

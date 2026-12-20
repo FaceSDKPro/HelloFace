@@ -11,6 +11,6 @@ export class FaceLivenessFlow {
   static readonly LIVENESS_ACTION_COUNT: number = 3;
 
   static config(actions: ReadonlyArray<FaceAction>, recordVideo: boolean = false): FaceLivenessConfig {
-    return new FaceLivenessConfig(actions, 3000, 10000, false, undefined, recordVideo);
+    return new FaceLivenessConfig(actions, 3000, 10000, false, recordVideo);
   }
 }

@@ -1,6 +1,5 @@
 #pragma once
 #include "camera.h"
-#include "lighting.h"
 #include "rgbir/settings.h"
 #include "hiface/hiface_linux.h"
 #include <optional>
@@ -21,6 +20,8 @@ struct Sample {
     // Both results belong to one completed RGB/IR batch; neither is a reusable pass for later frames.
     HiFaceSearchCameraResultV1 search{};
     HiFaceSearchInfraredResultV1 infrared{};
+    // The presence probe can wake the display and white light. It never supplies an IR verdict.
+    bool ir_only_face = false;
     // Owned scene copy survives destruction of the SDK's temporary search batch.
     std::shared_ptr<const SearchFrameImage> frame_image;
 };
@@ -45,7 +46,10 @@ private:
     Session session;
 };
 
-CameraSearchScores searchScores(const Sample& sample);
-SearchLightColor searchStatusColor(const Sample& sample);
-std::string searchGuidance(const Sample& sample);
+struct SearchFeedback {
+    CameraSearchScores scores;
+    bool rejected = false;
+    const char* guidance = "Searching...";
+};
+SearchFeedback searchFeedback(const Sample& sample);
 }

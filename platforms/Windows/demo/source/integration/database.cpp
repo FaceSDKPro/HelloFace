@@ -21,11 +21,12 @@ std::vector<Person> copyResults(HiFaceSearchResultsHandle raw) {
     for (uint32_t i = 0; ; ++i) {
         HiFaceSearchEntryV1 entry{}; entry.struct_size = sizeof(entry);
         float unused_score = 0;
-        const auto status = hiface_search_results_get_v1(raw, i, &entry, &unused_score);
+        const char* extra = nullptr;
+        const auto status = hiface_search_results_get_with_extra_v1(raw, i, &entry, &unused_score, &extra);
         if (status == HIFACE_STATUS_NOT_FOUND) break;
         check(status, "read gallery entry");
         people.push_back({entry.face_id, entry.group, entry.tag,
-            entry.feature_text ? std::string(entry.feature_text, entry.feature_text_length) : "", entry.update_time_ms});
+            entry.feature_text ? std::string(entry.feature_text, entry.feature_text_length) : "", entry.update_time_ms, extra});
     }
     return people;
 }
@@ -65,7 +66,7 @@ Person Database::get(const std::string& id) const {
     validateText(id, true);
     HiFaceSearchResultsHandle raw = nullptr; check(hiface_search_get_v1(database_, id.c_str(), &raw), "get person"); return copyResults(raw).at(0);
 }
-void Database::save(const std::vector<Person>& people, bool overwrite) {
+void Database::save(const std::vector<Person>& people) {
     if (people.empty() || people.size() > HIFACE_SEARCH_MAX_BATCH_ENTRIES)
         throw std::invalid_argument("Gallery batch must contain 1-1000 entries");
     // Build and validate the complete batch before calling the atomic SDK write.
@@ -74,16 +75,20 @@ void Database::save(const std::vector<Person>& people, bool overwrite) {
     // 先验证完整批次，再执行 SDK 原子写入；reserve 保证 C 结构指针在调用期间稳定。
     std::vector<HiFaceSearchFeatureEntryV1> entries;
     std::vector<const HiFaceSearchFeatureEntryV1*> pointers;
+    std::vector<const char*> extras;
+    extras.reserve(people.size());
     entries.reserve(people.size()); pointers.reserve(people.size());
     for (const auto& person : people) {
         validateText(person.id, true); validateText(person.group); validateText(person.tag);
+        if (person.extra) validateText(*person.extra);
+        extras.push_back(person.extra ? person.extra->c_str() : nullptr);
         if (person.feature.size() != HIFACE_FEATURE_TEXT_LENGTH || person.updated < 0)
             throw std::invalid_argument("Expected a complete HF1 value and nonnegative update time");
         entries.push_back({sizeof(HiFaceSearchFeatureEntryV1), person.id.c_str(),
             person.tag.c_str(), person.group.c_str(), person.feature.c_str(), HIFACE_FEATURE_TEXT_LENGTH, person.updated, HIFACE_FEATURE_SPACE_ID});
     }
     for (const auto& entry : entries) pointers.push_back(&entry);
-    check((overwrite ? hiface_search_upsert_v1 : hiface_search_insert_v1)(database_, pointers.data(), static_cast<uint32_t>(pointers.size())), "save gallery batch");
+    check(hiface_search_upsert_with_extra_v1(database_, pointers.data(), static_cast<uint32_t>(pointers.size()), extras.data()), "save gallery batch");
 }
 uint64_t Database::remove(const std::string& id) {
     validateText(id, true);
@@ -118,6 +123,11 @@ void Database::updateMetadata(const std::string& id, const std::string& group, c
     validateText(id, true); validateText(group); validateText(tag);
     check(hiface_search_update_metadata_v1(database_, id.c_str(), group.c_str(), tag.c_str(), 0), "update person metadata");
 }
+void Database::updateExtra(const std::string& id, const std::string& extra) {
+    validateText(id, true); validateText(extra);
+    check(hiface_search_update_metadata_with_extra_v1(database_, id.c_str(), nullptr, nullptr, extra.c_str(), 0),
+        "update person extra");
+}
 void Database::releaseMemory() { check(hiface_search_release_memory_v1(database_), "release gallery cache"); }
 bool Database::contains(const std::string& id) const {
     validateText(id, true);
@@ -143,10 +153,11 @@ std::vector<SearchMatch> Database::search(const std::string& text, uint32_t top_
     for (uint32_t i = 0; ; ++i) {
         HiFaceSearchEntryV1 entry{}; entry.struct_size = sizeof(entry);
         float score = 0;
-        const auto status = hiface_search_results_get_v1(raw, i, &entry, &score);
+        const char* extra = nullptr;
+        const auto status = hiface_search_results_get_with_extra_v1(raw, i, &entry, &score, &extra);
         if (status == HIFACE_STATUS_NOT_FOUND) break;
         check(status, "read search match");
-        matches.push_back({{entry.face_id, entry.group, entry.tag, "", entry.update_time_ms}, score});
+        matches.push_back({{entry.face_id, entry.group, entry.tag, "", entry.update_time_ms, extra}, score});
     }
     return matches;
 }

@@ -10,8 +10,11 @@
 
 namespace hiface {
 struct SearchOptions {
+    /// 普通搜索需要特征和搜索授权。仅单人搜索可开启 liveness，开启后还需 RGB 活体授权。
     bool multi_face = false, liveness = true;
-    uint32_t max_faces = 3, interval_ms = 0, timeout_ms = 3000;
+    uint32_t max_faces = 3;
+    /// 匹配成功后等待下一轮的毫秒数，低于 200 按 200 处理，高于 5000 按 5000 处理。
+    uint32_t interval_ms = 200, timeout_ms = 3000;
     float threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
     std::string group, tag;
     float rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
@@ -20,6 +23,7 @@ struct SearchOptions {
 enum class FlowKind { Capture, Liveness, Verification };
 struct FlowOptions {
     FlowKind kind = FlowKind::Capture;
+    /// 1:1 只要配置动作就需要 RGB 活体授权，静默检测仍由 silent_liveness 控制。
     std::vector<HiFaceFlowActionV1> actions;
     bool silent_liveness = true, allow_multiple = false;
     float threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
@@ -47,19 +51,12 @@ struct ImageFaceCapture {
     HiFaceStatus status = HIFACE_STATUS_INVALID_STATE;
     std::optional<CaptureResult> capture;
 };
-struct FaceResultEncryption {
-    std::string sessionId;
-    std::string encryptionKey;
-    std::string site;
-};
-
 struct FlowResult {
     HiFaceFlowResultV1 metadata{};
     Image preview;
     std::string feature;
     // 活体/验证的可选 RGBA 显示适配；录入通过 frameJpeg 返回整图，避免再复制一份像素。
     Image frame;
-    std::optional<std::string> resultEnvelope;
     std::vector<uint8_t> frameJpeg, videoMP4;
     // Core 统一编码的 JPEG 质量 95、宽高均 <=720；无图时两者均为 0。
     uint32_t frameWidth = 0, frameHeight = 0;
@@ -84,6 +81,8 @@ struct FrameUpdate {
     uint32_t end_reason = 0;
     bool has_liveness = false;
     float liveness_score = 0;
+    // 搜索检测总数，单人模式选取主脸前统计。
+    uint32_t detected_count = 0;
 };
 
 // Demo integration helper over the stable C ABI DLL. One serialized caller per owner.
@@ -106,7 +105,6 @@ public:
     //
     // 启动一次采集/动作/验证，期间停止搜索；参考特征在调用内复制。
     void beginFlow(const FlowOptions& options);
-    void beginFlow(const FlowOptions& options, const std::optional<FaceResultEncryption>& encryption);
     void cancelFlow();
     bool flowActive() const { return flow_active_; }
     // Feed one frame on the owning worker. current() suppresses a stale flow result
@@ -124,7 +122,7 @@ public:
     // 单次检测，最大脸优先，不执行活体；单张脸失败不影响其他脸，无脸时成功返回空向量。
     std::vector<ImageFaceCapture> captureFaces(const Image& image,
         uint32_t maximum = HIFACE_MAX_FACES, bool previews = true);
-    void insertFeature(const std::string& id, const Feature& feature);
+    void saveFeature(const std::string& id, const Feature& feature);
     std::vector<std::pair<std::string, float>> query(const Feature& feature);
     // Borrowed handle; do not destroy it or use it concurrently with this Client.
     //

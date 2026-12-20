@@ -1,7 +1,14 @@
 #pragma once
 #include "ui_language.h"
 #include "types.h"
+#include <filesystem>
 namespace hiface_demo {
+// Use only the immediate folder and the final stem. Never include the absolute path.
+inline std::string localPhotoId(const std::filesystem::path& path) {
+    const auto folder = path.parent_path().filename().u8string();
+    const auto stem = path.stem().u8string();
+    return folder.empty() || folder == "." || folder == ".." ? stem : folder + "_" + stem;
+}
 inline std::string normalizeMetadata(const std::string& value) {
     const auto first = value.find_first_not_of(" \t\r\n\f\v");
     return first == std::string::npos ? "" : value.substr(first, value.find_last_not_of(" \t\r\n\f\v") - first + 1);
@@ -38,12 +45,11 @@ public:
         decodeFeature(result.text); feature_ = result.text;
     }
     // Retain the draft on write failure; clear it only after the database accepts the confirmed save.
-    void save(Gallery& gallery, const std::string& raw_id, const std::string& raw_group, const std::string& raw_tag, bool overwrite = false) {
+    void save(Gallery& gallery, const std::string& raw_id, const std::string& raw_group, const std::string& raw_tag) {
         if (!pending()) throw std::runtime_error(uiText(u8"请先采集人脸并核对预览，再确认保存"));
         const auto id = normalizeMetadata(raw_id), group = normalizeMetadata(raw_group), tag = normalizeMetadata(raw_tag);
         validateMetadata(id, group, tag);
-        // Insert remains atomic when another writer creates the ID after the UI check.
-        gallery.save({{id, group, tag, feature_, 0}}, overwrite);
+        gallery.save({{id, group, tag, feature_, 0}});
         clear();
     }
 private:

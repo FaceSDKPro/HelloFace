@@ -1,6 +1,6 @@
 [English](README.md) | **简体中文**
 
-# HiFace Windows SDK · 0.8.41
+# HiFace Windows SDK · 0.8.50
 
 
 ## 快速开始
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](example.zh-CN.html) 加载内置 CPU 模型并检测空白图。成功时输出 `Built-in CPU models and blank RGBA detection passed without external model files`。示例构建会把 DLL 复制到可执行文件所在目录。
 
-在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace 0.8.41 CONFIG REQUIRED COMPONENTS C)` 并链接 `HiFace::HiFace`。先用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，通过 `hiface_windows_session_load_model_v1` 加载需要的模型，最后调用 `hiface_session_prepare_loaded_models_v1`。部署时把 `bin/` 的 x64 DLL 放到程序旁，并部署应用所需的 CRT。
+在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace 0.8.50 CONFIG REQUIRED COMPONENTS C)` 并链接 `HiFace::HiFace`。先用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，通过 `hiface_windows_session_load_model_v1` 加载需要的模型，最后调用 `hiface_session_prepare_loaded_models_v1`。部署时把 `bin/` 的 x64 DLL 放到程序旁，并部署应用所需的 CRT。
 
 ## API 参考
 
@@ -56,6 +56,8 @@ cmake --build build --config Release --target hiface_model_consumer
 特征输出容量按 `HIFACE_FACE_FEATURE_DIMENSION` 个 `float` 计算，对齐图容量按 `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` 字节计算；两者单位不同。不要预览时传 `NULL/0`。严格单人录入用多脸接口、容量设为 10，并要求返回一张且该条状态为 `OK`；最大脸接口不会拒绝多人照片。
 
 ### 活体与 1:1 验证
+
+已有两份人脸特征时，静态比对只需“特征与比对”授权。相机 1:1 还需“人脸采集”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。只配置动作时不会执行静默检测。
 
 开启 `FlowOptions::recordVideo` 或 `record_video` 后，请在使用完录像时及时删除文件。Demo 每次成功保存新视频后，自动删除专用目录中最后修改时间超过 31 天的录像。接入方另存的副本由接入方自行清理。
 
@@ -103,9 +105,11 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和�
 
 ### 人脸库与搜索
 
-`hiface_search_open_v1` 打开数据库，`hiface_search_upsert_v1` 保存记录。相同 Face ID 会更新该记录，单批最多 1,000 条。
+入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。相机搜索无需采集授权，从图片采集人脸再搜索时还需采集授权。若无需活体，请设置 `need_liveness=0`，C++ 接口设置 `SearchOptions.liveness=false`。开启 RGB 静默检测还需 RGB 活体授权。
 
-新增后单库超过 50,000 条时返回 `HIFACE_STATUS_GALLERY_FULL`，整批回滚。已有超量库仍可搜索并更新已有 ID，另受正式授权中明确指定的配额约束。upsert 同一批全部提交或全部回滚，同 ID 以最后一条为准。分页 `offset` 从 0 开始，`limit` 为 1–1,000；普通/特征列表按 ID 排序，recent 列表按更新时间倒序。`update_time_ms` 为 Unix 毫秒，0 使用当前时间，负数无效；更新元数据时 `NULL` 保留原字段，空串清空。
+用 `hiface_search_open_v1` 打开人脸库，调用 `hiface_search_upsert_v1` 每批保存 1–1,000 条。相同 Face ID 会更新特征、时间、分组和标签。保存时分组或标签为 `NULL`，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。
+
+新增后单库超过 50,000 条时返回 `HIFACE_STATUS_GALLERY_FULL`，整批回滚。已有超量库仍可搜索并更新已有 ID，另受正式授权中明确指定的配额约束。分页 `offset` 从 0 开始，`limit` 为 1–1,000；普通/特征列表按 ID 排序，recent 列表按更新时间倒序。`update_time_ms` 为 Unix 毫秒，0 使用当前时间，负数无效。
 
 `hiface_search_delete_features_v1` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`hiface_search_delete_by_group_v1` 按非空组名精确匹配，`hiface_search_clear_all_v1` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时通过 `out_deleted` 输出实际删除条数。
 
@@ -113,13 +117,39 @@ C 采集输出浮点特征，存库前用 `hiface_feature_encode_text_v1` 转成
 
 **人脸记录与筛选**
 
-| 参数 | 范围与建议值 | 用途 |
+| 字段 | UTF-8 长度与默认值 | 用途 |
 |---|---|---|
-| Face ID（`face_id`） | 必填，1–1024 个 UTF-8 字节，末尾以 NUL 结束 | 应用指定的记录标识。用于保存、更新或按 ID 读取；不是分组或标签筛选条件。 |
-| `group` | 可选，最多 1024 个 UTF-8 字节 | 人脸所属分组。查询时精确匹配；`NULL` 或空串表示不限分组。 |
-| `tag` | 可选，最多 1024 个 UTF-8 字节 | 应用自定义的业务标签。查询时精确匹配；`NULL` 或空串表示不限标签。 |
+| Face ID（`face_id`） | 必填，1–1024 个 UTF-8 字节 | 应用分配的记录 ID，全库唯一，区分大小写。不同分组使用同一 ID 也会更新同一条记录。 |
+| `group` | 可选，最多 1024 个 UTF-8 字节，默认空串 | 分组，例如 `building-A`。查询时精确匹配，`NULL` 或空串表示不限分组。 |
+| `tag` | 可选，最多 1024 个 UTF-8 字节，默认空串 | 业务标签，例如 `staff`。查询时精确匹配，`NULL` 或空串表示不限标签。 |
+| `extra` | 可选，最多 1024 个 UTF-8 字节，新记录默认空串 | 业务文本，可存放工号 `staff-001`、昵称 `小林` 或 JSON 字符串。不参与筛选、相似度计算或排序。 |
 
-同时指定分组和标签时，两项都必须匹配；均不指定时搜索全库。
+四个字段各自最多 **1024 个 UTF-8 字节**，内容不得含 NUL。例如，`中` 占 3 字节，连续 341 个占 1023 字节，342 个占 1026 字节。超限会导致保存失败，SDK 不会自动截短。C 字符串末尾的 NUL 不计入长度。传入前请检查内容中的 NUL，避免提前结束字符串。
+
+同时指定分组和标签时，两项都必须匹配。均不指定时搜索全库。
+
+**保存、修改和读取 `extra`**
+
+要同时保存工号和昵称，可将它们序列化为一个 JSON 字符串，例如 `{"staffId":"staff-001","nickname":"小林"}`（43 个 UTF-8 字节）。1024 字节的上限适用于整个字符串，包括键名、引号、标点和空格。对于不含内嵌 NUL 的 UTF-8 字符串，C 语言可用 `strlen(extra)` 计算字节数，C++ 的 `std::string` 可用 `size()`。
+
+SDK 按普通文本读写 `extra`。只修改昵称时，应用需先解析原值，再写回修改后的完整 JSON 字符串。
+
+`hiface_search_upsert_v1` 省略 `extra`。要写入该字段，调用 `hiface_search_upsert_with_extra_v1`，按记录顺序传入含 `count` 个元素的 `extras` 数组。
+
+`extras` 数组为 `NULL` 或对应元素为 `NULL` 时，新记录写入空串，已有记录保留原值。传 `""` 清空。同批重复 ID 的 `extra` 以最后一次显式传入的字符串为准，包括空串。
+
+调用 `hiface_search_update_metadata_with_extra_v1` 时，`group`、`tag`、`extra` 至少一项非 `NULL`。`NULL` 保留对应字段，`""` 清空。下面只修改已有记录的 `extra`，并使用当前时间。特征、分组和标签保持不变。
+
+```c
+HiFaceStatus status = hiface_search_update_metadata_with_extra_v1(
+    database, "face-001", NULL, NULL, "staff-001", 0);
+```
+
+检查 `status` 是否为 `HIFACE_STATUS_OK`。
+
+按 ID 获取、分页列表和按特征搜索的结果均可用 `hiface_search_results_get_with_extra_v1` 读取。成功时 `*out_extra` 指向结果持有的文本，无值时为空串。需要留存时，在 `hiface_search_results_destroy_v1` 前复制。相机实时结果不含 `extra`，可按命中的 Face ID 调用 `hiface_search_get_v1` 查询当前记录。
+
+Windows C++ 的 `Database::save` 使用 `Person::extra`。`std::nullopt` 表示省略，`""` 表示清空。仅修改该字段可调用 `database.updateExtra("face-001", "staff-001")`。从 `get` 和 `list` 读取 `person.extra`，从搜索命中读取 `match.entry.extra`。
 
 **按已有特征查库（`hiface_search_query_v1`）**
 
@@ -138,10 +168,18 @@ C 采集输出浮点特征，存库前用 `hiface_feature_encode_text_v1` 转成
 | `return_frame_jpeg` | 默认 `0` | 设为 `1` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
 | `threshold` | 必填，0.75–0.85（含端点），推荐 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
 | `max_faces` | 1–5，多人可从 3 开始 | 多人模式每帧处理上限。单人仅处理最大脸。 |
-| `interval_ms` | 0–3,000 ms，推荐 0 | 匹配成功后到下一轮搜索的等待间隔。 |
+| `interval_ms` | 200–5,000 ms，默认 200 ms | 仅匹配成功后等待，期间继续检测人脸。低于 200（含 0）按 200 处理，高于 5,000 按 5,000 处理。 |
 | `timeout_ms` | 1,000–3,000 ms，推荐 3,000 | 从首次选中人脸开始计算的单轮时限。 |
 
+**如何判断一次新的匹配**
+
+只有本轮返回 `HIFACE_SEARCH_END_MATCH_FOUND` 时才开始成功间隔。多人搜索还要逐脸检查 `threshold_passed`，不能把同一帧里的其他人都视为已匹配。
+
+例如将 `interval_ms` 设为 `5000`。命中后继续送帧，间隔内仍检测人脸。收到 `HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL` 时，本帧没有新的查库结果，请勿重复签到或放行。间隔结束后，SDK 在下一张符合条件的帧上重新搜索。
+
 prepare 成功且返回非空 batch 后，才继续 resolve、complete、read；任一步失败仍销毁已创建的 batch。`end_reason == HIFACE_SEARCH_END_NONE` 表示本轮未结束，不能凭当前分数放行。`image_width` / `image_height` 是检测图尺寸，JPEG 回调中的宽高是输出图片尺寸，绘框时须换算。
+
+`detected_count` 是选取目标前检测到的人脸总数，`face_count` 是返回的框数。C++ 示例分别通过 `FrameUpdate::detected_count` 和 `faces.size()` 读取这两个值。Demo 在同一张人脸移动时最多保留 1 秒已确认的评分。检测人数超过返回框数，或前后帧的框无法唯一对应时，停止沿用旧评分。业务确认身份时只使用新的 SDK 结果。
 
 开启活体后，人脸框宽或高超过旋转后画面对应边长的 70% 时提示后退，等待新帧。关闭活体的 1:N 和 M:N 搜索沿用原尺寸规则。 Windows C++ 使用 `SearchOptions.rgb_liveness_threshold` 和 `SearchOptions.return_frame_jpeg`。
 

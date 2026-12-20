@@ -6,11 +6,11 @@
 
 Requires Android 6.0 / API 23 or later and an ARM64 or ARMv7 device.
 
-Version `0.8.41` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
+Version `0.8.50` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.41")
+    implementation("io.github.facesdkpro:hiface-android:0.8.50")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -123,6 +123,8 @@ FaceRequest request = sdk.capture().startCameraCapture(new FaceCaptureListener()
 
 ### Liveness and 1:1 verification
 
+Comparing two existing face features requires only the feature and comparison grant. Camera verification also requires capture. Enabling passive liveness or requesting any action requires RGB liveness. Actions alone do not turn on passive liveness.
+
 Start `liveness().startCameraLiveness(config, listener)` or `verification().startCameraVerification(config, listener)`, then keep sending camera frames. If you already have both face features, `verification().compare(left, right)` returns a similarity score from 0 to 1. It measures how close the features are.
 
 | Parameter | Range and default | Purpose |
@@ -163,23 +165,49 @@ sdk.liveness().startCameraLiveness(FaceLivenessConfig.builder().build(), listene
 
 ### Face library and search
 
-Open an independent library with `HiFaceSdk.openSearchDatabase(context)`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search(feature, config)` to query by a face feature. `list` / `listRecent` returns metadata, and `listFeatures` pages through records with features. Close an explicitly opened library when finished. Use a worker for database calls.
+Saving face features and searching require both the feature and search grants. Camera search works without capture. Extracting faces from a photo before searching also requires capture. To search without liveness, set `needLiveness(false)` and omit `infraredLiveness`. Passive RGB checks require RGB liveness. Paired IR search requires the IR liveness grant and works without the RGB liveness grant.
 
-A library holds at most 50,000 records. Each `saveFeatures` batch succeeds or rolls back as a whole; the last duplicate Face ID in a batch wins. `contains` reports existence, `get` returns `NOT_FOUND` if absent, and the successful `delete` value reports whether a record was removed.
+Open an independent library with `HiFaceSdk.openSearchDatabase(context)`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search(feature, config)` to query by a face feature. `list` and `listRecent` return metadata, and `listFeatures` pages through records with features. Close an explicitly opened library when finished. Use a worker for database calls.
+
+The library accepts up to 50,000 records. Saving an existing Face ID replaces its feature, timestamp, group and tag. An omitted group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits. `contains` reports existence, `get` returns `NOT_FOUND` if absent, and the successful `delete` value reports whether a record was removed.
 
 `deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
 
-Pagination uses `offset` starting at 0 and `limit` from 1–1,000. `list` and `listFeatures` sort by Face ID; `listRecent` sorts newest first. `updateTimeMillis` uses Unix milliseconds: 0 selects the current time and negative values are invalid. For `updateMetadata`, null preserves a group or tag, while empty clears it; supply at least one.
+Pagination uses `offset` starting at 0 and `limit` from 1–1,000. `list` and `listFeatures` sort by Face ID; `listRecent` sorts newest first. `updateTimeMillis` uses Unix milliseconds: 0 selects the current time and negative values are invalid.
 
 **Face records and filters**
 
-| Parameter | Range and default | Purpose |
+| Field | UTF-8 length and default | Purpose |
 |---|---|---|
-| Face ID | Required; 1–1024 UTF-8 bytes; no NUL; no default | Application-assigned record ID. Saving the same ID updates that record. It is not a group or tag filter. |
-| `group` | Optional; at most 1024 bytes (UTF-8); no NUL; unrestricted by default | The record's group. Queries match it exactly; `null` or empty means any group. |
-| `tag` | Optional; at most 1024 bytes (UTF-8); no NUL; unrestricted by default | An application-defined label. Queries match it exactly; `null` or empty means any tag. |
+| Face ID (`faceId`) | Required, 1–1024 UTF-8 bytes | A case-sensitive ID assigned by your app and unique across the library. Reusing it in another group updates the same record. |
+| `group` | Optional, at most 1024 bytes (UTF-8), empty by default | A group such as `building-A`. Queries match it exactly. Use `null` or an empty string for any group. |
+| `tag` | Optional, at most 1024 bytes (UTF-8), empty by default | A label such as `staff`. Queries match it exactly. Use `null` or an empty string for any tag. |
+| `extra` | Optional, at most 1024 UTF-8 bytes, empty on new records by default | Application text, such as an employee ID (`staff-001`), a nickname (`Lin`) or a JSON string. It has no effect on filtering, similarity scores or ranking. |
+
+Each field has its own **1024-byte UTF-8 limit**. Use valid UTF-8 without embedded NULs. For example, a three-byte character repeated 341 times uses 1023 bytes. A 342nd copy exceeds the limit. The SDK rejects oversized input without truncating it.
 
 When both filters are supplied, both must match. With neither filter, search the whole library.
+
+**Saving, updating and reading `extra`**
+
+To store both an employee ID and a nickname, serialize them as a JSON string such as `{"staffId":"staff-001","nickname":"Lin"}` (40 UTF-8 bytes). The 1024-byte limit applies to the entire string, including keys, quotes, punctuation and spaces. In Java, use `extra.getBytes(StandardCharsets.UTF_8).length` to count bytes.
+
+The SDK treats `extra` as plain text. To change just the nickname, parse the current value in your app and write back the complete updated JSON string.
+
+Pass `extra` as the sixth argument to `saveFeature`. For `saveFeatures`, the sixth argument to `FaceSearchFeatureEntry` is `featureSpaceId` and the seventh is `extra`.
+
+Omit `extra` or pass `null` to keep the existing value. A new record defaults to an empty string. Pass `""` to clear it. For repeated IDs in a batch, the last explicitly supplied `extra` string wins, including `""`.
+
+For `updateMetadata`, supply at least one of `group`, `tag` or `extra`. Use `null` to keep a field and `""` to clear it. This example updates `extra` on an existing record and sets its timestamp to the current time. The feature, group and tag stay unchanged.
+
+```java
+HiFaceResult<Boolean> updated =
+        database.updateMetadata("face-001", null, null, 0L, "staff-001");
+```
+
+Check `updated.isSuccess()` before using the result.
+
+Use `getExtra()` on records from `get`, `list`, `listRecent` and `listFeatures`. For a feature search hit, use `match.getEntry().getExtra()`. Live camera results omit `extra`. Look up the matched Face ID to get the current record.
 
 **Query by an existing feature (`FaceSearchConfig`)**
 
@@ -197,9 +225,15 @@ Use `search().startCameraSearch(config, listener)` for continuous search. It man
 | `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
 | `returnFrameJpeg` | Defaults to `false` | Set to `true` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
 | `threshold` | 0.75–0.85 inclusive, default 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
-| `searchIntervalMillis` | 0–3,000 ms, default 0 | Delay before the next attempt after a match. |
+| `searchIntervalMillis` | 200–5,000 ms, default 200 ms | Only a successful match delays the next search. Detection continues. Values below 200, including 0, become 200. Values above 5,000 become 5,000. |
 | `searchTimeoutMillis` | 1,000–3,000 ms, default 3,000 ms | Time budget from the first selected face. |
 | `maxFacesPerFrame` | 1–5, default 3 | Face limit in multi-face mode. Single-face mode selects the largest face. |
+
+**How to recognize a new match**
+
+Only `FaceSearchResult.EndReason.MATCH_FOUND` starts the interval after a match. In multi-face mode, check `isThresholdPassed()` for each face. A match for one person does not identify everyone in the frame.
+
+For example, set `searchIntervalMillis` to `5000`. Keep submitting frames after a match so detection continues. A frame marked `FaceSearchProgress.Stage.SUCCESS_INTERVAL` has no new lookup result. Do not use it to record another check-in or grant access again. Search resumes on the next eligible frame after the interval. The same rule applies to RGB and dual-camera RGB/IR search.
 
 `startCameraSearch` immediately returns a `FaceSearchSession`; keep feeding fresh frames during preparation. `pause()` retains the session and camera-flow slot; `resume()` resumes it, and `setConfig()` replaces configuration and invalidates old results. Close the session before capture or verification. Use `onFrame` for display and `onResult` for business decisions. After an open/preparation error, fix the cause and call `resume()`; a session rejected because the SDK was closed or a flow conflicted must be recreated.
 
@@ -208,6 +242,12 @@ With liveness enabled, search asks the user to move back if the face box exceeds
 Check `getEndReason()` first. `SPOOF_DETECTED` ends the round before feature extraction and lookup. The result retains the liveness score without an identity or similarity. `getFrameId()` identifies one camera sample. `getFrameJpeg()` is an optional full scene from the terminal sample. Use the original frame size to map its face boxes.
 
 ### RGB/IR camera search
+
+The dual-camera page uses the same boxes as regular search on the RGB preview, adding 10% to each side for display. Gray means pending. Red indicates a mismatch or rejected liveness. A green box and identity require a confirmed match and passing IR liveness from the same pair. The label shows up to eight characters of the Face ID, similarity and the IR score from `getInfrared().getRealScore()`. Tap the result below for the full ID.
+
+The dual-camera match interval defaults to 200 ms. Reset restores 200 ms. Values below 200 ms are raised to 200 ms and values above 5000 ms are capped at 5000 ms.
+
+During `SUCCESS_INTERVAL`, a single continuously detected face can keep the green box and label at its latest position for up to 500 ms from the match. A detection gap over 300 ms, a large jump, a missing or additional face, or an IR failure clears the previous match from the box. The result card refreshes repeated scores at most once every 500 ms and updates immediately on an ID or verdict change. It expires 1.5 seconds after the last completed result. Use the current SDK result for decisions. The retained display never authorizes a new match.
 
 Use single-face mode. Setting `infraredLiveness` disables default RGB liveness; explicitly enabling `needLiveness(true)` conflicts and is rejected by `build()`. Supply `calibratedRgbToIr` from calibration of the actual camera pair; do not substitute an identity matrix for different cameras.
 

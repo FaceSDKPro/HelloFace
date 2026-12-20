@@ -21,6 +21,24 @@ inline constexpr int kSearchActivePreviewFps = 20;
 inline constexpr int64_t kSearchActiveAnalysisIntervalMs = 50;
 inline constexpr int kSearchIdlePreviewFps = 10;
 inline constexpr int64_t kSearchIdlePreviewIntervalMs = 1000 / kSearchIdlePreviewFps;
+
+// The paired producer already limits idle previews. At 25 Hz it alternates
+// 80 and 120 ms between frames. A second fixed 100 ms gate can miss every
+// other frame. Keep the timer for UI updates even if the camera goes quiet.
+class SearchPaintSchedule {
+public:
+    bool take(int64_t now, bool idle, bool command, uint64_t paired_preview) {
+        if (idle && !command && paired_preview == last_paired_ && now < next_) return false;
+        last_paired_ = paired_preview;
+        next_ = now + kSearchIdlePreviewIntervalMs;
+        return true;
+    }
+    int64_t next() const { return next_; }
+private:
+    uint64_t last_paired_ = 0;
+    int64_t next_ = 0;
+};
+
 inline int captureFrameRate(int configured, bool idle) {
     return std::min(configured, idle ? kSearchIdlePreviewFps : kSearchActivePreviewFps);
 }

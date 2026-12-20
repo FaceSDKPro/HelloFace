@@ -24,7 +24,6 @@ enum DemoErrorPresentation {
         case .notFound: DemoL10n.text("未找到人脸记录")
         case .databaseError: DemoL10n.text("无法访问人脸库")
         case .resourceExhausted: DemoL10n.text("内存或存储空间不足")
-        case .alreadyExists: DemoL10n.text("人脸记录已存在")
         case .galleryFull: DemoL10n.text("本次写入将超过人脸库 5 万条容量上限，整批未写入。")
         case .internalError: DemoL10n.text("SDK 内部错误")
         default: accessMessage(for: error.code) ?? DemoL10n.text("SDK 返回未知错误，请更新 Demo")

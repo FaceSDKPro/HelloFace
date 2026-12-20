@@ -1,6 +1,6 @@
 #include "camera.h"
 #include "image_decode.h"
-#include <array>
+#include "v4l2_stream.h"
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -71,11 +71,6 @@ constexpr int kRgaBt601Limited = 1 << 0;
 constexpr int kRgaBt601Full = 2 << 0;
 constexpr int kRgaBt709Limited = 3 << 0;
 
-// Tag preview-conversion failures separately from camera-stream and SDK errors.
-//
-// 用于将预览转换失败与相机流、SDK 错误分开的错误类型。
-struct RgaConversionError : DemoError { using DemoError::DemoError; };
-
 // Optional dynamically loaded Rockchip preview converter owning its library/buffers. Convert to
 // display-ready pixels while SDK analysis continues through its independent frame path.
 //
@@ -145,7 +140,7 @@ public:
         }
         if (status <= 0) {
             const char* detail = error_ ? error_(status) : nullptr;
-            throw RgaConversionError{std::string("Rockchip RGA preview conversion failed: ") +
+            throw DemoError{std::string("Rockchip RGA preview conversion failed: ") +
                 (detail && *detail ? std::string(detail) : std::to_string(status))};
         }
     }
@@ -225,7 +220,7 @@ void Camera::close() noexcept {
     fd_ = -1; type_ = 0;
 }
 void Camera::open(const std::string& device, int width, int height, int fps, bool prefer_mjpeg, int rotation) {
-    openStream(device, width, height, fps, prefer_mjpeg, false, rotation);
+    openStream(device, width, height, fps, V4l2StreamConfig::standalone(prefer_mjpeg), rotation);
 }
 void Camera::openRgbIr(const std::string& device, RgbIrCameraRole role, int rotation) {
     const bool infrared = role == RgbIrCameraRole::infrared;
@@ -241,7 +236,7 @@ void Camera::openRgbIr(const std::string& device, RgbIrCameraRole role, int rota
     const int height = high_resolution ? 720 : preserve_wide_aspect ? 360 : 480;
     // The T92P ISP scales the full 16:9 sensor image to the requested size.
     // Require 16:9 output on its two main paths so neither image is stretched.
-    openStream(device, width, height, 30, !infrared, infrared, rotation);
+    openStream(device, width, height, 30, V4l2StreamConfig::paired(role, preserve_wide_aspect), rotation);
     if ((preserve_wide_aspect || high_resolution) && (width_ != width || height_ != height)) {
         close();
         throw DemoError{std::string("Board ") + (infrared ? "IR" : "RGB") +
@@ -255,8 +250,9 @@ void Camera::verifyDistinct(const Camera& rgb, const Camera& ir) {
     require(rgb_device.st_rdev != ir_device.st_rdev, "RGB and IR resolved to the same opened video device");
 }
 void Camera::openStream(const std::string& device, int width, int height, int fps,
-                        bool prefer_mjpeg, bool infrared, int degrees) {
+                        const V4l2StreamConfig& config, int degrees) {
     close();
+    const bool infrared = config.infrared;
     infrared_ = infrared;
     try {
         const char* rotation_key = infrared ? "HIFACE_IR_CAMERA_ROTATE" : "HIFACE_CAMERA_ROTATE";
@@ -283,11 +279,7 @@ void Camera::openStream(const std::string& device, int width, int height, int fp
         bool supported = false;
         const char* negotiation_error = infrared ? "IR camera must support GREY, YUYV, NV12 or NV21 streaming"
             : "Camera must support YUYV, MJPEG, NV12 or NV21 streaming";
-        const std::array<uint32_t, 4> formats = infrared
-            ? std::array<uint32_t, 4>{V4L2_PIX_FMT_GREY, V4L2_PIX_FMT_YUYV, V4L2_PIX_FMT_NV12, V4L2_PIX_FMT_NV21}
-            : std::array<uint32_t, 4>{prefer_mjpeg ? V4L2_PIX_FMT_MJPEG : V4L2_PIX_FMT_YUYV,
-                prefer_mjpeg ? V4L2_PIX_FMT_YUYV : V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_NV12, V4L2_PIX_FMT_NV21};
-        for (uint32_t wanted : formats) {
+        for (uint32_t wanted : config.formats) {
             v4l2_format format{};
             format.type = type_;
             if (multiplanar) {
@@ -355,13 +347,12 @@ void Camera::openStream(const std::string& device, int width, int height, int fp
             require(length > 0 && length <= 32 * 1024 * 1024, "Invalid camera buffer length");
             auto* bytes = mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, offset);
             cameraCheck(bytes != MAP_FAILED, "Map camera buffer");
-            v4l2_exportbuffer exported{};
-            exported.type = allocation.type; exported.index = i; exported.flags = O_CLOEXEC;
-            // Optional: ISP buffers can feed RGA directly without pinning and
-            // flushing the entire mapped NV12 input on every preview frame.
-            //
-            // 可选地将 ISP 缓冲直接交给 RGA，避免每个预览帧都固定并刷新整份映射的 NV12 输入。
-            const int dma_fd = request(fd_, VIDIOC_EXPBUF, &exported) == 0 ? exported.fd : -1;
+            int dma_fd = -1;
+            if (config.exportsDma(format_)) {
+                v4l2_exportbuffer exported{};
+                exported.type = allocation.type; exported.index = i; exported.flags = O_CLOEXEC;
+                if (request(fd_, VIDIOC_EXPBUF, &exported) == 0) dma_fd = exported.fd;
+            }
             buffers_.push_back({bytes, length, dma_fd});
             cameraCheck(request(fd_, VIDIOC_QBUF, &buffer) == 0, "Queue camera buffer");
         }
@@ -383,10 +374,17 @@ bool Camera::read(CameraFrame& frame, int timeout_ms) {
     return waitForFrame(timeout_ms) && readFrame(&frame, 0, 0, false);
 }
 bool Camera::readAnalysis(CameraFrame& frame) { return waitForFrame(0) && readFrame(&frame, 0, 0, true); }
+void Camera::recycleAnalysisBuffers() {
+    if (streaming_) readFrame(nullptr, 0, 0, true);
+}
 bool Camera::readRaw(RawCameraFrame& frame) { return streaming_ && readFrame(nullptr, 0, 0, true, &frame); }
 void Camera::decodeAnalysis(const RawCameraFrame& raw, CameraFrame& frame) {
-    convertCameraFrame(raw.bytes.data(), raw.bytes.size(), raw.width, raw.height, raw.stride, raw.format,
-        raw.range, raw.matrix, raw.infrared, raw.rotation, frame, FrameUse::paired_analysis);
+    if (!raw.infrared && raw.width == 1280 && raw.height == 720 &&
+            (raw.format == V4L2_PIX_FMT_NV12 || raw.format == V4L2_PIX_FMT_NV21))
+        halfNv12Frame(raw, raw.format == V4L2_PIX_FMT_NV21, frame);
+    else
+        convertCameraFrame(raw.bytes.data(), raw.bytes.size(), raw.width, raw.height, raw.stride, raw.format,
+            raw.range, raw.matrix, raw.infrared, raw.rotation, frame, FrameUse::paired_analysis);
     frame.monotonic_timestamp_ms = raw.monotonic_timestamp_ms;
 }
 void CameraFrame::expandInfraredRgba() {
@@ -399,23 +397,13 @@ void CameraFrame::expandInfraredRgba() {
     }
 }
 void Camera::decodePreview(const RawCameraFrame& raw, CameraFrame& frame) {
-    // Prefer RGA for paired previews. A new capture thread retries hardware after reopening.
-    thread_local bool use_rga = rgaPreview().available();
-    if (use_rga && !raw.infrared && (raw.format == V4L2_PIX_FMT_NV12 || raw.format == V4L2_PIX_FMT_NV21)) {
-        const bool swap = raw.rotation == 90 || raw.rotation == 270;
-        try {
-            rgaPreview().convert(raw.bytes.data(), raw.bytes.size(), -1, raw.width, raw.height, raw.stride,
-                raw.format == V4L2_PIX_FMT_NV21, raw.range, raw.matrix,
-                swap ? raw.height : raw.width, swap ? raw.width : raw.height, raw.rotation, frame);
-            frame.monotonic_timestamp_ms = raw.monotonic_timestamp_ms;
-            return;
-        } catch (const RgaConversionError& error) {
-            use_rga = false;
-            std::fprintf(stderr, "[RGA] paired preview using CPU: %s\n", error.message.c_str());
-        }
-    }
-    convertCameraFrame(raw.bytes.data(), raw.bytes.size(), raw.width, raw.height, raw.stride, raw.format,
-        raw.range, raw.matrix, raw.infrared, raw.rotation, frame, FrameUse::preview);
+    // This thread drains both ISPs. Never wait for a synchronous RGA job on
+    // its virtual-address buffers. The independent RGB preview still uses DMA-BUF.
+    if (!raw.infrared && (raw.format == V4L2_PIX_FMT_NV12 || raw.format == V4L2_PIX_FMT_NV21))
+        pairedNv12Preview(raw, raw.format == V4L2_PIX_FMT_NV21, frame);
+    else
+        convertCameraFrame(raw.bytes.data(), raw.bytes.size(), raw.width, raw.height, raw.stride, raw.format,
+            raw.range, raw.matrix, raw.infrared, raw.rotation, frame, FrameUse::preview);
     if (raw.infrared) frame.expandInfraredRgba();
     frame.monotonic_timestamp_ms = raw.monotonic_timestamp_ms;
 }
@@ -474,6 +462,10 @@ bool Camera::readFrame(CameraFrame* frame, int preview_width, int preview_height
         if (multiplanar) { plane = newer_plane; buffer.m.planes = &plane; }
     }
     require(buffer.index < buffers_.size(), "Camera returned invalid buffer index");
+    if (!frame && !raw) {
+        cameraCheck(request(fd_, VIDIOC_QBUF, &buffer) == 0, "Recycle camera buffer");
+        return false;
+    }
     if (buffer.flags & V4L2_BUF_FLAG_ERROR) {
         cameraCheck(request(fd_, VIDIOC_QBUF, &buffer) == 0, "Return damaged camera frame");
         return false;

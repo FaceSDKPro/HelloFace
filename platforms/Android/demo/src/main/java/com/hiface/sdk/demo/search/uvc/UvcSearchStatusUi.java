@@ -15,7 +15,6 @@ import com.hiface.sdk.search.FaceSearchFace;
 import com.hiface.sdk.search.FaceSearchFrame;
 import com.hiface.sdk.search.FaceSearchProgress;
 import com.hiface.sdk.search.FaceSearchResult;
-import com.hiface.sdk.search.FaceSearchSessionConfig;
 import com.hiface.sdk.search.InfraredSearchInfo;
 
 /**
@@ -31,11 +30,15 @@ final class UvcSearchStatusUi {
     private final Handler handler;
     private FaceSearchProgress.Stage stage = FaceSearchProgress.Stage.WAITING_FOR_FACE;
     private InfraredSearchInfo infrared;
-    private boolean multipleFaces, resultIsMatch, waitingPair;
-    private int successInterval;
+    private boolean multipleFaces, waitingPair;
     // Frame IDs reject late results; UI expiry/throttling use uptimeMillis, separate from capture timestamps.
     private long newestFrame = -1, invalidatedThrough = -1, resultDeadline, nextResultUpdate;
-    private String fullResult, resultKey, pendingResult, pendingFullResult;
+    private String fullResult, resultId;
+    private FaceSearchResult.EndReason resultReason;
+    private InfraredSearchInfo.Status resultIrStatus;
+    private FaceSearchResult pendingResult;
+    private FaceSearchFace pendingMatch, displayedMatch;
+    private Float displayedIrScore;
     @StringRes
     private int pendingStatus;
     private AlertDialog detailsDialog;
@@ -60,7 +63,7 @@ final class UvcSearchStatusUi {
         status = root.findViewById(R.id.uvcStatus);
         resultView = root.findViewById(R.id.uvcResult);
         resultView.setOnClickListener(v -> showDetails());
-        resultView.setClickable(false);
+        showPlaceholder();
     }
 
     private void showDetails() {
@@ -77,10 +80,6 @@ final class UvcSearchStatusUi {
                 .setView(text).setPositiveButton(android.R.string.ok, null).show();
     }
 
-    void config(FaceSearchSessionConfig config) {
-        successInterval = config.getSearchIntervalMillis();
-    }
-
     void camerasReady() {
         if (newestFrame < 0) {
             setText(status, context.getString(R.string.uvc_search_waiting_pair));
@@ -95,9 +94,13 @@ final class UvcSearchStatusUi {
         waitingPair = false;
         newestFrame = frameId;
         infrared = frame.getInfrared();
+        if (frame.getFaces().isEmpty() && stage != FaceSearchProgress.Stage.EMPTY_GALLERY) {
+            stage = FaceSearchProgress.Stage.WAITING_FOR_FACE;
+            multipleFaces = false;
+        }
         // Preserve completed results across detections, but clear a success on face loss, missing pairs or IR
         // rejection.
-        if (frame.getFaces().isEmpty() || missingPair() || (resultIsMatch && invalidInfrared())) {
+        if (frame.getFaces().isEmpty() || missingPair() || (resultId != null && invalidInfrared())) {
             clearResult();
         }
         render();
@@ -127,46 +130,34 @@ final class UvcSearchStatusUi {
         newestFrame = frameId;
         infrared = result.getFrame().getInfrared();
         if (result.getEndReason() == FaceSearchResult.EndReason.NO_FACE) {
+            stage = FaceSearchProgress.Stage.WAITING_FOR_FACE;
             clearResult();
             render();
             return;
         }
-        String text, key = result.getEndReason() + "/" + (infrared == null ? "" : infrared.getStatus());
-        int hint = 0;
-        FaceSearchFace match = confirmedMatch(result);
-        if (match != null) {
-            text = matchCaption(match, infrared);
-            key = "match/" + match.getFaceId();
-        } else if (livenessRejected(result)) {
-            text = context.getString(R.string.search_spoof);
-            hint = R.string.uvc_search_ir_rejected_hint;
-        } else if (infrared != null && infrared.isPassed()) {
-            text = context.getString(R.string.search_ui_overlay_unmatched);
-            hint = R.string.uvc_search_unmatched_hint;
-        } else {
-            text = context.getString(R.string.uvc_search_ir_unavailable);
-            hint = infraredHint();
-        }
-        if (match == null) {
-            String scores = diagnosticCaption(result, context.getString(R.string.search_ui_result_max_sim));
-            if (!scores.isEmpty()) {
-                text = scores;
-            }
-        }
+        FaceSearchFace match = SearchUi.confirmedInfraredMatch(result);
+        String id = match == null ? null : match.getFaceId();
+        InfraredSearchInfo.Status irStatus = infrared == null ? null : infrared.getStatus();
+        boolean changed = !TextUtils.equals(id, resultId) || result.getEndReason() != resultReason
+                || irStatus != resultIrStatus;
+        resultId = id;
+        resultReason = result.getEndReason();
+        resultIrStatus = irStatus;
         boolean first = fullResult == null;
+        boolean queued = pendingResult != null;
         long now = SystemClock.uptimeMillis();
         resultDeadline = now + RESULT_HOLD_MS;
-        pendingResult = text;
-        pendingFullResult = resultDetails(result, text, match, hint);
-        handler.removeCallbacks(renderResult);
-        // Throttle scores for one identity to 500 ms; replace a changed identity/verdict immediately.
-        if (!key.equals(resultKey) || now >= nextResultUpdate) {
-            renderResult.run();
-        } else {
+        // Coalesce repeated scores into one callback. Only format the sample actually shown.
+        pendingResult = result;
+        pendingMatch = match;
+        if (changed || now >= nextResultUpdate) {
+            if (queued) {
+                handler.removeCallbacks(renderResult);
+            }
+            publishResult();
+        } else if (!queued) {
             handler.postAtTime(renderResult, nextResultUpdate);
         }
-        resultKey = key;
-        resultIsMatch = match != null;
         if (first) {
             handler.postDelayed(expire, RESULT_HOLD_MS);
         }
@@ -206,23 +197,6 @@ final class UvcSearchStatusUi {
         return SearchUi.scoreCaption(maxSimilarityLabel, best == null ? null : best.getSimilarity(), liveness);
     }
 
-    static FaceSearchFace confirmedMatch(FaceSearchResult result) {
-        // Require identity and IR to pass in one result; caption and details share that confirmed face.
-        FaceSearchFrame frame = result.getFrame();
-        InfraredSearchInfo infrared = frame.getInfrared();
-        if (result.getEndReason() != FaceSearchResult.EndReason.MATCH_FOUND
-                || infrared == null || !infrared.isPassed()) {
-            return null;
-        }
-        FaceSearchFace best = null;
-        for (FaceSearchFace face : frame.getFaces()) {
-            if (validMatch(face) && (best == null || face.getSimilarity() > best.getSimilarity())) {
-                best = face;
-            }
-        }
-        return best;
-    }
-
     private String resultDetails(FaceSearchResult result, String caption, FaceSearchFace match, @StringRes int hint) {
         FaceSearchFrame frame = result.getFrame();
         FaceSearchFace face = match != null ? match : frame.getFaces().isEmpty() ? null : frame.getFaces().get(0);
@@ -237,12 +211,6 @@ final class UvcSearchStatusUi {
                 + (hint == 0 ? "" : "\n" + context.getString(hint));
     }
 
-    private static boolean validMatch(FaceSearchFace face) {
-        return face.isThresholdPassed() && face.getFaceId() != null
-                && face.getSimilarity() != null && !Float.isNaN(face.getSimilarity()) && !Float.isInfinite(
-                face.getSimilarity());
-    }
-
     void clear() {
         clearResult();
         cancelStatus();
@@ -254,6 +222,7 @@ final class UvcSearchStatusUi {
         infrared = null;
         multipleFaces = waitingPair = false;
         stage = FaceSearchProgress.Stage.WAITING_FOR_FACE;
+        showPlaceholder();
     }
 
     /** Keep the frame cutoff across pair loss so late terminal results cannot restore identity. */
@@ -261,32 +230,55 @@ final class UvcSearchStatusUi {
         clearResult();
         cancelStatus();
         waitingPair = true;
+        showPlaceholder();
         invalidatedThrough = Math.max(invalidatedThrough, newestFrame);
         setText(status, context.getString(R.string.uvc_search_waiting_pair));
     }
 
     private void clearResult() {
+        if (fullResult == null && pendingResult == null) {
+            return;
+        }
         handler.removeCallbacks(expire);
-        handler.removeCallbacks(renderResult);
-        fullResult = resultKey = pendingResult = pendingFullResult = null;
+        if (pendingResult != null) {
+            handler.removeCallbacks(renderResult);
+        }
+        fullResult = resultId = null;
+        displayedMatch = null;
+        displayedIrScore = null;
+        pendingResult = null;
+        pendingMatch = null;
+        resultReason = null;
+        resultIrStatus = null;
         resultDeadline = nextResultUpdate = 0;
-        resultIsMatch = false;
-        String placeholder = context.getString(R.string.uvc_search_no_result);
+        showPlaceholder();
+    }
+
+    private void showPlaceholder() {
+        String placeholder = !waitingPair && guidance() == R.string.search_success
+                ? "" : context.getString(R.string.uvc_search_no_result);
         setText(resultView, placeholder);
         resultView.setContentDescription(placeholder);
         resultView.setClickable(false);
     }
 
     private void cancelStatus() {
+        if (pendingStatus == 0) {
+            return;
+        }
         handler.removeCallbacks(renderStatus);
         pendingStatus = 0;
     }
 
     private void render() {
         int next = guidance();
-        // Coalesce frame/progress guidance at 4 Hz; avoid rewriting identical text.
+        // Coalesce normal updates while a score is visible. Never delay face loss or a warning.
         if (TextUtils.equals(status.getText(), context.getText(next))) {
             cancelStatus();
+        } else if (fullResult == null || (next != R.string.search_searching && next != R.string.search_success)) {
+            cancelStatus();
+            setText(status, context.getString(next));
+            if (fullResult == null) showPlaceholder();
         } else {
             if (pendingStatus == 0) {
                 handler.postDelayed(renderStatus, STATUS_REFRESH_MS);
@@ -297,7 +289,6 @@ final class UvcSearchStatusUi {
 
     @StringRes
     private int guidance() {
-        // Prioritize the current blocker over the previous round's success interval.
         if (missingPair()) {
             return R.string.uvc_search_waiting_pair;
         }
@@ -313,12 +304,12 @@ final class UvcSearchStatusUi {
         if (stage == FaceSearchProgress.Stage.FACE_TOO_SMALL) {
             return R.string.search_ui_move_closer;
         }
-        int hint = infraredHint();
+        int hint = infraredHint(infrared);
         if (hint != 0) {
             return hint;
         }
-        if (stage == FaceSearchProgress.Stage.SUCCESS_INTERVAL && successInterval > 0) {
-            return R.string.search_ui_interval_title;
+        if (stage == FaceSearchProgress.Stage.SUCCESS_INTERVAL) {
+            return R.string.search_success;
         }
         return stage == FaceSearchProgress.Stage.WAITING_FOR_FACE
                 ? R.string.search_waiting : R.string.search_searching;
@@ -340,13 +331,43 @@ final class UvcSearchStatusUi {
             clearResult();
             return;
         }
-        String text = pendingResult;
-        fullResult = pendingFullResult;
-        pendingResult = pendingFullResult = null;
+        FaceSearchResult result = pendingResult;
+        FaceSearchFace match = pendingMatch;
+        pendingResult = null;
+        pendingMatch = null;
+        // Newer detection frames may have arrived. Both scores must come from this completed pair.
+        InfraredSearchInfo ir = result.getFrame().getInfrared();
+        // Identical matched samples renew expiry without formatting or announcing the same text again.
+        nextResultUpdate = SystemClock.uptimeMillis() + RESULT_REFRESH_MS;
+        Float irScore = ir == null ? null : ir.getRealScore();
+        if (match != null && displayedMatch != null && match.getFaceId().equals(displayedMatch.getFaceId())
+                && match.getSimilarity().equals(displayedMatch.getSimilarity())
+                && java.util.Objects.equals(irScore, displayedIrScore)) return;
+        displayedMatch = match;
+        displayedIrScore = irScore;
+        String text;
+        int hint = 0;
+        if (match != null) {
+            text = matchCaption(match, ir);
+        } else {
+            @StringRes int fallback;
+            if (livenessRejected(result)) {
+                fallback = R.string.search_spoof;
+                hint = R.string.uvc_search_ir_rejected_hint;
+            } else if (ir != null && ir.isPassed()) {
+                fallback = R.string.search_ui_overlay_unmatched;
+                hint = R.string.uvc_search_unmatched_hint;
+            } else {
+                fallback = R.string.uvc_search_ir_unavailable;
+                hint = infraredHint(ir);
+            }
+            String scores = diagnosticCaption(result, context.getString(R.string.search_ui_result_max_sim));
+            text = scores.isEmpty() ? context.getString(fallback) : scores;
+        }
+        fullResult = resultDetails(result, text, match, hint);
         setText(resultView, text);
         resultView.setContentDescription(fullResult);
         resultView.setClickable(true);
-        nextResultUpdate = SystemClock.uptimeMillis() + RESULT_REFRESH_MS;
     }
 
     private boolean invalidInfrared() {
@@ -362,7 +383,7 @@ final class UvcSearchStatusUi {
     }
 
     @StringRes
-    private int infraredHint() {
+    private static int infraredHint(InfraredSearchInfo infrared) {
         if (infrared == null) {
             return 0;
         }

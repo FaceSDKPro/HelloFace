@@ -1,6 +1,7 @@
 #include "ui_language.h"
 #include "app.h"
 #include "camera_preferences.h"
+#include "camera_zoom.h"
 #include "win_util.h"
 #include "theme.h"
 #include "image_search_view.h"
@@ -41,7 +42,7 @@ namespace {
 using namespace hiface_demo;
 constexpr UINT kReturnAfterSave = WM_APP + 21;
 constexpr UINT_PTR kWebsiteToastTimer = 1;
-constexpr UINT_PTR kSearchDisplayTimer = 2, kGalleryQueryTimer = 3;
+constexpr UINT_PTR kDisplayTimer = 2, kGalleryQueryTimer = 3;
 constexpr UINT_PTR kSnapshotTimer = 4;
 constexpr UINT_PTR kSearchCopyTimer = 5, kGalleryCopyTimer = 6;
 constexpr UINT_PTR kDeviceChangeTimer = 7;
@@ -110,22 +111,6 @@ void showVideoActions(HWND window, const std::filesystem::path& video) {
     if (choice == ShareVideo && !shareVideo(window, video)) warn(uiText(L"视频分享失败。"));
 }
 
-int importChoice(HWND window, const std::wstring& details) {
-    const TASKDIALOG_BUTTON buttons[] = {
-        {IDNO,uiText(L"保留已有记录\n跳过重复 Face ID（推荐）")},
-        {IDYES,uiText(L"覆盖已有记录\n使用导入数据更新相同 Face ID")}
-    };
-    TASKDIALOGCONFIG dialog{}; dialog.cbSize = sizeof(dialog); dialog.hwndParent = window;
-    dialog.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-    dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON; dialog.pszWindowTitle = uiText(L"批量导入");
-    dialog.pszMainInstruction = uiText(L"选择重复人员的处理方式"); dialog.pszContent = details.c_str();
-    dialog.cButtons = 2; dialog.pButtons = buttons; dialog.nDefaultButton = IDNO;
-    int choice = IDCANCEL;
-    if (SUCCEEDED(TaskDialogIndirect(&dialog,&choice,nullptr,nullptr))) return choice;
-    const auto fallback = std::wstring(uiText(L"相同 Face ID 如何处理？\n\n是：覆盖已有记录\n否：保留已有记录，跳过重复 ID（推荐）\n取消：不导入\n\n停止导入会保留已保存数据。")) + L"\n\n" + details;
-    return uiMessageBox(window,fallback.c_str(),uiText(L"批量导入"),MB_YESNOCANCEL|MB_DEFBUTTON2|MB_ICONQUESTION);
-}
-
 std::wstring aboutTitle() {
     return std::wstring(chineseUi() ? uiText(L"关于 HelloFace SDK ") : L"About HelloFace SDK ") + widen(HIFACE_DEMO_SDK_VERSION);
 }
@@ -138,13 +123,13 @@ enum Control {
     PersonId, Group, Tag, MaxFaces, Details, SearchMode, Silent, Threshold, RgbThreshold, Interval, Timeout,
     Actions, CustomActions, Multiple, StartFlow, Enroll, Cancel, Pause, PickA, PickB,
     ImageReference, ImportReference, ExportFeature, ExportPreview, ImageEnroll,
-    RefreshGallery, NextPage, DeletePerson, UpdatePerson, ImportJson, ExportJson,
-    ImportImages, PickSearchImage, SearchImageAgain, GoGallery, SearchGuide, SaveEnrollment, ReleaseMemory, People, Status = kStatusControl, Metrics, Primary,
+    RefreshGallery, NextPage, DeletePerson, UpdatePerson,
+    ImportImages, PickSearchImage, SearchImageAgain, GoGallery, SearchGuide, SaveEnrollment, People, Status = kStatusControl, Metrics, Primary,
     SearchResults, SearchCaption, CopySearch, Back = kBackControl, Parameters = kParametersControl, HomePrevious = kHomePreviousControl, HomeNext = kHomeNextControl,
-    QueryId = 920, LookupPerson, ClearQuery, GalleryMenu, ConfirmReplacement, ResetSearch, CancelSettings, ImportSynthetic, SaveReference, ReferenceChoice, ShowFlowResult,
+    QueryId = 920, LookupPerson, ClearQuery, GalleryMenu, ResetSearch, CancelSettings, ImportSynthetic, SaveReference, ReferenceChoice, ShowFlowResult,
     DetectionBoxes, CameraZoom, CameraZoomLabel, CameraZoomReset, DefaultDevice, DefaultDeviceLabel, ImportImageUrls,
     GalleryAdd = 970, GalleryCopy, ImportHeading, ImportDetails, ImportBar, ImportAction,
-    ComparisonClearA = 980, ComparisonClearB, ComparisonSummary, ComparisonNote, ComparisonThresholdHint, ParameterErrorHint,
+    ComparisonClearA = 980, ComparisonClearB, ComparisonSummary, ComparisonNote, ComparisonThresholdHint, ParameterErrorHint, IntervalHint,
     RecognitionVerifyVideo = 4898, RecognitionLiveVideo,
     RecognitionSilent = 4900, RecognitionVerifyActions, RecognitionVerifyBlink, RecognitionVerifyMouth,
     RecognitionVerifyShake, RecognitionVerifyNod, RecognitionLiveActions, RecognitionLiveBlink, RecognitionLiveMouth,
@@ -182,7 +167,7 @@ struct Ui {
     //
     // 按页面保留的可编辑表单值，独立于工作线程最后接纳的设置快照。
     struct Draft {
-        std::wstring max_faces = L"3", threshold = L"0.80", rgb_threshold = L"0.90", actions = L"2,1", interval = L"0", timeout = L"3000";
+        std::wstring max_faces = L"3", threshold = L"0.80", rgb_threshold = L"0.90", actions = L"2,1", interval = L"200", timeout = L"3000";
         std::wstring id = L"person-001", group, tag;
         int action_preset = 6, search_mode = 0;
         bool silent = true, multiple = false, detailed = true;
@@ -206,6 +191,7 @@ struct Ui {
     // pending_command tracks the worker reply. search_request_generation identifies the current photo search.
     uint64_t pending_command = 0, search_request_generation = 0;
     uint64_t rendered_controls_revision = 0;
+    bool display_timer = false;
     bool creating = true, dirty = false, rendering_list = false;
     Page page = Page::Home;
     PageHistory history;
@@ -227,8 +213,8 @@ struct Ui {
     bool capture_preview = false;
     bool focus_capture_id = false;
     bool album_reference = false; // The shared reference preview hides camera controls for album input.
-    // Suppress duplicate replacement prompts by command ID and duplicate result handling by flow number.
-    uint64_t handled_conflict = 0, handled_flow_completion = 0;
+    // Handle each completed flow once.
+    uint64_t handled_flow_completion = 0;
     std::shared_ptr<const std::vector<std::string>> rendered_reference_ids=std::make_shared<const std::vector<std::string>>();
     // Suppress an old score immediately after admission, before the worker acknowledges a slot edit.
     std::array<uint64_t,2> comparison_requests{};
@@ -256,17 +242,22 @@ struct Ui {
     ULONGLONG snapshot_deadline = 0;
     std::string default_camera_link;
     std::shared_ptr<const CameraList> camera_list = std::make_shared<CameraList>();
+    bool temporary_camera_selected = false;
     std::shared_ptr<const GalleryRows> rendered_gallery=emptyGalleryRows();
     std::array<Draft, kPageCount> drafts;
     int invalid_field = 0;
     std::wstring parameter_notice;
     std::wstring last_search_results;
+    Control search_action = Open;
     std::optional<CameraSearchLayout> search_layout;
     bool parameters_only=false;
     std::optional<FaceFlowLayout> flow_layout;
     bool search_overlay_fresh = false;
     SearchOverlay search_overlay;
-    uint64_t search_overlay_generation = 0;
+    std::shared_ptr<const Snapshot> search_snapshot;
+    bool search_has_caption = false;
+    struct SearchLabel { std::wstring text; SIZE extent{}; };
+    std::array<SearchLabel,HIFACE_SEARCH_MAX_FACES> search_labels;
     PromptSpeech speech;
     uint64_t speech_generation = 0;
     bool minimized = false, session_locked = false, system_sleeping = false;
@@ -300,6 +291,22 @@ void setText(HWND window, int id, const std::wstring& value) {
     // Unchanged captions must not invalidate controls or emit edit notifications on every camera frame.
     if (text(window, id) != value) SetWindowTextW(child(window, id), value.c_str());
 }
+void copyWithFeedback(HWND window, int id, UINT_PTR timer, const std::wstring& value) {
+    bool copied = false;
+    if (OpenClipboard(window)) {
+        if (auto memory = GlobalAlloc(GMEM_MOVEABLE, (value.size()+1)*sizeof(wchar_t))) {
+            if (auto data = static_cast<wchar_t*>(GlobalLock(memory))) {
+                std::copy_n(value.c_str(), value.size()+1, data);
+                GlobalUnlock(memory);
+                copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+            }
+            if (!copied) GlobalFree(memory);
+        }
+        CloseClipboard();
+    }
+    setText(window,id,uiText(copied ? L"已复制" : L"复制失败"));
+    SetTimer(window,timer,1600,nullptr);
+}
 bool checked(HWND window, int id) { return send(window, id, BM_GETCHECK, 0, 0) == BST_CHECKED; }
 void checkBox(HWND window, int id, bool value) { send(window, id, BM_SETCHECK, value ? BST_CHECKED : BST_UNCHECKED, 0); }
 int actionToggle(bool verification) { return verification ? RecognitionVerifyActions : RecognitionLiveActions; }
@@ -330,8 +337,11 @@ unsigned integer(HWND window, int id, unsigned minimum, unsigned maximum) {
     try {
         const auto value = numericParameterText(window, id); size_t end = 0;
         const auto parsed = std::stoll(value, &end);
+        if (id == Interval && end == value.size())
+            return static_cast<unsigned>(std::clamp<long long>(parsed, minimum, maximum));
         if (end == value.size() && parsed >= minimum && parsed <= maximum) return static_cast<unsigned>(parsed);
     } catch (const std::exception&) {}
+    if (id == Interval) throw ParameterError(id, uiText(L"匹配后间隔请输入整数毫秒数。"));
     throw ParameterError(id, text(window, id + kLabelOffset) + uiText(L"：请输入 ") + std::to_wstring(minimum) + L"–" + std::to_wstring(maximum) + uiText(L" 范围内的整数。"));
 }
 float threshold(HWND window, Page page) {
@@ -395,28 +405,42 @@ void combo(Ui& ui, int id, std::initializer_list<const wchar_t*> items) {
     SendMessageW(box, CB_SETCURSEL, 0, 0);
 }
 void button(Ui& ui, int id, const wchar_t* label) { control(ui, L"BUTTON", label, id, BS_OWNERDRAW | WS_TABSTOP); }
-std::vector<std::filesystem::path> choose(HWND owner, bool save, bool multiple, const wchar_t* filter, const wchar_t* extension = nullptr) {
+std::vector<std::filesystem::path> choose(HWND owner, bool save, const wchar_t* filter,
+                                         const wchar_t* extension = nullptr, const wchar_t* title = nullptr,
+                                         bool multiple = false) {
     std::vector<wchar_t> buffer(65536, 0);
     const auto local = executableDirectory() / L"data";
     const auto directory = std::filesystem::is_directory(local) ? local : executableDirectory().parent_path() / L"data";
     OPENFILENAMEW dialog{}; dialog.lStructSize = sizeof(dialog); dialog.hwndOwner = owner;
     dialog.lpstrFilter = filter; dialog.lpstrFile = buffer.data(); dialog.nMaxFile = static_cast<DWORD>(buffer.size());
-    dialog.lpstrDefExt = extension; dialog.lpstrInitialDir = directory.c_str();
-    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST)
-        | (multiple ? OFN_ALLOWMULTISELECT : 0);
+    dialog.lpstrDefExt = extension; dialog.lpstrInitialDir = directory.c_str(); dialog.lpstrTitle = title;
+    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+    if (multiple) dialog.Flags |= OFN_ALLOWMULTISELECT;
     if (!(save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))) {
-        if (CommDlgExtendedError()) throw std::runtime_error("Windows file picker failed; choose fewer files at once");
+        if (CommDlgExtendedError()) throw std::runtime_error("Windows file picker failed");
         return {};
     }
-    std::vector<std::filesystem::path> paths;
+    // Explorer returns either a full path, or a directory followed by NUL-separated file names.
     const std::filesystem::path first(buffer.data());
-    const wchar_t* next = buffer.data() + wcslen(buffer.data()) + 1;
-    if (!multiple || !*next) paths.push_back(first);
-    else while (*next) { paths.push_back(first / next); next += wcslen(next) + 1; }
-    return paths;
+    if (!multiple || dialog.nFileOffset <= first.native().size()) return {first};
+    std::vector<std::filesystem::path> files;
+    for (auto name = buffer.data() + dialog.nFileOffset; *name; name += std::wcslen(name) + 1) {
+        if (files.size() == localPhotoLimit) throw std::runtime_error(uiText(u8"一次最多选择 100 张图片"));
+        files.emplace_back(first / name);
+    }
+    return files;
+}
+
+void showCameraZoom(HWND window, int percent) {
+    std::wostringstream label;
+    label << (chineseUi() ? uiText(L"数字变焦 ") : L"Digital zoom ") << std::fixed << std::setprecision(2)
+        << percent / 100.0 << L"× · " << std::setprecision(0)
+        << demo_zoom::minimum / 100.0 << L"×–" << demo_zoom::maximum / 100.0 << L"×";
+    setText(window, CameraZoomLabel, label.str());
+    EnableWindow(child(window, CameraZoomReset), percent != demo_zoom::minimum);
 }
 constexpr wchar_t kImages[] = L"Images (JPEG/PNG/BMP/TIFF)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files\0*.*\0";
-constexpr wchar_t kJson[] = L"HiFace HF1 dataset (*.json)\0*.json\0";
+
 constexpr wchar_t kFeature[] = L"HiFace HF1 feature (*.hf1;*.txt)\0*.hf1;*.txt\0";
 // Camera switching keeps the applied SDK parameters; a draft threshold/action
 // must neither block switching nor silently become active with the new device.
@@ -426,6 +450,7 @@ void readCameraSettings(Ui& ui, Settings& settings) {
     const auto window = ui.app.window;
     settings.camera_link.clear();
     settings.camera_index = ui.initial_camera;
+    settings.preferred_camera_link = widen(ui.default_camera_link);
     const int device = selection(window, Device);
     if (device >= 0 && static_cast<size_t>(device) < ui.camera_list->devices.size()) {
         settings.camera_index = static_cast<unsigned>(device); settings.camera_link = ui.camera_list->devices[static_cast<size_t>(device)].symbolic_link;
@@ -434,6 +459,7 @@ void readCameraSettings(Ui& ui, Settings& settings) {
     settings.width = size.width;
     settings.height = size.height;
     settings.rotation = std::max(0, selection(window, Rotation)) * 90; settings.mirror = checked(window, Mirror);
+    settings.zoom_percent = static_cast<int>(send(window, CameraZoom, TBM_GETPOS, 0, 0));
 }
 // Build and validate one settings snapshot from the active page's controls. This reads draft values and
 // can throw before enqueueing; SDK operations must use the accepted snapshot rather than rereading
@@ -472,7 +498,9 @@ Settings readSettings(Ui& ui) {
         settings.search.max_faces = settings.search.multi_face ? integer(window, MaxFaces, 1, 5) : 1;
         settings.search.threshold = threshold(window, ui.page);
         if (settings.search.liveness) settings.search.rgb_liveness_threshold = rgbLivenessThreshold(window);
-        settings.search.interval_ms = integer(window, Interval, 0, 3000); settings.search.timeout_ms = integer(window, Timeout, 1000, 3000);
+        settings.search.interval_ms = integer(window, Interval, 200, 5000);
+        settings.search.timeout_ms = integer(window, Timeout, 1000, 3000);
+        setText(window, Interval, std::to_wstring(settings.search.interval_ms));
         settings.search.group = settings.group; settings.search.tag = settings.tag;
     }
     return settings;
@@ -483,14 +511,15 @@ void showDeviceChoices(Ui& ui, const std::wstring& old, bool prefer_default);
 // only on successful admission, so invalid edits cannot silently stop analysis.
 //
 // 先校验参数再入队，成功入队才推进代次，避免错误输入静默停止当前分析。
-void submit(Ui& ui, Action action, std::vector<std::filesystem::path> files = {}, bool import_overwrite = true) {
+void submit(Ui& ui, Action action, std::vector<std::filesystem::path> files = {}) {
+    if (action == Action::OpenCamera && !ui.temporary_camera_selected && !ui.default_camera_link.empty())
+        showDeviceChoices(ui, selectedCameraLink(ui), true);
     if (action == Action::OpenCamera && selectedCameraLink(ui).empty())
         throw std::runtime_error(uiText(u8"未找到摄像头，请连接设备后刷新并重试"));
     const bool independent = action == Action::Cancel || action == Action::CloseCamera || action == Action::Pause
-        || action == Action::SetImageReference || action == Action::NextPage || action == Action::ReleaseMemory
+        || action == Action::SetImageReference || action == Action::NextPage
         || action == Action::ExportPreview || action == Action::ExportFeature;
     auto settings = independent ? ui.app.current()->settings : readSettings(ui);
-    if (isImportAction(action)) settings.import_overwrite = import_overwrite;
     if (action == Action::Pause && !ui.app.current()->paused && ui.dirty)
         ui.parameter_notice = uiText(L"搜索已暂停；修改后的参数仍需点击应用修改。");
     if (action == Action::Apply || action == Action::OpenCamera)
@@ -534,14 +563,28 @@ void showDeviceChoices(Ui& ui, const std::wstring& old, [[maybe_unused]] bool pr
     const auto& cameras = ui.camera_list->devices;
     send(window, Device, CB_RESETCONTENT, 0, 0);
     size_t selected = cameras.empty() ? 0 : std::min(static_cast<size_t>(ui.initial_camera), cameras.size() - 1);
+    send(window, DefaultDevice, CB_RESETCONTENT, 0, 0);
+    send(window, DefaultDevice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(chineseUi() ? uiText(L"自动选择") : L"Automatic"));
+    int default_choice = 0;
     for (size_t i = 0; i < cameras.size(); ++i) {
         const auto& camera = cameras[i];
         auto name = camera.name;
         if (std::count_if(cameras.begin(), cameras.end(), [&](const auto& item) { return item.name == camera.name; }) > 1)
             name += L" (" + std::to_wstring(i + 1) + L")";
+        send(window, DefaultDevice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+        if (!ui.default_camera_link.empty() && utf8(camera.symbolic_link) == ui.default_camera_link)
+            default_choice = static_cast<int>(i + 1);
         send(window, Device, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
         if (camera.symbolic_link == old) selected = i;
     }
+    if (!ui.default_camera_link.empty() && !default_choice) {
+        default_choice = static_cast<int>(send(window, DefaultDevice, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(chineseUi() ? uiText(L"已保存的设备未连接") : L"Saved camera disconnected")));
+    }
+    send(window, DefaultDevice, CB_SETCURSEL, default_choice, 0);
+    if (prefer_default && !ui.default_camera_link.empty())
+        selected = default_choice > 0 && static_cast<size_t>(default_choice) <= cameras.size()
+            ? static_cast<size_t>(default_choice - 1) : 0;
     if (cameras.empty()) {
         const auto caption=uiText(ui.camera_list->error.empty()?L"未检测到摄像头":L"设备列表不可用");
         send(window,Device,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(caption));
@@ -567,7 +610,7 @@ void prefetchGallery(Ui& ui) {
     ui.gallery_append_queued=true;
     PostMessageW(ui.app.window,WM_COMMAND,MAKEWPARAM(NextPage,BN_CLICKED),0);
 }
-void galleryMenu(Ui& ui,POINT position,bool additions_only=false){
+void galleryMenu(Ui& ui, POINT position) {
     const auto state=ui.app.current();
     if(ui.page!=Page::Gallery||state->busy||ui.pending_command||state->fatal)return;
     const auto menu=CreatePopupMenu(); if (!menu) throw std::runtime_error("Cannot create library menu");
@@ -576,19 +619,9 @@ void galleryMenu(Ui& ui,POINT position,bool additions_only=false){
     //
     // 即使菜单处理异常退出也销毁临时原生弹出菜单的作用域守卫。
     struct Cleanup { HMENU value; ~Cleanup(){DestroyMenu(value);} } cleanup{menu};
-    const bool selected=selectedPerson(ui).has_value();
-    const UINT flags=MF_STRING | (selected?MF_ENABLED:MF_GRAYED);
-    AppendMenuW(menu,MF_STRING,Enroll,uiText(L"相机录入"));
-    AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-    if(!additions_only){
-        AppendMenuW(menu,flags,UpdatePerson,uiText(L"编辑所选人员资料…"));AppendMenuW(menu,flags,DeletePerson,uiText(L"删除所选人员…"));
-        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,RefreshGallery,uiText(L"刷新当前查询"));
-    }
-    if(std::filesystem::is_regular_file(executableDirectory()/L"data/features_10000.json")||std::filesystem::is_regular_file(executableDirectory().parent_path()/L"data/features_10000.json"))
-        AppendMenuW(menu,MF_STRING,ImportSynthetic,uiText(L"导入演示特征（10000 条）…"));
-    AppendMenuW(menu,MF_STRING,ImportJson,uiText(L"导入 HF1 JSON…")); AppendMenuW(menu,MF_STRING,ImportImages,uiText(L"导入本地图片…"));
-    AppendMenuW(menu,MF_STRING,ImportImageUrls,uiText(L"导入网络图片 URL 清单…"));
-    if(!additions_only){AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,ExportJson,uiText(L"导出全库 HF1 JSON…"));AppendMenuW(menu,MF_STRING,ReleaseMemory,uiText(L"释放人脸库缓存"));}
+    AppendMenuW(menu, MF_STRING, ImportImages, uiText(L"导入本地人脸图"));
+    AppendMenuW(menu, MF_STRING, ImportSynthetic, uiText(L"导入人脸特征编码"));
+    AppendMenuW(menu, MF_STRING, ImportImageUrls, uiText(L"导入网络人脸图"));
     const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,position.x,position.y,0,ui.app.window,nullptr);
     if(command)PostMessageW(ui.app.window,WM_COMMAND,MAKEWPARAM(command,BN_CLICKED),0);
 }
@@ -711,7 +744,7 @@ const wchar_t* primaryTitle(Page page) {
         case Page::Verification: return uiText(L"开始 1:1 验证");
         case Page::Liveness: return uiText(L"开始活体检测");
         case Page::Search: return uiText(L"暂停搜索");
-        case Page::Enrollment: return uiText(L"开始 / 重新采集");
+        case Page::Enrollment: return uiText(L"重新采集");
         case Page::ImageSearch: return uiText(L"选择图片并搜索");
         case Page::Gallery: return uiText(L"筛选并刷新人脸库");
         default: return uiText(L"选择图片并检测");
@@ -1026,9 +1059,9 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
         showControl(state->settings.page==ui.page&&state->camera_open?Close:Open);
     };
     auto isCombo=[](int id){return id==Device||id==DefaultDevice||id==ReferenceChoice||id==Resolution||id==Rotation;};
-    auto tool=[&](int id,int w){
+    auto tool=[&](int id,int w,int following=0){
         if (!isCombo(id) && id!=CameraZoom) w=std::max(w,int(metrics.measure(text(window,id)).cx)+(id==Mirror?44:24));
-        placeTool(id,toolbar.place(w));
+        placeTool(id,toolbar.place(w,following));
     };
     if(live_camera&&!guided&&ui.page!=Page::Search){
         tool(Device,width<1100?180:224);tool(RefreshDevices,chineseUi()?56:76);
@@ -1036,6 +1069,13 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
         cameraToggle(toolbar.place(std::max(120,camera_width)));
     }
     if(settings){tool(Resolution,160);tool(Rotation,120);tool(Mirror,chineseUi()?112:144);}
+    if (settings) {
+        tool(DefaultDeviceLabel, 116, ToolbarLayout::gap + 236); tool(DefaultDevice, 236);
+        send(window, DefaultDevice, CB_SETDROPPEDWIDTH, px(360), 0);
+        const int reset_width=std::max(116,int(metrics.measure(text(window,CameraZoomReset)).cx)+24);
+        tool(CameraZoomLabel, 196, 156+reset_width+2*ToolbarLayout::gap);
+        tool(CameraZoom, 156); tool(CameraZoomReset, reset_width);
+    }
     if(ui.page==Page::Search){
         placeTool(Parameters,search_toolbar.parameters);
         if(!ui.parameters_only){
@@ -1059,8 +1099,7 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
     if (!ui.capture_preview && ui.page == Page::Reference) { tool(ImageReference,136); tool(ImportReference,116); }
 
     if (preview_first && !guided && ui.page!=Page::Search && !settings) {
-        const int primary_width=std::max(160,24+int(std::max({metrics.measure(primaryTitle(ui.page)).cx,
-            metrics.measure(uiText(L"重新采集基准")).cx,metrics.measure(uiText(L"打开摄像头重试")).cx})));
+        const int primary_width=std::max(160,24+int(metrics.measure(primaryTitle(ui.page)).cx));
         const int cancel_width=std::max(112,int(metrics.measure(uiText(ui.page==Page::Enrollment?L"取消采集":L"取消流程")).cx)+24);
         const auto pair=toolbar.place(primary_width+ToolbarLayout::gap+cancel_width);
         const int cancel_left=toolbar.right-cancel_width;
@@ -1070,8 +1109,13 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
     const int toolbar_height=ui.page==Page::Search?search_toolbar.height:guided?flow_toolbar.height:toolbar.y+ToolbarLayout::control_height;
     const CameraPageLayout live_layout(metrics_footer?body_height-42:height-16,toolbar_height);
     const int toolbar_top=preview_first?live_layout.toolbar_top:live_camera?CameraPageLayout::preview_top:86;
-    for (const auto& [id,area] : toolbar_controls)
-        move(id,area.left,toolbar_top+area.top,area.width(),isCombo(id)?280:area.height());
+    for (const auto& [id,area] : toolbar_controls) {
+        // The combo height includes its drop-down. Center the closed control in the row.
+        RECT box{};
+        if (isCombo(id)) GetWindowRect(child(window,id), &box);
+        const int inset = isCombo(id) ? (area.height()-MulDiv(box.bottom-box.top,96,ui.theme.dpi))/2 : id==CameraZoom ? 9 : 0;
+        move(id,area.left,toolbar_top+area.top+inset,area.width(),isCombo(id)?280:area.height());
+    }
     const int preview_top=ui.guide_subtitle_left?CameraPageLayout::single_line_header_height:CameraPageLayout::preview_top;
     ui.card_top=preview_first?preview_top:toolbar_top+toolbar_height+16;
     const int left=pane?ui.main_left+ui.parameter_width+16:ui.main_left;
@@ -1093,9 +1137,9 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
     int y=4;
     const int form_width=ui.parameter_width-54;
     auto labelHeight=[&](int id,int width){return std::max(24,int(metrics.measure(text(window,id+kLabelOffset),width).cy)+2);};
-    auto validationRow=[&] {
-        const int height=metrics.measure(text(window,ParameterErrorHint),form_width).cy+4;
-        form.push_back({ParameterErrorHint,y,height});
+    auto hintRow=[&](int id) {
+        const int height=metrics.measure(text(window,id),form_width).cy+4;
+        form.push_back({id,y,height});
         y+=height+8;
     };
     auto row=[&](int id,bool labelled=true){
@@ -1110,7 +1154,7 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
             height=std::max(height,int(metrics.measure(text(window,id),form_width-38).cy)+8);
         form.push_back({id,y,id==SearchMode||id==Actions?280:height});
         y+=height+10;
-        if (ui.invalid_field==id) validationRow();
+        if (ui.invalid_field==id) hintRow(ParameterErrorHint);
     };
     if (capture && ui.capture_preview) {
         const int guide_height=std::max(92,int(metrics.measure(text(window,SearchGuide),form_width).cy)+4);
@@ -1138,7 +1182,7 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
                     form.push_back({first,y,ToolbarLayout::control_height,8,column});
                     form.push_back({second,y,ToolbarLayout::control_height,second_x,column});
                     y+=ToolbarLayout::control_height+10;
-                    if (ui.invalid_field==first || ui.invalid_field==second) validationRow();
+                    if (ui.invalid_field==first || ui.invalid_field==second) hintRow(ParameterErrorHint);
                 };
                 const bool multi=selection(window,SearchMode)==1;
                 pair(Threshold,multi?MaxFaces:Silent,multi);
@@ -1150,6 +1194,7 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
                 if (selection(window, SearchMode) == 0 && checked(window, Silent)) row(RgbThreshold);
                 row(Group);row(Tag);row(Interval);row(Timeout);
             }
+            hintRow(IntervalHint);
             break;
         default:break;
     }
@@ -1314,12 +1359,55 @@ void syncGalleryRows(Ui& ui, const Snapshot& state) {
     SendMessageW(list, WM_SETREDRAW, TRUE, 0); InvalidateRect(list, nullptr, TRUE);
     ui.rendering_list = false;
 }
+// Keep WM_PAINT on the same immutable frame as the labels and the copyable result.
+// Return true only when the preview is the sole region that needs attention.
+bool updateSearchPreview(Ui& ui, const std::shared_ptr<const Snapshot>& snapshot, bool frame_only) {
+    const auto& state=*snapshot;
+    const auto previous=std::exchange(ui.search_snapshot,ui.page==Page::Search ? snapshot : nullptr);
+    const bool current_view=ui.search_snapshot && state.settings.page==Page::Search && state.view_generation==ui.app.generation;
+    const auto now=flowClockMs();
+    const bool was_fresh=ui.search_overlay_fresh;
+    ui.search_overlay_fresh=current_view && state.camera_open && state.preview &&
+        !state.paused && !state.error && !state.fatal && !ui.app.cameraSuspended() &&
+        searchOverlayFresh(now,state.preview_at_ms,state.analysis_at_ms);
+    const bool same_view=previous && previous->view_generation==state.view_generation;
+    if(!ui.search_overlay_fresh)ui.search_overlay.clear(current_view ? state.analysis_at_ms : -1);
+    else {
+        if(!same_view)ui.search_overlay.clear();
+        ui.search_overlay.observe(state.update,state.analysis_at_ms,now,state.preview->width,state.preview->height);
+    }
+    if(ui.search_overlay.takeChanges()) {
+        for(size_t i=0;i<ui.search_labels.size();++i) {
+            auto& label=ui.search_labels[i];
+            const auto* score=ui.search_overlay.sample(i);
+            label.text=score ? widen(searchFaceText(*score,score->faces[0],state.settings.search.multi_face)) : L"";
+            label.extent={};
+        }
+    } else if(frame_only && same_view && was_fresh && ui.search_overlay_fresh && ui.display_timer &&
+              !ui.parameters_only && !state.busy && !ui.pending_command && !ui.dirty && ui.parameter_notice.empty() &&
+              (ui.search_has_caption || state.update.message==previous->update.message)) {
+        if(state.preview!=previous->preview || state.analysis_at_ms!=previous->analysis_at_ms)
+            InvalidateRect(ui.app.window,&ui.canvas,FALSE);
+        return true;
+    }
+    ui.search_has_caption=false;
+    return false;
+}
 // Render a worker snapshot. Only matching page/request generations may expose
 // identities or schedule a confirmation/result dialog. No SDK calls occur here.
 //
 // 仅根据快照更新 UI；页面/请求代次匹配后才显示身份或弹窗，此处不调用 SDK。
 void updatePresentation(Ui& ui, const Snapshot& state, bool current_view) {
     const auto window = ui.app.window;
+    // Only live overlays, action countdowns and paged lists need periodic updates.
+    const bool timed = current_view && !ui.app.cameraSuspended() &&
+        ((ui.page == Page::Search && state.camera_open && !state.paused) ||
+         (ui.flow_layout && state.flow_active && state.update.action_deadline_ms) ||
+         (ui.page == Page::Gallery && state.gallery_more && !ui.import_panel && !state.error));
+    if (timed != ui.display_timer) {
+        if (timed) ui.display_timer = SetTimer(window,kDisplayTimer,100,nullptr) != 0;
+        else { KillTimer(window,kDisplayTimer); ui.display_timer = false; }
+    }
     const bool result_on_screen = ui.page == Page::Recognition && !ui.recognition_result.title.empty() &&
         !ui.app.cameraSuspended() && (ui.recognition_outcome == DemoFlowOutcome::Passed || ui.recognition_outcome == DemoFlowOutcome::Rejected);
     if (ui.speech_generation != ui.app.generation) {
@@ -1333,13 +1421,6 @@ void updatePresentation(Ui& ui, const Snapshot& state, bool current_view) {
         else if (!state.update.speech.empty()) ui.speech.speak(widen(state.update.speech), state.update.speech_step);
         else if (!state.flow_active) ui.speech.stop();
     }
-    ui.search_overlay_fresh = searchOverlayFresh(std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count(), state.preview_at_ms, state.analysis_at_ms);
-    if (current_view && ui.page==Page::Search && ui.search_overlay_fresh && state.camera_open &&
-            !state.paused && !state.error && !ui.app.cameraSuspended() && state.preview) {
-        if(ui.search_overlay_generation!=ui.app.generation){ui.search_overlay.clear();ui.search_overlay_generation=ui.app.generation;}
-        ui.search_overlay.observe(state.update,state.analysis_at_ms,flowClockMs(),state.preview->width,state.preview->height);
-    } else ui.search_overlay.clear();
     const bool show_metrics=showsMetrics(ui.page);
     const bool camera_footer=show_metrics && usesCamera(ui.page);
     std::wstring status;
@@ -1366,16 +1447,24 @@ void updatePresentation(Ui& ui, const Snapshot& state, bool current_view) {
     setVisible(child(window,Status), (ui.page!=Page::Search || ui.parameters_only) && ui.page!=Page::Comparison);
     if (show_metrics) {
         std::wostringstream metrics;
-        metrics << uiText(L"人脸库 ") << state.total << uiText(L" 条 | 采集基准 ") << state.reference_ids->size() << uiText(L" 份");
-        if (ui.page == Page::Detection) metrics << uiText(L" | 当前人脸 ") << state.update.faces.size();
-        if (state.camera_open) metrics << std::fixed << std::setprecision(1) << uiText(L" | 采集 ") << state.capture_fps
-            << uiText(L" FPS | 分析 ") << state.analysis_fps << uiText(L" FPS | 推理 ") << state.inference_ms << L" ms";
+        if (ui.page == Page::Detection) metrics << uiText(L"当前人脸 ") << state.update.faces.size();
+        else if (ui.page == Page::Reference) metrics << uiText(L"采集基准 ") << state.reference_ids->size() << uiText(L" 份");
+        else if (ui.page != Page::CameraSettings) metrics << uiText(L"人脸库 ") << state.total << uiText(L" 条");
+        if (current_view && state.camera_open) {
+            if (ui.page != Page::CameraSettings) metrics << L" | ";
+            metrics << std::fixed << std::setprecision(1) << uiText(L"采集 ") << state.capture_fps << L" FPS";
+            if (ui.page != Page::CameraSettings) metrics << uiText(L" | 分析 ") << state.analysis_fps
+                << uiText(L" FPS | 推理 ") << state.inference_ms << L" ms";
+        }
         setText(window,Metrics,metrics.str());
     }
     if (ui.page == Page::Search && !current_view) {
         ui.last_search_results.clear();setText(window,SearchCaption,uiText(L"RGB 人脸搜索"));setText(window,SearchResults,uiText(L"正在切换流程，等待新结果…"));
     }
     if (ui.page == Page::Search && current_view && !ui.parameters_only) {
+        const auto next = !state.total ? Enroll : !state.search_population ? Parameters : state.camera_open ? Primary : Open;
+        if (const auto previous = std::exchange(ui.search_action,next); previous != next)
+            for (int id : {previous,next}) InvalidateRect(child(window,id),nullptr,FALSE);
         const auto& options = state.settings.search;
         std::wostringstream mode, detail;
         mode << (options.multi_face ? uiText(L"M:N · 不检测活体") : options.liveness ? uiText(L"1:N · 活体已开启") : uiText(L"1:N · 活体未开启"));
@@ -1385,15 +1474,17 @@ void updatePresentation(Ui& ui, const Snapshot& state, bool current_view) {
         if (state.error || state.fatal) detail << widen(state.update.message);
         else if (!ui.parameter_notice.empty()) detail << ui.parameter_notice;
         else if (ui.dirty) detail << uiText(L"参数有未应用修改，请先应用参数。");
-        else if (state.paused || !state.camera_open || state.search_population == 0)
-            detail << (state.paused ? uiText(L"已暂停；恢复后重新识别。") : !state.search_population
-                ? uiText(L"当前范围没有人员；请录入或检查分组/标签。") : uiText(L"打开摄像头开始搜索。"));
+        else if (state.paused) detail << uiText(L"已暂停；恢复后重新识别。");
+        else if (!state.total) detail << uiText(L"点击“人脸录入”添加人员，或进入“人脸库”批量导入。");
+        else if (!state.search_population) detail << uiText(L"当前范围没有人员，请在参数设置中检查分组和标签。");
+        else if (!state.camera_open) detail << uiText(L"打开摄像头开始搜索。");
         else if (!ui.search_overlay_fresh) detail << uiText(L"等待新的识别结果…");
         else if (state.update.faces.empty()) detail << widen(state.update.message);
         else {
             const auto best = ui.search_overlay.captions(options.multi_face,!options.multi_face&&options.liveness,chineseUi());
-            const auto status=best.empty()?searchStatusText(state.update,options.multi_face):best;
-            detail << (status.empty()?uiText(L"等待有效人脸 / 搜索结果"):widen(status));
+            ui.search_has_caption=!best.empty();
+            const auto& status=ui.search_has_caption?best:state.update.message;
+            detail << (status.empty()?uiText(L"搜索中"):widen(status));
         }
         const auto full=mode.str()+L"\r\n"+detail.str();
         if(full!=ui.last_search_results){
@@ -1422,9 +1513,11 @@ void invalidateCameraPreview(Ui& ui) {
 
 void update(Ui& ui, bool worker_notification = false) {
     const auto state = ui.app.current(); const auto window = ui.app.window;
-    if (worker_notification && ui.rendered_controls_revision == state->controls_revision &&
-        usesCamera(ui.page) && state->settings.page == ui.page && state->view_generation == ui.app.generation) {
-        updatePresentation(ui, *state, true);
+    const bool frame_only=worker_notification && ui.rendered_controls_revision == state->controls_revision &&
+        usesCamera(ui.page) && state->settings.page == ui.page && state->view_generation == ui.app.generation;
+    if ((ui.page==Page::Search || ui.search_snapshot) && updateSearchPreview(ui,state,frame_only)) return;
+    if (frame_only) {
+        updatePresentation(ui,*state,true);
         invalidateCameraPreview(ui);
         return;
     }
@@ -1506,8 +1599,7 @@ void update(Ui& ui, bool worker_notification = false) {
     const bool ready = can_select_input && !state->flow_active;
     // Set each control's final state directly; enabling everything first makes disabled controls flicker.
     for (int id : {Details, SearchMode, Threshold, RgbThreshold, Interval, Timeout, Actions, Multiple,
-                  RefreshGallery,
-                  ImportJson, ExportJson, ImportImages, ReleaseMemory})
+                  RefreshGallery})
         EnableWindow(child(window, id), ready);
     for (int id : {PersonId, Group, Tag}) EnableWindow(child(window, id), can_select_input);
     if (ui.focus_capture_id && can_select_input && GetActiveWindow() == window && IsWindowVisible(child(window,PersonId))) {
@@ -1515,16 +1607,18 @@ void update(Ui& ui, bool worker_notification = false) {
         SetFocus(child(window,PersonId));
     }
     const bool have_camera = !ui.camera_list->devices.empty();
-    EnableWindow(child(window, Open), ready && !state->camera_open && have_camera && usesCamera(ui.page));
+    const bool can_verify = ui.page != Page::Verification || state->has_reference;
+    EnableWindow(child(window, Open), current_view && ready && !state->camera_open && have_camera && can_verify && usesCamera(ui.page));
     const bool camera_tools=usesCamera(ui.page)&&!ui.parameters_only&&!ui.album_reference&&!(isCapturePage(ui.page)&&ui.capture_preview);
     setVisible(child(window,Open),camera_tools && (!current_view || !state->camera_open));
     setVisible(child(window,Close),camera_tools && current_view && state->camera_open);
     EnableWindow(child(window, Close), state->camera_open || state->busy);
-    EnableWindow(child(window, StartFlow), ready && (state->camera_open||(isCapturePage(ui.page)&&have_camera)) && (ui.page != Page::Verification || state->has_reference));
+    EnableWindow(child(window, StartFlow), current_view && ready && (state->camera_open||(preview&&have_camera)) && can_verify);
     EnableWindow(child(window, Enroll), ready);
     EnableWindow(child(window, Pause), ready && state->camera_open);
-    EnableWindow(child(window, Device),have_camera&&can_select_input&&!state->pending_enrollment&&!state->pending_reference&&(ui.page!=Page::Verification||state->has_reference));
+    EnableWindow(child(window, Device),have_camera&&can_select_input&&!state->pending_enrollment&&!state->pending_reference&&can_verify);
     EnableWindow(child(window, RefreshDevices), !state->fatal);
+    EnableWindow(child(window, DefaultDevice), ready && (have_camera || !ui.default_camera_link.empty()));
     EnableWindow(child(window, Resolution), ready);
     const bool can_navigate = (!state->busy && !ui.pending_command) || ui.page == Page::ImageSearch;
     for (int i = 0; i < kFeatureCount; ++i) EnableWindow(child(window, HomeBase + i), can_navigate && !state->fatal);
@@ -1583,9 +1677,6 @@ void update(Ui& ui, bool worker_notification = false) {
         if (current_photo) ui.image_search.setContent(state->search_photo, state->image_search);
         else if (ui.search_request_generation || !ui.pending_command) ui.image_search.setContent(nullptr, nullptr);
     }
-    if (ui.page != Page::Comparison && ui.page != Page::Reference && ui.page != Page::Enrollment && ui.page != Page::Search
-            && !isFaceFlowPage(ui.page))
-        EnableWindow(child(window, Primary), IsWindowEnabled(child(window, primaryAction(ui.page))));
     EnableWindow(child(window, Cancel), state->flow_active || state->busy || ui.pending_command || state->pending_enrollment || state->pending_reference
         || (ui.page == Page::Search && state->camera_open && !state->paused));
     setText(window, Apply, ui.dirty ? uiText(L"应用修改 *") : uiText(L"应用参数"));
@@ -1607,19 +1698,16 @@ void update(Ui& ui, bool worker_notification = false) {
         }
     }
     setText(window, Parameters, ui.parameters_open ? uiText(L"收起参数") : ui.dirty ? uiText(L"参数设置 *") : uiText(L"参数设置"));
-    if (current_view && state->enrollment_conflict && state->pending_enrollment && !state->busy
-        && state->completed_command != ui.handled_conflict) {
-        ui.handled_conflict = state->completed_command;
-        PostMessageW(window, WM_COMMAND, MAKEWPARAM(ConfirmReplacement, BN_CLICKED), 0);
-    }
     if (current_view && !ui.recognition_return_pending && isFaceFlowPage(ui.page) && !state->busy && !state->flow_active &&
         state->recognition_result && state->flow_completion > ui.handled_flow_completion) {
         // Return after this control update. The handler must recheck the worker snapshot.
         ui.recognition_return_pending = PostMessageW(window, WM_COMMAND, MAKEWPARAM(ShowFlowResult, BN_CLICKED), 0) != 0;
     }
     setText(window,StartFlow,isCapturePage(ui.page)&&ui.capture_preview?uiText(L"重新采集"):primaryTitle(ui.page));
-    if (ui.page!=Page::Comparison && ui.page!=Page::Reference && ui.page!=Page::Enrollment && ui.page!=Page::Search && !isFaceFlowPage(ui.page))
-        setText(window,Primary,primaryTitle(ui.page));
+    if (ui.page != Page::Comparison && !isCapturePage(ui.page)) {
+        setText(window,Primary,ui.page==Page::Search && state->paused ? uiText(L"恢复搜索") : primaryTitle(ui.page));
+        EnableWindow(child(window,Primary),IsWindowEnabled(child(window,primaryAction(ui.page))));
+    }
     if (ui.page == Page::Comparison) {
         const bool pending = ui.comparison_requests[0] > state->completed_command || ui.comparison_requests[1] > state->completed_command;
         const bool comparing = ui.comparison_run > state->completed_command;
@@ -1645,32 +1733,24 @@ void update(Ui& ui, bool worker_notification = false) {
         EnableWindow(child(window,ComparisonClearA),!state->fatal&&(chosen_a || ui.comparison_requests[0]>state->completed_command));
         EnableWindow(child(window,ComparisonClearB),!state->fatal&&(chosen_b || ui.comparison_requests[1]>state->completed_command));
     }
+    if (isCapturePage(ui.page)) {
+        const bool saving = ui.return_after_reference || ui.return_after_save;
+        setText(window,Primary,saving ? uiText(L"正在保存…") : preview ? uiText(L"确认保存") :
+                ui.album_reference ? uiText(L"重新选图") : primaryTitle(ui.page));
+        EnableWindow(child(window,Primary),preview ? can_save : current_view && ready && (ui.album_reference || state->camera_open));
+    }
     if(ui.page==Page::Reference){
         setText(window,SearchGuide,preview && state->error ? widen(state->update.message) :
             uiText(L"核对预览与 Face ID。\r\n确认后保存到独立采集参考库。\r\n已有同名参考将更新。"));
-        setText(window,Primary,ui.return_after_reference ? uiText(L"正在保存…") : state->pending_reference?uiText(L"确认保存"):ui.album_reference?uiText(L"重新选图"):state->camera_open?uiText(L"重新采集基准"):uiText(L"打开摄像头重试"));
-        EnableWindow(child(window,Primary),state->pending_reference ? can_save : ready && (ui.album_reference || state->camera_open || have_camera));
-    }
-    if(ui.page==Page::Liveness||ui.page==Page::Verification){
-        setText(window,Primary,state->camera_open ? primaryTitle(ui.page) : uiText(L"重试摄像头"));
-        EnableWindow(child(window,Primary), current_view && ready && (state->camera_open || have_camera)
-            && (ui.page!=Page::Verification || state->has_reference));
-    }
-    setText(window, Pause, state->paused ? uiText(L"恢复搜索") : uiText(L"暂停搜索 / 释放缓存"));
-    if (ui.page == Page::Search) {
-        setText(window, Primary, !state->camera_open ? uiText(L"打开摄像头重试") : state->paused ? uiText(L"恢复搜索") : uiText(L"暂停搜索"));
-        EnableWindow(child(window,Primary), state->camera_open ? IsWindowEnabled(child(window,Pause)) : ready && have_camera);
-    }
-    if (ui.page == Page::Enrollment) {
+    } else if (ui.page == Page::Enrollment) {
         setText(window, SearchGuide, preview && state->error ? widen(state->update.message) : state->pending_enrollment
-            ? uiText(L"第 2 步 / 共 2 步\r\n核对预览与人员信息，再确认保存。\r\n已有 ID 需再次确认覆盖。")
+            ? uiText(L"第 2 步 / 共 2 步\r\n核对预览与人员信息，再确认保存。\r\n保存时将覆盖相同 ID 的记录。")
             : uiText(L"第 1 步 / 共 2 步\r\n请正对摄像头，正在引导采集。\r\n采集后确认保存才会入库。"));
-        setText(window, Primary, ui.return_after_save ? uiText(L"正在保存…") : state->pending_enrollment ? uiText(L"确认保存") : uiText(L"开始 / 重新采集"));
-        EnableWindow(child(window, Primary), state->pending_enrollment ? can_save : ready && (state->camera_open || have_camera));
-        setText(window, Cancel, state->pending_enrollment ? uiText(L"丢弃本次预览") : uiText(L"取消采集"));
-    } else setText(window, Cancel, ui.page==Page::Reference&&state->pending_reference?uiText(L"丢弃本次预览"):ui.page==Page::ImageSearch?uiText(L"取消搜索"):isFaceFlowPage(ui.page)?uiText(L"取消检测"):uiText(L"取消流程"));
+    }
+    setText(window, Cancel, uiText(preview ? L"丢弃本次预览" : ui.page==Page::Enrollment ? L"取消采集" :
+        ui.page==Page::ImageSearch ? L"取消搜索" : isFaceFlowPage(ui.page) ? L"取消检测" : L"取消流程"));
 
-    updatePresentation(ui, *state, current_view);
+    updatePresentation(ui,*state,current_view);
     if (ui.page != Page::Gallery || !current_view) {
         galleryActions();
         if (usesCamera(ui.page)) invalidateCameraPreview(ui);
@@ -1831,12 +1911,15 @@ void paintRecognition(Ui& ui, HWND window, HDC supplied = nullptr) {
     SetViewportOrgEx(dc,original_origin.x,original_origin.y,nullptr);
 }
 void paintPreviewLabel(HDC dc, const Theme& theme, const RECT& frame, int left, int top,
-                       const std::wstring& text) {
+                       const std::wstring& text, SIZE* cached=nullptr) {
     if (text.empty() || IsRectEmpty(&frame)) return;
-    const auto old_font=SelectObject(dc,theme.small_bold);
-    SIZE extent{};
-    GetTextExtentPoint32W(dc,text.data(),static_cast<int>(text.size()),&extent);
-    SelectObject(dc,old_font);
+    SIZE extent=cached ? *cached : SIZE{};
+    if(!extent.cy) {
+        const auto old_font=SelectObject(dc,theme.small_bold);
+        GetTextExtentPoint32W(dc,text.data(),static_cast<int>(text.size()),&extent);
+        SelectObject(dc,old_font);
+        if(cached)*cached=extent;
+    }
     const int width=std::min<LONG>(frame.right-frame.left,extent.cx+theme.px(12));
     const int height=std::min<LONG>(frame.bottom-frame.top,extent.cy+theme.px(4));
     const int x=std::clamp<LONG>(left,frame.left,frame.right-width);
@@ -1907,7 +1990,7 @@ void paint(Ui& ui, HDC supplied = nullptr) {
             label(dc,heading,native({space.left+12,text_top,space.right-12,text_top+30}),large?ui.theme.result:ui.theme.body,
                 state->error?colors::error:colors::ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
             if(large&&!state->busy&&current&&!state->error){
-                const auto help=uiText(text(ui.app.window,QueryId).empty()?L"从菜单录入或导入人员，所有数据保存在本机。":L"清空查询查看全部人员，或检查完整 Face ID。");
+                const auto help=uiText(text(ui.app.window,QueryId).empty()?L"可相机录入或导入人脸，所有数据保存在本机。":L"清空查询查看全部人员，或检查完整 Face ID。");
                 label(dc,help,native({space.left+20,text_top+38,space.right-20,text_top+88}),ui.theme.body,colors::muted,DT_CENTER|DT_WORDBREAK|DT_END_ELLIPSIS);
             }
         }
@@ -1920,31 +2003,38 @@ void paint(Ui& ui, HDC supplied = nullptr) {
     if (menuPage(ui.page)||ui.parameters_only) {
         return;
     }
-    const auto state = ui.app.current();
+    const auto state = ui.page==Page::Search && ui.search_snapshot ? ui.search_snapshot : ui.app.current();
     const bool current_view = state->settings.page == ui.page && state->view_generation == ui.app.generation;
     if (ui.page == Page::Comparison) {
         paintComparison(ui,dc,*state,current_view);
         return;
     }
+    const auto drawBadge = [&](RECT bounds, const wchar_t* text, bool issue) {
+        const bool active = current_view && state->camera_open && !state->paused && !state->busy && !ui.pending_command;
+        const auto tint = issue ? RGB(255,239,237) : active ? colors::selected : colors::background;
+        card(dc,bounds,tint,tint,px(12));
+        label(dc,text,bounds,ui.theme.small,issue ? colors::error : active ? colors::primary : colors::muted,
+              DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    };
     if(ui.page==Page::Search&&ui.search_layout){
         const auto& view=*ui.search_layout;
         const auto native=[&](UiRect r){return rect(r.left,r.top,r.width(),r.height());};
-        card(dc,native(view.results),colors::surface,colors::line,px(14));
-        label(dc,uiText(L"搜索结果"),native(view.title),ui.theme.parameter_title,colors::ink);
+        const auto results=native(view.results);
+        const bool show_results=RectVisible(dc,&results);
+        if(show_results) {
+            card(dc,results,colors::surface,colors::line,px(14));
+            label(dc,uiText(L"搜索结果"),native(view.title),ui.theme.parameter_title,colors::ink);
+        }
         const bool issue=current_view&&!state->busy&&!ui.pending_command&&(state->error||state->fatal);
         const wchar_t* status=!current_view||state->busy||ui.pending_command?uiText(L"正在更新"):
             issue?uiText(L"需要处理"):
             !state->camera_open?uiText(L"相机未连接"):state->paused?uiText(L"已暂停"):
             !state->search_population?uiText(L"搜索范围为空"):
             !ui.search_overlay_fresh?uiText(L"等待新画面"):uiText(L"搜索中");
-        if(view.badge.width()){
-            const auto tint=issue?RGB(255,239,237):colors::selected;
-            card(dc,native(view.badge),tint,tint,px(12));
-            label(dc,status,native(view.badge),ui.theme.small,issue?colors::error:colors::primary,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        }
+        if (show_results && view.badge.width()) drawBadge(native(view.badge),status,issue);
         const auto notice=ui.dirty?uiText(L"修改尚未应用，请打开参数设置并应用。"):
             state->paused?uiText(L"预览继续，恢复搜索后重新识别。"):L"";
-        label(dc,notice,native(view.notice),ui.theme.small,ui.dirty?colors::error:colors::muted,DT_LEFT|DT_VCENTER|DT_WORDBREAK|DT_END_ELLIPSIS);
+        if (*notice) label(dc,notice,native(view.notice),ui.theme.small,ui.dirty?colors::error:colors::muted,DT_LEFT|DT_VCENTER|DT_WORDBREAK|DT_END_ELLIPSIS);
     }
     if(ui.page==Page::Search&&ui.search_layout&&!ui.search_layout->preview.height()){
         return;
@@ -1961,11 +2051,7 @@ void paint(Ui& ui, HDC supplied = nullptr) {
             const auto seconds=(std::max<int64_t>(0,state->update.action_deadline_ms-flowClockMs())+999)/1000;
             status=uiText(L"动作剩余 ")+std::to_wstring(seconds)+uiText(L" 秒");
         } else if (state->flow_active) status=uiText(L"流程进行中");
-        if (!status.empty()) {
-            const auto tint=issue?RGB(255,239,237):colors::selected;
-            card(dc,native(view.badge),tint,tint,px(12));
-            label(dc,status.c_str(),native(view.badge),ui.theme.small,issue?colors::error:colors::primary,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        }
+        if (!status.empty()) drawBadge(native(view.badge),status.c_str(),issue);
     }
     if(ui.flow_layout&&!ui.flow_layout->preview.height()){
         return;
@@ -1973,19 +2059,17 @@ void paint(Ui& ui, HDC supplied = nullptr) {
     RECT area = ui.canvas;
     if (!RectVisible(dc, &area)) return;
     const bool review_photo = current_view && ui.capture_preview && state->captured;
-    const bool light_stage = ui.page==Page::Gallery || review_photo ||
-        (live_view && (ui.page!=Page::Search || (current_view && state->preview)));
+    const bool live_frame = live_view && current_view && state->preview;
+    const bool light_stage = ui.page==Page::Gallery || review_photo || live_frame;
     card(dc, area, light_stage?colors::surface:colors::canvas, colors::line, px(14));
     if (review_photo) {
         const auto square = cameraViewfinder({area.left,area.top,area.right,area.bottom}, px(10), 1, 1);
         drawBgra(dc, state->captured->display, {square.left,square.top,square.right,square.bottom});
         return;
     }
-    if (live_view&&!(ui.page==Page::Search&&!state->preview)) {
-        const auto* frame = current_view ? state->preview.get() : nullptr;
-        const bool portrait = state->settings.rotation % 180 != 0;
+    if (live_frame) {
         const auto viewfinder = liveCameraViewfinder({area.left,area.top,area.right,area.bottom},px(4),
-            frame ? frame->width : portrait ? 3 : 4, frame ? frame->height : portrait ? 4 : 3);
+            state->preview->width, state->preview->height);
         area = {viewfinder.left,viewfinder.top,viewfinder.right,viewfinder.bottom};
         card(dc,area,colors::canvas,colors::line,px(12));
     }
@@ -2002,54 +2086,59 @@ void paint(Ui& ui, HDC supplied = nullptr) {
         InflateRect(&area, -px(2), -px(2));
         const auto saved = SaveDC(dc); IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
         SelectObject(dc, ui.theme.body); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, colors::text_on_dark);
-        const bool missing_camera=current_view && live_view && !state->preview && !state->camera_open && !state->busy
-            && !ui.pending_command && !state->pending_reference && state->camera_list && state->camera_list->devices.empty()
-            && (ui.page!=Page::Verification || state->has_reference);
-        const wchar_t* offline_hint=nullptr;
-        if (missing_camera) {
-            switch (ui.page) {
-                case Page::Detection: offline_hint=uiText(L"可以选择图片检测，或连接摄像头后点击“刷新”。"); break;
-                case Page::Reference: case Page::Enrollment: offline_hint=uiText(L"可以从相册添加人脸，或连接摄像头后点击“刷新”。"); break;
-                case Page::Search: offline_hint=uiText(L"可以先管理人脸库，或连接摄像头后点击“刷新”。"); break;
-                default: offline_hint=uiText(L"请检查摄像头连接，然后点击“刷新”重试。"); break;
-            }
-        }
-        const bool search_hint_only=ui.page==Page::Search && (!missing_camera || area.bottom-area.top<px(150));
-        if (!state->preview && (search_hint_only || (guided && area.bottom-area.top<px(180)))) {
-            RECT hint=area;InflateRect(&hint,-px(16),-px(8));
-            const wchar_t* instruction=offline_hint?offline_hint:guided?uiText(L"选择摄像头后重试。"):
-                state->camera_open || state->busy || ui.pending_command?uiText(L"等待新画面"):uiText(L"打开摄像头开始搜索。");
-            centeredCaption(dc,instruction,hint,ui.theme.body,colors::secondary_on_dark,DT_CENTER);
-        } else if (!state->preview) {
-            RECT title = area; title.left += px(24); title.right -= px(24);
-            title.top = (area.top + area.bottom) / 2 - px(38); title.bottom = title.top + px(34);
-            const wchar_t* heading=missing_camera ? uiText(state->camera_list->error.empty()?L"未检测到摄像头":L"设备列表不可用")
-                : uiText(L"准备开始");
-            label(dc,heading,title,ui.theme.title,colors::text_on_dark,DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            title.top += px(42); title.bottom = title.top + px(70);
-            const wchar_t* hint = state->pending_reference ? uiText(L"已导入 HF1 基准；此文件不包含预览图片。请填写 Face ID 并确认保存。") : ui.page == Page::Detection ? uiText(L"打开摄像头查看实时结果，或选择图片检测")
-                : ui.page == Page::CameraSettings ? uiText(L"选择设备并打开以检查画面；分辨率、旋转和镜像修改后自动保存")
-                : ui.page == Page::Enrollment ? uiText(L"相机采集或选择图片，核对预览后确认保存人员")
-                : uiText(L"选择并打开摄像头，然后点击下方开始按钮");
-            if (ui.album_reference) {
+        if (!state->preview) {
+            const wchar_t* heading = uiText(L"准备开始");
+            const wchar_t* hint;
+            if (state->pending_reference) {
+                hint = uiText(L"已导入 HF1 基准；此文件不包含预览图片。请填写 Face ID 并确认保存。");
+            } else if (ui.album_reference) {
                 hint = state->busy || ui.pending_command ? uiText(L"正在准备照片预览…") : uiText(L"请选择一张仅含一张人脸的照片");
-            } else if (offline_hint) {
-                hint=offline_hint;
-            } else if (guided) {
-                if (state->busy || ui.pending_command) hint = uiText(L"正在准备摄像头…");
-                else if (ui.page == Page::Verification && !state->has_reference) hint = uiText(L"选择已采集的人脸，开始验证。");
-                else if (state->camera_open) hint = uiText(L"请正对镜头。");
-                else hint = uiText(L"选择摄像头后重试。");
+            } else if (state->busy || ui.pending_command || state->camera_open) {
+                hint = state->camera_open ? uiText(L"等待新画面") : uiText(L"处理中，请稍候…");
+            } else if (ui.page == Page::Verification && !state->has_reference) {
+                heading = uiText(L"人脸验证");
+                hint = state->reference_ids->empty() ? uiText(L"请先采集一张人脸作为验证基准。") : uiText(L"选择已采集的人脸，开始验证。");
+            } else if (current_view && live_view && state->camera_list && state->camera_list->devices.empty()) {
+                heading = uiText(state->camera_list->error.empty() ? L"未检测到摄像头" : L"设备列表不可用");
+                switch (ui.page) {
+                    case Page::Detection: hint=uiText(L"可以选择图片检测，或连接摄像头后点击“刷新”。"); break;
+                    case Page::Reference: case Page::Enrollment: hint=uiText(L"可以从相册添加人脸，或连接摄像头后点击“刷新”。"); break;
+                    case Page::Search: hint=uiText(L"可以先管理人脸库，或连接摄像头后点击“刷新”。"); break;
+                    default: hint=uiText(L"请检查摄像头连接，然后点击“刷新”重试。"); break;
+                }
+            } else if (state->error || state->fatal) {
+                heading = uiText(L"需要处理");
+                hint = uiText(L"请查看下方提示，处理后重试。");
+            } else if (ui.page == Page::Search) {
+                heading = uiText(state->search_population ? L"相机未连接" : L"人脸搜索");
+                hint = !state->total ? uiText(L"人脸库为空，请先录入或导入人员") :
+                    !state->search_population ? uiText(L"当前范围没有人员，请在参数设置中检查分组和标签。") : uiText(L"打开摄像头开始搜索。");
+            } else if (ui.page == Page::Detection) hint = uiText(L"打开摄像头查看实时结果，或选择图片检测");
+            else if (ui.page == Page::CameraSettings) hint = uiText(L"选择设备并打开以检查画面；分辨率、旋转和镜像修改后自动保存");
+            else if (ui.page == Page::Enrollment) hint = uiText(L"相机采集或选择图片，核对预览后确认保存人员");
+            else if (ui.page == Page::Reference) hint = uiText(L"打开摄像头自动采集，也可以从相册添加或导入 HF1。");
+            else hint = uiText(L"打开摄像头后自动开始检测。");
+
+            if (area.bottom-area.top<px(180)) {
+                RECT line=area; InflateRect(&line,-px(16),-px(8));
+                centeredCaption(dc,hint,line,ui.theme.body,colors::secondary_on_dark,DT_CENTER);
+            } else {
+                RECT title = area; title.left += px(24); title.right -= px(24);
+                const int cx=(area.left+area.right)/2, cy=(area.top+area.bottom)/2;
+                ui.theme.featureIcon(dc,{cx-px(22),cy-px(70),cx+px(22),cy-px(26)},homeIndex(ui.page),RGB(117,219,201));
+                title.top = cy - px(12); title.bottom = title.top + px(34);
+                label(dc,heading,title,ui.theme.title,colors::text_on_dark,DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                title.top += px(42); title.bottom = title.top + px(70);
+                label(dc,hint,title,guided?ui.theme.recognition:ui.theme.body,colors::secondary_on_dark,DT_CENTER | DT_WORDBREAK);
             }
-            label(dc, hint, title, guided?ui.theme.recognition:ui.theme.body, colors::secondary_on_dark, DT_CENTER | DT_WORDBREAK);
-        } else if (state->preview) {
+        } else {
             const bool show_guide = current_view && live_view && state->camera_open && (isCapturePage(ui.page) || guided);
             const auto fit = drawBgra(dc, *state->preview, area);
             const auto old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
             const bool detection = ui.page == Page::Detection;
             const bool show_boxes = detection && checked(ui.app.window,DetectionBoxes);
-            const bool show_search = ui.page != Page::Search || (state->camera_open && !state->paused && !state->error
-                && state->view_generation==ui.app.generation && searchOverlayFresh(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(),state->preview_at_ms,state->analysis_at_ms));
+            const bool show_search = ui.page != Page::Search || (current_view && ui.search_overlay_fresh &&
+                !ui.app.cameraSuspended() && searchOverlayFresh(flowClockMs(),state->preview_at_ms,state->analysis_at_ms));
             for (size_t i = 0; show_search && (ui.page==Page::Search||ui.page==Page::Detection) && i < state->update.faces.size(); ++i) {
                 const auto& face = state->update.faces[i];
                 if (!std::isfinite(face.x) || !std::isfinite(face.y) || !std::isfinite(face.width) ||
@@ -2071,9 +2160,11 @@ void paint(Ui& ui, HDC supplied = nullptr) {
                 const auto* score = ui.page==Page::Search && ui.search_overlay.matches(state->analysis_at_ms) ? ui.search_overlay.sample(i) : nullptr;
                 const bool passed = score && searchFaceAccepted(*score, score->faces[0]);
                 const bool rejected = score && (score->end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED
+                    || (score->faces[0].has_similarity && !score->faces[0].threshold_passed)
                     || score->end_reason == HIFACE_SEARCH_END_TIMEOUT || score->end_reason == HIFACE_SEARCH_END_MATCH_FOUND);
-                const auto color = detection ? RGB(156,39,176) : passed ? RGB(40,220,90) : rejected ? RGB(255,120,120) : RGB(174,184,198);
-                const auto pen = CreatePen(PS_SOLID, px(2), color); const auto previous_pen = SelectObject(dc, pen);
+                const auto pen = detection ? ui.theme.detection_box : passed ? ui.theme.search_passed :
+                    rejected ? ui.theme.search_rejected : ui.theme.search_pending;
+                const auto previous_pen = SelectObject(dc, pen);
                 const int top = y(face.y + (detection ? face.height * .05f / 9 : 0));
                 if (!detection || show_boxes) Rectangle(dc,left,top,right,y(face.y + face.height * (detection ? 1.05f : 1.f)));
                 if (show_boxes) {
@@ -2102,10 +2193,11 @@ void paint(Ui& ui, HDC supplied = nullptr) {
                     }
                     SelectObject(dc,prior_pen);SelectObject(dc,dot_brush);DeleteObject(dot_pen);
                 }
-                if (score) {
-                    paintPreviewLabel(dc,ui.theme,area,left,top,widen(searchFaceText(*score, score->faces[0], state->settings.search.multi_face)));
+                if (score && i<ui.search_labels.size()) {
+                    auto& label=ui.search_labels[i];
+                    paintPreviewLabel(dc,ui.theme,area,left,top,label.text,&label.extent);
                 }
-                SelectObject(dc, previous_pen); DeleteObject(pen);
+                SelectObject(dc, previous_pen);
             }
             SelectObject(dc, old_brush);
             if (show_guide) {
@@ -2328,8 +2420,8 @@ void create(Ui& ui) {
     control(ui,L"EDIT",L"",QueryId,ES_AUTOHSCROLL|WS_TABSTOP);
     SendMessageW(child(window,QueryId),EM_SETLIMITTEXT,256,0);
     SendMessageW(child(window,QueryId),EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"输入完整 Face ID；留空显示全库")));
-    button(ui,GalleryAdd,uiText(L"添加人员 ▾"));button(ui,GalleryCopy,uiText(L"复制 ID"));
-    button(ui,LookupPerson,uiText(L"查询"));button(ui,ClearQuery,uiText(L"清空"));button(ui,GalleryMenu,uiText(L"菜单 ▾"));
+    button(ui,GalleryAdd,uiText(L"相机录入"));button(ui,GalleryCopy,uiText(L"复制 ID"));
+    button(ui,LookupPerson,uiText(L"查询"));button(ui,ClearQuery,uiText(L"清空"));button(ui,GalleryMenu,uiText(L"导入 ▾"));
     button(ui,ResetSearch,uiText(L"恢复默认"));button(ui,CancelSettings,uiText(L"取消修改"));
     button(ui,SaveReference,uiText(L"确认保存采集基准"));SetParent(child(window,SaveReference),ui.pane);
     combo(ui,ReferenceChoice,{});send(window,ReferenceChoice,CB_SETCURSEL,-1,0);
@@ -2348,13 +2440,24 @@ void create(Ui& ui) {
     }
     send(window, Resolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(L"按功能默认")));
     combo(ui, Rotation, {uiText(L"旋转 0°"), uiText(L"旋转 90°"), uiText(L"旋转 180°"), uiText(L"旋转 270°")});
+    control(ui, L"STATIC", L"", CameraZoomLabel, SS_CENTERIMAGE);
+    control(ui, L"STATIC", chineseUi() ? uiText(L"默认摄像头") : L"Default camera", DefaultDeviceLabel, SS_CENTERIMAGE);
+    combo(ui, DefaultDevice, {});
+    control(ui, TRACKBAR_CLASSW, chineseUi() ? uiText(L"变焦倍率") : L"Zoom ratio", CameraZoom, TBS_NOTICKS | WS_TABSTOP);
+    button(ui, CameraZoomReset, chineseUi() ? uiText(L"恢复默认倍率") : L"Reset zoom");
+    send(window, CameraZoom, TBM_SETRANGEMIN, FALSE, demo_zoom::minimum);
+    send(window, CameraZoom, TBM_SETRANGEMAX, FALSE, demo_zoom::maximum);
+    send(window, CameraZoom, TBM_SETLINESIZE, 0, 1);
+    send(window, CameraZoom, TBM_SETPAGESIZE, 0, 25);
     control(ui, L"BUTTON", uiText(L"镜像预览"), Mirror, BS_AUTOCHECKBOX | WS_TABSTOP); button(ui, Apply, uiText(L"应用参数"));
     field(ui, PersonId, uiText(L"人员 ID"), L"person-001"); field(ui, Group, uiText(L"分组"), L""); field(ui, Tag, uiText(L"标签"), L"");
     send(window,PersonId,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"请输入 Face ID（必填）")));
     send(window,Group,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"输入分组（可选）")));
     send(window,Tag,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"输入标签（可选）")));
     field(ui, RgbThreshold, uiText(L"RGB 活体检测阈值（0.80–0.99）"), L"0.90");
-    field(ui, MaxFaces, uiText(L"最多人脸"), L"3"); field(ui, Threshold, uiText(L"相似度阈值"), L"0.80"); field(ui, Interval, uiText(L"成功间隔 ms"), L"0"); field(ui, Timeout, uiText(L"搜索超时 ms"), L"3000");
+    field(ui, MaxFaces, uiText(L"最多人脸"), L"3"); field(ui, Threshold, uiText(L"相似度阈值"), L"0.80");
+    field(ui, Interval, uiText(L"匹配后间隔（毫秒）"), L"200"); field(ui, Timeout, uiText(L"搜索超时 ms"), L"3000");
+    SetParent(control(ui,L"STATIC",uiText(L"范围200-5000毫秒，默认200毫秒。"),IntervalHint,SS_LEFT),ui.pane);
     field(ui, CustomActions, uiText(L"动作序列"), L"2,1,0");
     send(window,CustomActions,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"示例：2,1（眨眼、点头）")));
     SetParent(control(ui,L"STATIC",L"",ParameterErrorHint,SS_LEFT),ui.pane);
@@ -2381,7 +2484,6 @@ void create(Ui& ui) {
     button(ui, ImageReference, uiText(L"相册添加")); button(ui, ImportReference, uiText(L"导入 HF1"));
     button(ui, ExportFeature, uiText(L"导出 1:1 基准 HF1")); button(ui, ExportPreview, uiText(L"导出最近对齐抓拍 PNG")); button(ui, ImageEnroll, uiText(L"从图片采集"));
     button(ui, RefreshGallery, uiText(L"按分组 / 标签筛选并刷新")); button(ui, NextPage, uiText(L"下一页（100 条）")); button(ui, DeletePerson, uiText(L"删除该人员 ID")); button(ui, UpdatePerson, uiText(L"保存人员分组 / 标签"));
-    button(ui, ImportJson, uiText(L"批量导入 Android HF1 JSON")); button(ui, ExportJson, uiText(L"导出筛选结果 HF1 JSON")); button(ui, ImportImages, uiText(L"多选本地图片提取并导入")); button(ui, ReleaseMemory, uiText(L"释放数据库内存缓存"));
     button(ui, PickSearchImage, uiText(L"选择图片并搜索")); button(ui, SearchImageAgain, uiText(L"重新搜索当前图片")); button(ui, GoGallery, uiText(L"打开人脸库"));
     control(ui, L"STATIC", uiText(L"最多 10 张脸 · 阈值 0.80"), SearchGuide);
     // Separate applied settings from scrollable results; copying keeps both in full.
@@ -2398,7 +2500,7 @@ void create(Ui& ui) {
     const wchar_t* columns[] = {uiText(L"人员 ID"), uiText(L"分组"), uiText(L"标签"), uiText(L"更新时间")};
     for (int i = 0; i < 4; ++i) { LVCOLUMNW column{}; column.mask = LVCF_TEXT | LVCF_WIDTH; column.cx = ui.theme.px(160); column.pszText = const_cast<wchar_t*>(columns[i]); ListView_InsertColumn(list, i, &column); }
     control(ui, L"STATIC", uiText(L"正在打开人脸库..."), Status, SS_ENDELLIPSIS); control(ui, L"STATIC", L"", Metrics, SS_ENDELLIPSIS);
-    for (int id = PersonId; id <= ReleaseMemory; ++id) {
+    for (int id = PersonId; id <= SaveEnrollment; ++id) {
         if (id == Cancel || id == Enroll || id == GoGallery || id == SearchImageAgain || id==UpdatePerson || id==DeletePerson) continue;
         if (const auto field = child(window, id)) SetParent(field, ui.pane);
         if (const auto label = child(window, id + kLabelOffset)) SetParent(label, ui.pane);
@@ -2431,10 +2533,13 @@ void create(Ui& ui) {
     after = ui.recognition_viewport;
     const int tab_order[] = {Enroll, GoGallery, ReferenceChoice, QueryId, LookupPerson, ClearQuery, GalleryMenu, People, GalleryAdd, UpdatePerson, DeletePerson, GalleryCopy,
         Parameters, Device, RefreshDevices, Open, Close, Resolution, Rotation, Mirror,
+        DefaultDevice, CameraZoom, CameraZoomReset,
         Apply, ParameterPane, Primary, SearchImageAgain, Cancel, SearchResults, Help, Logs, HomeVersion};
     for (const int id : tab_order) tabStop(id);
     const auto preferences = loadCameraPreferences(demoDataDirectory() / HIFACE_DEMO_TEXT(L"camera-settings.txt"));
     ui.default_camera_link = preferences.default_camera_link;
+    send(window, CameraZoom, TBM_SETPOS, TRUE, preferences.zoom_percent);
+    showCameraZoom(window, preferences.zoom_percent);
     send(window, Resolution, CB_SETCURSEL,
         preferences.resolution_overridden ? cameraPresetIndex(preferences.width, preferences.height) : default_camera_resolution, 0);
     send(window, Rotation, CB_SETCURSEL, preferences.rotation / 90, 0); checkBox(window, Mirror, preferences.mirror);
@@ -2442,7 +2547,6 @@ void create(Ui& ui) {
     ui.drafts[static_cast<size_t>(Page::Enrollment)].id.clear();
     ui.drafts[static_cast<size_t>(Page::Reference)].id.clear();
     ui.drafts[static_cast<size_t>(Page::Detection)].max_faces=L"10";
-    SetTimer(window,kSearchDisplayTimer,100,nullptr);
     ui.creating = false; layout(ui);
     ui.app.start();
 }
@@ -2523,7 +2627,7 @@ void action(Ui& ui, int id, int notification) try {
         if(id>=RecognitionVerifyVideo&&id<=RecognitionLiveNod){ui.parameter_notice.clear();layout(ui);revealFeatureFocus(ui);update(ui);return;}
         if (id == RecognitionAlbum) {
             if (ui.pending_command || ui.app.current()->busy) return;
-            auto files = choose(window, false, false, kImages);
+            auto files = choose(window, false, kImages);
             if (!files.empty()) submit(ui, Action::SetImageReference, std::move(files));
             return;
         }
@@ -2624,6 +2728,9 @@ void action(Ui& ui, int id, int notification) try {
         setText(window, Interval, next.interval); setText(window, Timeout, next.timeout); send(window, SearchMode, CB_SETCURSEL, next.search_mode, 0);
         checkBox(window, Details, next.detailed); setText(window, PersonId, next.id); setText(window, Group, next.group); setText(window, Tag, next.tag);
         ui.creating = false; ui.parameter_notice.clear();
+        ui.temporary_camera_selected = false;
+        if (usesCamera(next_page) && !ui.default_camera_link.empty())
+            showDeviceChoices(ui, selectedCameraLink(ui), true);
         Settings settings;
         try { settings = readSettings(ui); }
         catch (const std::exception&) {
@@ -2661,7 +2768,7 @@ void action(Ui& ui, int id, int notification) try {
         }
         const auto state=ui.app.current();
         id = ui.page==Page::Reference&&state->pending_reference?SaveReference:ui.album_reference?ImageReference:ui.page==Page::Enrollment&&state->pending_enrollment?SaveEnrollment
-            : ui.page!=Page::Detection&&usesCamera(ui.page)&&!state->camera_open?Open:primaryAction(ui.page);
+            : primaryAction(ui.page);
     }
     if (id==QueryId && notification==EN_CHANGE && ui.page==Page::Gallery) {
         KillTimer(window,kGalleryCopyTimer);setText(window,GalleryCopy,uiText(L"复制 ID"));
@@ -2682,6 +2789,28 @@ void action(Ui& ui, int id, int notification) try {
     if(ui.page==Page::CameraSettings && ((notification==CBN_SELCHANGE&&(id==Resolution||id==Rotation))||(notification==BN_CLICKED&&id==Mirror))){
         submit(ui,id==Resolution&&ui.app.current()->camera_open?Action::OpenCamera:Action::Apply);update(ui);return;
     }
+    if (ui.page == Page::CameraSettings && id == DefaultDevice && notification == CBN_SELCHANGE) {
+        const auto choice = selection(window, DefaultDevice);
+        if (choice < 0 || static_cast<size_t>(choice) > ui.camera_list->devices.size()) return;
+        const auto file = demoDataDirectory() / HIFACE_DEMO_TEXT(L"camera-settings.txt");
+        auto preferences = loadCameraPreferences(file);
+        preferences.default_camera_link = choice == 0 ? std::string() : utf8(ui.camera_list->devices[choice - 1].symbolic_link);
+        const auto active_link = selectedCameraLink(ui);
+        try { saveCameraPreferences(file, preferences); }
+        catch (...) { showDeviceChoices(ui, active_link, false); throw; }
+        ui.default_camera_link = std::move(preferences.default_camera_link);
+        ui.temporary_camera_selected = false;
+        showDeviceChoices(ui, active_link, !ui.app.current()->camera_open);
+        update(ui);
+        return;
+    }
+    if (ui.page == Page::CameraSettings && id == CameraZoomReset && notification == BN_CLICKED) {
+        send(window, CameraZoom, TBM_SETPOS, TRUE, demo_zoom::minimum);
+        showCameraZoom(window, demo_zoom::minimum);
+        submit(ui, Action::Apply);
+        update(ui);
+        return;
+    }
     switch (id) {
         case DetectionBoxes: break; // A presentation preference takes effect without restarting detection.
         case Silent:
@@ -2695,6 +2824,7 @@ void action(Ui& ui, int id, int notification) try {
             if (notification == CBN_SELCHANGE) { checkBox(window, Silent, selection(window, SearchMode) == 0); layout(ui); update(ui); }
             break;
         case Device:
+            if (notification == CBN_SELCHANGE) ui.temporary_camera_selected = true;
             if(notification==CBN_SELCHANGE && ui.app.current()->settings.parameters_valid && usesCamera(ui.page)&&(ui.page!=Page::CameraSettings||ui.app.current()->camera_open)&&(ui.page!=Page::Verification||ui.app.current()->has_reference)) {
                 auto settings = ui.app.current()->settings; settings.page = ui.page;
                 readCameraSettings(ui, settings);
@@ -2704,7 +2834,8 @@ void action(Ui& ui, int id, int notification) try {
         case ResetSearch:
             ui.invalid_field=0;
             send(window,SearchMode,CB_SETCURSEL,0,0);checkBox(window,Silent,true);
-            setText(window,MaxFaces,L"3");setText(window,Threshold,L"0.80");setText(window,RgbThreshold,L"0.90");setText(window,Interval,L"0");setText(window,Timeout,L"3000");
+            setText(window,MaxFaces,L"3");setText(window,Threshold,L"0.80");setText(window,RgbThreshold,L"0.90");
+            setText(window,Interval,std::to_wstring(hiface::SearchOptions{}.interval_ms));setText(window,Timeout,L"3000");
             setText(window,Group,L"");setText(window,Tag,L"");ui.dirty=true;layout(ui);break;
         case CancelSettings: {
             const auto applied=ui.app.current();const auto& options=applied->settings.search;
@@ -2722,6 +2853,7 @@ void action(Ui& ui, int id, int notification) try {
         case Open:
             submit(ui, Action::OpenCamera); break;
         case Close:
+            ui.temporary_camera_selected = false;
             submit(ui, Action::CloseCamera); break;
         case Apply: submit(ui, Action::Apply); break;
         case Logs:
@@ -2775,28 +2907,19 @@ void action(Ui& ui, int id, int notification) try {
             if(ui.app.current()->pending_reference&&uiMessageBox(window,(uiText(L"确认保存 Face ID: ")+widen(id)+uiText(L"？已有同名参考将更新。")).c_str(),uiText(L"保存采集基准"),MB_YESNO|MB_ICONQUESTION)==IDYES){submit(ui,Action::SaveReference);ui.return_after_reference=ui.pending_command;}break;
         }
         case StartFlow: submit(ui,ui.app.current()->camera_open?Action::StartFlow:Action::OpenCamera); break;
-        case Enroll: action(ui, NavBase + static_cast<int>(Page::Enrollment), BN_CLICKED); break;
+        case GalleryAdd: case Enroll: action(ui, NavBase + static_cast<int>(Page::Enrollment), BN_CLICKED); break;
         case SaveEnrollment:
             EnrollmentDraft::validateMetadata(normalizeMetadata(utf8(text(window, PersonId))), normalizeMetadata(utf8(text(window, Group))), normalizeMetadata(utf8(text(window, Tag))));
             if (ui.app.current()->pending_enrollment && uiMessageBox(window,
                 (uiText(L"确认将当前预览保存为人员 ID: ") + widen(normalizeMetadata(utf8(text(window, PersonId)))) + uiText(L"？")).c_str(),
                 uiText(L"确认人脸录入"), MB_YESNO | MB_ICONQUESTION) == IDYES) { submit(ui, Action::SaveEnrollment); ui.return_after_save = ui.pending_command; }
             break;
-        case ConfirmReplacement: {
-            const auto state=ui.app.current();
-            if(ui.page!=Page::Enrollment||!state->pending_enrollment||!state->enrollment_conflict||state->view_generation!=ui.app.generation
-                ||normalizeMetadata(utf8(text(window,PersonId)))!=state->conflict_id)break;
-            if(uiMessageBox(window,(L"Face ID: "+widen(state->conflict_id)+uiText(L" 已存在。\n是否用当前人脸与资料覆盖？选择“否”将保留当前预览。")).c_str(),uiText(L"确认覆盖已有人员"),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES){
-                submit(ui,Action::ReplaceEnrollment);ui.return_after_save=ui.pending_command;
-            }
-            break;
-        }
         case Cancel: submit(ui, Action::Cancel); break;
         case Pause:
             if (ui.app.current()->paused && ui.dirty) { ui.parameter_notice = uiText(L"请先应用修改，再恢复搜索。"); break; }
             submit(ui, Action::Pause); break;
         case PickA: case PickB: {
-            auto files = choose(window, false, false, kImages);
+            auto files = choose(window, false, kImages);
             if (ui.page == Page::Comparison && GetActiveWindow() == window)
                 SetFocus(child(window, id));
             if (!files.empty()) submit(ui, id == PickA ? Action::LoadA : Action::LoadB, std::move(files));
@@ -2807,7 +2930,7 @@ void action(Ui& ui, int id, int notification) try {
             submit(ui,id==ComparisonClearA?Action::ClearComparisonA:Action::ClearComparisonB);
             SetFocus(child(window,id==ComparisonClearA?PickA:PickB)); break;
         case PickSearchImage: {
-            auto files = choose(window, false, false, kImages);
+            auto files = choose(window, false, kImages);
             if (!files.empty()) submit(ui, Action::SearchPhoto, std::move(files));
             break;
         }
@@ -2816,41 +2939,26 @@ void action(Ui& ui, int id, int notification) try {
             if(ui.page!=Page::Search)break;
             update(ui); // Recheck freshness before copying an identity from a previous frame.
             if(!IsWindowEnabled(child(window,CopySearch)))break;
-            bool copied=false;
-            if (OpenClipboard(window)) {
-                const auto bytes=(ui.last_search_results.size()+1)*sizeof(wchar_t);
-                HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,bytes);
-                if (memory) {
-                    auto data=static_cast<wchar_t*>(GlobalLock(memory));
-                    if (data) {
-                        std::copy(ui.last_search_results.c_str(),ui.last_search_results.c_str()+ui.last_search_results.size()+1,data);
-                        GlobalUnlock(memory);
-                        if (EmptyClipboard()&&SetClipboardData(CF_UNICODETEXT,memory))copied=true;
-                        else GlobalFree(memory);
-                    } else GlobalFree(memory);
-                }
-                CloseClipboard();
-            }
-            setText(window,CopySearch,copied?uiText(L"已复制"):uiText(L"复制失败"));
-            SetTimer(window,kSearchCopyTimer,1600,nullptr);break;
+            copyWithFeedback(window, CopySearch, kSearchCopyTimer, ui.last_search_results);
+            break;
         }
         case GoGallery: action(ui, NavBase + static_cast<int>(ui.page==Page::Verification?Page::Reference:Page::Gallery), BN_CLICKED); break;
         case ImageReference: {
-            auto files = choose(window, false, false, kImages);
+            auto files = choose(window, false, kImages);
             if (!files.empty()) submit(ui, Action::SetImageReference, std::move(files));
             break;
         }
         case ImportReference: {
-            auto files = choose(window, false, false, kFeature); if (!files.empty()) submit(ui, Action::ImportReference, std::move(files)); break;
+            auto files = choose(window, false, kFeature); if (!files.empty()) submit(ui, Action::ImportReference, std::move(files)); break;
         }
         case ExportFeature: {
-            auto files = choose(window, true, false, kFeature, L"hf1"); if (!files.empty()) submit(ui, Action::ExportFeature, std::move(files)); break;
+            auto files = choose(window, true, kFeature, L"hf1"); if (!files.empty()) submit(ui, Action::ExportFeature, std::move(files)); break;
         }
         case ExportPreview: {
-            auto files = choose(window, true, false, L"PNG image\0*.png\0", L"png"); if (!files.empty()) submit(ui, Action::ExportPreview, std::move(files)); break;
+            auto files = choose(window, true, L"PNG image\0*.png\0", L"png"); if (!files.empty()) submit(ui, Action::ExportPreview, std::move(files)); break;
         }
         case ImageEnroll: submit(ui, Action::ImageEnroll); break;
-        case GalleryAdd: case GalleryMenu: {RECT bounds{};GetWindowRect(child(window,id),&bounds);galleryMenu(ui,{bounds.left,bounds.bottom},id==GalleryAdd);break;}
+        case GalleryMenu: {RECT bounds{};GetWindowRect(child(window,id),&bounds);galleryMenu(ui,{bounds.left,bounds.bottom});break;}
         case ClearQuery: setText(window,QueryId,L"");SetFocus(child(window,QueryId));[[fallthrough]];
         case LookupPerson: case RefreshGallery:
             KillTimer(window,kGalleryQueryTimer);submit(ui,Action::RefreshGallery);break;
@@ -2868,47 +2976,46 @@ void action(Ui& ui, int id, int notification) try {
         case UpdatePerson: {const auto person=selectedPerson(ui);if(person)editMetadata(ui,*person);break;}
         case GalleryCopy: {
             const auto person=selectedPerson(ui);if(!person)break;
-            const auto value=widen(person->id);bool copied=false;
-            if(OpenClipboard(window)){
-                const auto memory=GlobalAlloc(GMEM_MOVEABLE,(value.size()+1)*sizeof(wchar_t));
-                if(memory){
-                    const auto data=static_cast<wchar_t*>(GlobalLock(memory));
-                    if(data){std::copy_n(value.c_str(),value.size()+1,data);GlobalUnlock(memory);
-                        copied=EmptyClipboard()&&SetClipboardData(CF_UNICODETEXT,memory);}
-                    if(!copied)GlobalFree(memory);
-                }
-                CloseClipboard();
-            }
-            setText(window,GalleryCopy,uiText(copied?L"已复制":L"复制失败"));SetTimer(window,kGalleryCopyTimer,1600,nullptr);break;
+            copyWithFeedback(window, GalleryCopy, kGalleryCopyTimer, widen(person->id));
+            break;
         }
 
         case ImportAction: {
             const auto state = ui.app.current();
             if (state->importing) { if (ui.app.requestImportStop()) ui.stopping_import = state->import_command; }
-            else { ui.dismissed_import = state->import_command; ui.import_panel = false; layout(ui); SetFocus(child(window,state->gallery_rows->people.empty()?GalleryAdd:People)); }
+            else {
+                ui.dismissed_import = state->import_command;
+                ui.import_panel = false;
+                if (state->import_progress && state->import_progress->saved) {
+                    setText(window, QueryId, widen(state->settings.query_id));
+                    KillTimer(window, kGalleryQueryTimer);
+                }
+                layout(ui);
+                SetFocus(child(window, state->gallery_rows->people.empty() ? GalleryAdd : People));
+            }
             break;
         }
-        case ImportSynthetic: case ImportJson: case ImportImages: case ImportImageUrls: {
-            std::vector<std::filesystem::path> files;
-            if(id==ImportSynthetic){
-                auto file=executableDirectory()/L"data/features_10000.json";
-                if(!std::filesystem::is_regular_file(file))file=executableDirectory().parent_path()/L"data/features_10000.json";
-                if(!std::filesystem::is_regular_file(file))throw std::runtime_error(uiText(u8"未找到随包演示特征，请完整解压 Demo"));
-                files.push_back(std::move(file));
-            }else files=choose(window, false, id == ImportImages, id == ImportImages ? kImages : kJson);
-            if (files.empty()) break;
-            std::wstring message = files.front().filename().wstring() + L"\n\n" + uiText(L"可在导入页停止，已保存数据会保留。");
-            if (id == ImportImageUrls) message += uiText(L"\n\n将联网下载 HTTPS 图片，在本机提取特征；最多 1000 张，每张不超过 20 MiB。");
-            else if (id == ImportImages) message += uiText(L"\n\n本地图片使用文件名作为 Face ID。");
-            const int choice = importChoice(window,message);
-            if (choice == IDYES || choice == IDNO)
-                submit(ui,id==ImportImageUrls?Action::ImportImageUrls:id==ImportImages?Action::ImportImages:Action::ImportJson,std::move(files),choice==IDYES);
+        case ImportImages: {
+            auto files = choose(window, false, kImages, nullptr, uiText(L"导入本地人脸图"), true);
+            if (!files.empty()) submit(ui, Action::ImportImages, std::move(files));
             break;
         }
-        case ExportJson: {
-            auto files = choose(window, true, false, kJson, L"json"); if (!files.empty()) submit(ui, Action::ExportJson, std::move(files)); break;
+        case ImportSynthetic: case ImportImageUrls: {
+            const bool images = id == ImportImageUrls;
+            const auto name = images ? L"images_200.json" : L"features_10000.json";
+            auto file = executableDirectory() / L"data" / name;
+            if (!std::filesystem::is_regular_file(file)) file = executableDirectory().parent_path() / L"data" / name;
+            if (!std::filesystem::is_regular_file(file))
+                throw std::runtime_error(uiText(u8"未找到随包演示数据，请完整解压 Demo"));
+            std::wstring message = images ? uiText(L"导入网络人脸图") : uiText(L"导入人脸特征编码");
+            if (images) message += uiText(L"\n\n将联网下载 HTTPS 图片，在本机提取特征；最多 200 张，每张不超过 20 MiB。");
+            else message += uiText(L"\n\n将离线导入 1 万条内置人脸特征编码。");
+            message += L"\n\n";
+            message += uiText(L"相同 ID 将被覆盖。停止导入时已保存的数据会保留。");
+            if (uiMessageBox(window, message.c_str(), uiText(L"批量导入"), MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
+                submit(ui, images ? Action::ImportImageUrls : Action::ImportJson, {file});
+            break;
         }
-        case ReleaseMemory: submit(ui, Action::ReleaseMemory); break;
 
     }
     update(ui);
@@ -3159,6 +3266,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
             }
             case WM_DPICHANGED: {
                 ui->theme.setDpi(HIWORD(wparam));
+                for(auto& label:ui->search_labels)label.extent={};
                 EnumChildWindows(window, [](HWND child, LPARAM context) -> BOOL { reinterpret_cast<Ui*>(context)->theme.style(child); return TRUE; }, reinterpret_cast<LPARAM>(ui));
                 const auto* bounds = reinterpret_cast<RECT*>(lparam); SetWindowPos(window, nullptr, bounds->left, bounds->top, bounds->right - bounds->left, bounds->bottom - bounds->top, SWP_NOZORDER | SWP_NOACTIVATE); layout(*ui);if(responsivePage(ui->page))update(*ui);revealFeatureFocus(*ui);return 0;
             }
@@ -3310,7 +3418,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                     return 0;
                 }
                 if(wparam==kGalleryQueryTimer){KillTimer(window,kGalleryQueryTimer);if(ui->page==Page::Gallery)action(*ui,LookupPerson,BN_CLICKED);return 0;}
-                if(wparam==kSearchDisplayTimer){
+                if(wparam==kDisplayTimer){
                     if(ui->flow_layout){
                         const auto state=ui->app.current();
                         if(state->settings.page==ui->page&&state->view_generation==ui->app.generation&&state->flow_active&&state->update.action_deadline_ms){
@@ -3321,12 +3429,12 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                     }
                     if(ui->page==Page::Search){
                         const auto state=ui->app.current();
-                        const bool fresh=searchOverlayFresh(std::chrono::duration_cast<std::chrono::milliseconds>(
-                            std::chrono::steady_clock::now().time_since_epoch()).count(),state->preview_at_ms,state->analysis_at_ms);
+                        const auto now=flowClockMs();
+                        const bool fresh=searchOverlayFresh(now,state->preview_at_ms,state->analysis_at_ms);
                         // New snapshots trigger their own paint; the timer only expires old overlays.
                         //
                         // 新快照自行触发绘制；定时器只负责清除过期叠加层，避免重复重绘。
-                        if(fresh!=ui->search_overlay_fresh || ui->search_overlay.expire(flowClockMs()))update(*ui, true);
+                        if((ui->search_overlay_fresh && !fresh) || ui->search_overlay.expire(now))update(*ui,true);
                     }
                     else if(ui->page==Page::Gallery)prefetchGallery(*ui);
                     return 0;
@@ -3424,6 +3532,17 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                     return 0;
                 }break;
             case WM_HSCROLL: case WM_VSCROLL: {
+                if (message == WM_HSCROLL && ui->page == Page::CameraSettings
+                        && reinterpret_cast<HWND>(lparam) == child(window, CameraZoom)) {
+                    const int ratio = static_cast<int>(send(window, CameraZoom, TBM_GETPOS, 0, 0));
+                    showCameraZoom(window, ratio);
+                    const auto event = LOWORD(wparam);
+                    if (event != TB_THUMBTRACK && event != TB_THUMBPOSITION
+                            && ratio != ui->app.current()->settings.zoom_percent) {
+                        submit(*ui, Action::Apply);
+                    }
+                    return 0;
+                }
                 if (ui->page != Page::Recognition) break;
                 const auto scrollbar = reinterpret_cast<HWND>(lparam);
                 if (message == WM_HSCROLL && scrollbar == child(window,RecognitionScroll)) {
@@ -3510,8 +3629,13 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
                 if (ui->page == Page::Home) ui->theme.homeButton(item, item.CtlID == HomeVersion);
                 else if (item.CtlID == RecognitionAlbum || item.CtlID == RecognitionAdd) ui->theme.button(item, ButtonStyle::Enrollment);
                 else if (item.CtlID==DeletePerson)ui->theme.button(item,ButtonStyle::Destructive);
-                else if (item.CtlID == GalleryAdd || item.CtlID == Primary || item.CtlID == Open || item.CtlID == RecognitionStart || (item.CtlID==Apply&&responsivePage(ui->page))) ui->theme.button(item, ButtonStyle::Primary);
-                else ui->theme.button(item, ButtonStyle::Standard);
+                else {
+                    const auto id = item.CtlID;
+                    const bool highlight = ui->page == Page::Search ? id == ui->search_action :
+                        id == GalleryAdd || id == Primary || id == Open || id == RecognitionStart ||
+                        (ui->page == Page::Verification && id == GoGallery);
+                    ui->theme.button(item, highlight || (id == Apply && responsivePage(ui->page)) ? ButtonStyle::Primary : ButtonStyle::Standard);
+                }
                 return TRUE;
             }
             case WM_CTLCOLORSTATIC: case WM_CTLCOLOREDIT: case WM_CTLCOLORBTN: {

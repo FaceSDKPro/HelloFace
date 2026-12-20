@@ -28,11 +28,7 @@ struct FaceCaptureView: View {
     }
 }
 
-/// Edit Face ID/group for the currently staged sample and invoke the model's explicit save path. Search
-/// enrollment may require overwrite confirmation; a 1:1 save closes only after the feature store reports
-/// success.
-///
-/// 编辑当前待确认样本的 Face ID/分组，并调用模型的明确保存路径；搜索录入可能需确认覆盖，1:1 保存仅在特征库成功后关闭。
+/// Edit the staged sample before saving. Search enrollment replaces the record with the same Face ID.
 @MainActor
 struct CaptureConfirmation: View {
     @ObservedObject var model: CameraDemoModel

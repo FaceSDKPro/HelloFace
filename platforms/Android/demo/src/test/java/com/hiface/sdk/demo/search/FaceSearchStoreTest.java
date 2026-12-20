@@ -21,7 +21,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
@@ -35,33 +34,39 @@ import static org.junit.Assert.fail;
 
 public final class FaceSearchStoreTest {
     @Test
-    public void separatePagesCannotBothEnrollTheSameNewId() throws Exception {
-        CountDownLatch firstChecking = new CountDownLatch(1);
+    public void photoIdsUseBatchFolderOrProviderAndStripOnlyFinalExtension() throws Exception {
+        assertEquals("研发部_张三.正面", FaceSearchStore.localPhotoId("", "研发部", "张三.正面.JPEG"));
+        assertEquals("一班_张三", FaceSearchStore.localPhotoId(" 一班 ", "相机", "张三.jpg"));
+        assertEquals("一班_张三", FaceSearchStore.localPhotoId("", "一班", "张三.png"));
+        assertEquals("张三", FaceSearchStore.localPhotoId("", null, "张三"));
+        for (String bad : new String[]{null, "  .jpg", "hidden/name.jpg", String.join("", Collections.nCopies(342, "张"))}) {
+            try {
+                FaceSearchStore.localPhotoId("", null, bad);
+                fail("Invalid photo name must be skipped");
+            } catch (java.io.IOException expected) {
+                // The import continues with the next selected photo.
+            }
+        }
+    }
+
+    @Test
+    public void separatePagesSaveTheSameIdInOrder() throws Exception {
+        CountDownLatch firstWriting = new CountDownLatch(1);
         CountDownLatch secondOpened = new CountDownLatch(1);
-        CountDownLatch secondChecking = new CountDownLatch(1);
-        AtomicBoolean exists = new AtomicBoolean();
+        List<String> features = Collections.synchronizedList(new ArrayList<>());
         FaceSearchDatabase db = database((method, args) -> {
-            if (method.equals("contains")) {
-                boolean snapshot = exists.get();
-                if (firstChecking.getCount() != 0) {
-                    firstChecking.countDown();
-                    try {
-                        assertTrue(secondOpened.await(5, TimeUnit.SECONDS));
-                        // Without serialization both pages would observe the same empty record.
-                        secondChecking.await(300, TimeUnit.MILLISECONDS);
-                    } catch (InterruptedException e) {
-                        throw new AssertionError(e);
-                    }
-                } else {
-                    secondChecking.countDown();
+            assertEquals("saveFeature", method);
+            assertEquals("same", args[0]);
+            if ("A".equals(args[1])) {
+                firstWriting.countDown();
+                try {
+                    assertTrue(secondOpened.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    throw new AssertionError(e);
                 }
-                return HiFaceResult.success(snapshot);
             }
-            if (method.equals("saveFeature")) {
-                exists.set(true);
-                return HiFaceResult.success(true);
-            }
-            throw new AssertionError(method);
+            features.add((String) args[1]);
+            return HiFaceResult.success(true);
         });
         ExecutorService firstWorker = Executors.newSingleThreadExecutor();
         ExecutorService secondWorker = Executors.newSingleThreadExecutor();
@@ -73,14 +78,15 @@ public final class FaceSearchStoreTest {
                 secondOpened.countDown();
                 return HiFaceResult.success(db);
             });
-            storeA.save("same", "A", "", false, first::add);
-            assertTrue(firstChecking.await(5, TimeUnit.SECONDS));
-            storeB.save("same", "B", "", false, second::add);
+            storeA.save("same", "A", "", first::add);
+            assertTrue(firstWriting.await(5, TimeUnit.SECONDS));
+            storeB.save("same", "B", "", second::add);
             firstWorker.submit(() -> {}).get(5, TimeUnit.SECONDS);
             secondWorker.submit(() -> {}).get(5, TimeUnit.SECONDS);
             drain(main);
             assertTrue(first.get(0).isSuccess());
-            assertEquals(HiFaceErrorCode.ALREADY_EXISTS, second.get(0).requireError().getCode());
+            assertTrue(second.get(0).isSuccess());
+            assertEquals(Arrays.asList("A", "B"), features);
         } finally {
             firstWorker.shutdownNow();
             secondWorker.shutdownNow();
@@ -95,7 +101,7 @@ public final class FaceSearchStoreTest {
                 () -> {
                     throw new AssertionError("Cancelled work opened database");
                 });
-        FaceSearchStore.Request<?> request = store.save("A", "feature", "group", false,
+        FaceSearchStore.Request<?> request = store.save("A", "feature", "group",
                 result -> fail("Cancelled callback"));
         request.cancel();
         // The worker has not advanced and the host still retains Request; release references immediately.
@@ -189,6 +195,27 @@ public final class FaceSearchStoreTest {
         assertTrue(summaries.get(0).stopped);
         assertEquals(0, summaries.get(0).imported);
         assertEquals(Arrays.asList("get", "close"), calls);
+    }
+
+    @Test
+    public void localPhotoLimitAndStopAreCheckedBeforeDecoding() {
+        QueuedExecutor worker = new QueuedExecutor();
+        Queue<Runnable> main = new ArrayDeque<>();
+        FaceSearchStore store = new FaceSearchStore(worker, dispatcher(main),
+                () -> HiFaceResult.success(database((method, args) -> { throw new AssertionError(method); })));
+        List<HiFaceResult<FaceSearchStore.ImportSummary>> results = new ArrayList<>();
+        store.importPhotos(Collections.nCopies(101, null), "local-test", null, value -> fail(), results::add);
+        FaceSearchStore.Request<?> batch = store.importPhotos(Collections.nCopies(100, null),
+                "local-test", null, value -> fail(), results::add);
+        batch.stop();
+        worker.drain();
+        drain(main);
+        assertEquals(2, results.size());
+        assertEquals(HiFaceErrorCode.INVALID_ARGUMENT, results.get(0).requireError().getCode());
+        assertTrue(results.get(1).requireValue().stopped);
+        assertEquals(0, results.get(1).requireValue().imported);
+        assertEquals(0, results.get(1).requireValue().failed);
+        assertReleased(batch);
     }
 
     @Test
@@ -664,10 +691,7 @@ public final class FaceSearchStoreTest {
         List<String> calls = new ArrayList<>();
         FaceSearchDatabase database = database((method, args) -> {
             calls.add(method);
-            if (method.equals("contains")) {
-                assertArrayEquals(new Object[]{"A"}, args);
-                return HiFaceResult.success(false);
-            } else if (method.equals("saveFeature")) {
+            if (method.equals("saveFeature")) {
                 assertArrayEquals(new Object[]{"A", "feature", 0L, null, "1A"}, args);
             } else {
                 assertEquals("delete", method);
@@ -678,7 +702,7 @@ public final class FaceSearchStoreTest {
         FaceSearchStore store = new FaceSearchStore(worker, dispatcher(main),
                 () -> HiFaceResult.success(database));
         List<String> delivered = new ArrayList<>();
-        store.save("A", "feature", "1A", false, result -> {
+        store.save("A", "feature", "1A", result -> {
             assertTrue(result.requireValue());
             delivered.add("save");
         });
@@ -687,7 +711,7 @@ public final class FaceSearchStoreTest {
             delivered.add("delete");
         });
         worker.drain();
-        assertEquals(Arrays.asList("contains", "saveFeature", "delete"), calls);
+        assertEquals(Arrays.asList("saveFeature", "delete"), calls);
         assertTrue(delivered.isEmpty());
         drain(main);
         assertEquals(Arrays.asList("save", "delete"), delivered);

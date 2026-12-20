@@ -59,45 +59,49 @@ bool SearchSession::detectInfraredPresence(CameraFrame& ir) {
     return result.count != 0;
 }
 
-CameraSearchScores searchScores(const Sample& sample) {
+SearchFeedback searchFeedback(const Sample& sample) {
     const auto& result = sample.search;
     const auto& ir = sample.infrared;
-    CameraSearchScores scores;
-    if (ir.has_score && std::isfinite(ir.real_score)) scores.liveness = ir.real_score;
-    if (result.face_count != 1 || ir.input_status == HIFACE_SEARCH_IR_REJECTED ||
-            result.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED) return scores;
-    const auto& face = result.faces[0];
-    if (face.has_similarity && std::isfinite(face.similarity)) scores.similarity = face.similarity;
-    // The identity and IR pass must come from the same batch.
-    if (result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND && ir.input_status == HIFACE_SEARCH_IR_PASSED &&
-            face.threshold_passed && scores.similarity && scores.liveness)
-        scores.face_id.assign(face.face_id, strnlen(face.face_id, sizeof(face.face_id)));
-    return scores;
-}
-
-SearchLightColor searchStatusColor(const Sample& sample) {
-    const auto& search = sample.search;
-    if (sample.infrared.input_status == HIFACE_SEARCH_IR_REJECTED) return SearchLightColor::red;
-    if (!searchScores(sample).face_id.empty()) return SearchLightColor::green;
-    if (search.face_count == 1 && search.faces[0].has_similarity && !search.faces[0].threshold_passed)
-        return SearchLightColor::red;
-    return SearchLightColor::blue;
-}
-
-std::string searchGuidance(const Sample& sample) {
-    const auto& result = sample.search;
-    const auto& ir = sample.infrared;
-    if (ir.input_status == HIFACE_SEARCH_IR_REJECTED) return "No match";
-    if (result.end_reason) return cameraSearchStatus(result);
-    switch (ir.input_status) {
-        case HIFACE_SEARCH_IR_MULTIPLE_FACES: return "One person at a time";
-        case HIFACE_SEARCH_IR_NO_FACE: return "No face in IR view";
-        case HIFACE_SEARCH_IR_FACE_MISMATCH: return "Move to the center";
-        case HIFACE_SEARCH_IR_FACE_TOO_SMALL: return "Move closer";
-        case HIFACE_SEARCH_IR_WAITING_PAIR:
-        case HIFACE_SEARCH_IR_STALE_PAIR: return "Waiting for RGB/IR frames";
-        default: break;
+    SearchFeedback feedback;
+    auto& scores = feedback.scores;
+    const bool passed = ir.input_status == HIFACE_SEARCH_IR_PASSED;
+    const bool rejected = ir.input_status == HIFACE_SEARCH_IR_REJECTED;
+    if ((passed || rejected) && ir.has_score && std::isfinite(ir.real_score) &&
+            ir.real_score >= 0 && ir.real_score <= 1) scores.liveness = ir.real_score;
+    if (rejected || result.end_reason == HIFACE_SEARCH_END_SPOOF_DETECTED) {
+        feedback.rejected = true;
+        feedback.guidance = "No match";
+        return feedback;
     }
-    return cameraSearchStatus(result);
+    // Never let an identity candidate or a generic match message outlive its paired IR verdict.
+    if (passed && scores.liveness && result.face_count == 1 &&
+            result.detected_count == 1 && ir.ir_detected_count == 1 && !sample.ir_only_face) {
+        const auto& face = result.faces[0];
+        if (face.has_similarity && std::isfinite(face.similarity) &&
+                face.similarity >= 0 && face.similarity <= 1) {
+            scores.similarity = face.similarity;
+            if (face.threshold_passed && result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND && face.face_id[0]) {
+                scores.face_id.assign(face.face_id, strnlen(face.face_id, sizeof(face.face_id)));
+            }
+        }
+    }
+    if (result.end_reason && (result.end_reason != HIFACE_SEARCH_END_MATCH_FOUND || !scores.face_id.empty())) {
+        feedback.guidance = cameraSearchStatus(result);
+        return feedback;
+    }
+    switch (ir.input_status) {
+        case HIFACE_SEARCH_IR_MULTIPLE_FACES: feedback.guidance = "One person at a time"; break;
+        case HIFACE_SEARCH_IR_NO_FACE: feedback.guidance = "No face in IR view"; break;
+        case HIFACE_SEARCH_IR_FACE_MISMATCH: feedback.guidance = "Move to the center"; break;
+        case HIFACE_SEARCH_IR_FACE_TOO_SMALL: feedback.guidance = "Move closer"; break;
+        case HIFACE_SEARCH_IR_WAITING_PAIR:
+        case HIFACE_SEARCH_IR_STALE_PAIR: feedback.guidance = "Waiting for RGB/IR frames"; break;
+        default:
+            if (!result.end_reason && (result.progress != HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL ||
+                    (ir.input_status == HIFACE_SEARCH_IR_NOT_EVALUATED && !ir.has_score && !sample.ir_only_face)))
+                feedback.guidance = cameraSearchStatus(result);
+            break;
+    }
+    return feedback;
 }
 }

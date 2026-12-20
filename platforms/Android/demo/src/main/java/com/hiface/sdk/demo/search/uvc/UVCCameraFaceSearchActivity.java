@@ -82,6 +82,7 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
     private UvcCameraSettings.Selection capture;
     private DualCameraConfig actualConfig;
     private TextureView preview, irPreview;
+    private final Matrix overlayTransform = new Matrix();
     private final UvcPreviewSurfaces surfaces = new UvcPreviewSurfaces();
     private InfraredDebugOverlayView irOverlay;
     private TextView diagnostics;
@@ -229,11 +230,10 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
         irOverlay = findViewById(R.id.uvcIrOverlay);
         diagnostics = findViewById(R.id.uvcDiagnostics);
         overlay = findViewById(R.id.uvcOverlay);
-        overlay.setAssociationEnabled(false); // Never associate identity and IR verdicts across samples.
+        overlay.requireInfrared();
         status = findViewById(R.id.uvcStatus);
         searchOptions = UvcSearchSettingsDialog.restore(state);
         statusUi = new UvcSearchStatusUi(findViewById(android.R.id.content), main);
-        statusUi.config(searchOptions);
         displayPolicy = new UvcSearchDisplayPolicy(getWindow());
         cameraSettings = new UvcCameraSettings(this, this::refreshDevices, this::updateDebugPreview);
     }
@@ -340,7 +340,6 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
         searchSettingsDialog = UvcSearchSettingsDialog.show(this, searchOptions, next -> {
             searchOptions = next;
             clearResults();
-            statusUi.config(next);
             if (search != null) {
                 search.setConfig(UvcSearchSettingsDialog.withInfrared(next, capture.infrared));
             }
@@ -450,7 +449,8 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
                 if (!current(epoch)) {
                     return;
                 }
-                overlay.show(frame, analysisToPreview(frame.getImageWidth(), frame.getImageHeight()));
+                overlay.show(frame, frame.getFaces().isEmpty() ? null
+                        : analysisToPreview(frame.getImageWidth(), frame.getImageHeight()));
                 renderInfrared(epoch, frame.getInfrared());
                 statusUi.frame(frame);
             }
@@ -460,9 +460,7 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
                 if (!current(epoch)) {
                     return;
                 }
-                if (progress.getStage() == FaceSearchProgress.Stage.EMPTY_GALLERY) {
-                    overlay.rejectScores();
-                }
+                overlay.infraredProgress(progress);
                 statusUi.progress(progress);
             }
 
@@ -631,14 +629,14 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
     }
 
     private Matrix analysisToPreview(int width, int height) {
-        if (width <= 0 || height <= 0) {
+        int viewWidth = preview.getWidth(), viewHeight = preview.getHeight();
+        if (width <= 0 || height <= 0 || viewWidth <= 0 || viewHeight <= 0) {
             return null;
         }
-        float scale = Math.min((float) preview.getWidth() / width, (float) preview.getHeight() / height);
-        Matrix matrix = new Matrix();
-        matrix.setScale(scale, scale);
-        matrix.postTranslate((preview.getWidth() - width * scale) / 2, (preview.getHeight() - height * scale) / 2);
-        return matrix;
+        float scale = Math.min((float) viewWidth / width, (float) viewHeight / height);
+        overlayTransform.setScale(scale, scale);
+        overlayTransform.postTranslate((viewWidth - width * scale) / 2, (viewHeight - height * scale) / 2);
+        return overlayTransform;
     }
 
     private void updatePreviewTransform() {

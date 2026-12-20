@@ -41,6 +41,7 @@ final class FaceSearchStatusUi {
     }
 
     void renderResult(String text, String caption) {
+        if (fullResult.equals(text) && matchCaption.equals(caption)) return;
         fullResult = text;
         matchCaption = caption;
         renderCaption();
@@ -50,14 +51,19 @@ final class FaceSearchStatusUi {
     //
     // 固定两行不增高，完整 ID 和诊断提示在点击后查看/复制。
     private void renderCaption() {
-        String text = !errorVisible && !matchCaption.isEmpty() ? matchCaption : !errorVisible && !fullResult.isEmpty()
-                                                                                ? fullResult.substring(0,
-                fullResult.indexOf('\n') < 0 ? fullResult.length() : fullResult.indexOf('\n'))
-                                                                                : errorVisible ? hintText :
-                                                                                  stateTitleId == R.string.search_ui_empty_title
-                                                                                  ?
-                                                                                          context.getString(
-                                                                                                  R.string.search_ui_empty_caption) : stateTitle;
+        String text = stateTitle;
+        if (errorVisible) {
+            text = hintText;
+        } else if (stateTitleId == R.string.search_ui_empty_title) {
+            text = context.getString(R.string.search_ui_empty_caption);
+        } else if (stateTitleId != R.string.search_waiting && stateTitleId != R.string.capture_status_multiple_faces) {
+            if (!matchCaption.isEmpty()) {
+                text = matchCaption;
+            } else if (!fullResult.isEmpty()) {
+                int end = fullResult.indexOf('\n');
+                text = end < 0 ? fullResult : fullResult.substring(0, end);
+            }
+        }
         text = text.replace('\r', ' ').replace('\n', ' ');
         if (!modeText.contentEquals(options.getText())) {
             options.setText(modeText);
@@ -69,7 +75,7 @@ final class FaceSearchStatusUi {
     }
 
     private void showDetails() {
-        String text = modeText + "\n" + stateTitle + "\n" + hintText
+        String text = modeText + "\n" + stateTitle + (hintText.isEmpty() ? "" : "\n" + hintText)
                 + (fullResult.isEmpty() ? "" : "\n\n" + fullResult);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(context)
                 .setMessage(text).setPositiveButton(android.R.string.ok, null).show();
@@ -135,7 +141,7 @@ final class FaceSearchStatusUi {
         // 按枚举含义映射，不依赖 ordinal 与两份资源数组保持相同顺序。
         switch (progress.getStage()) {
             case WAITING_FOR_FACE:
-                showProgress(R.string.search_waiting, R.string.search_ui_waiting_hint);
+                showProgress(R.string.search_waiting, 0);
                 break;
             case FACE_TOO_LARGE:
                 showProgress(R.string.search_ui_move_back, R.string.search_ui_large_hint);
@@ -146,11 +152,13 @@ final class FaceSearchStatusUi {
             case EMPTY_GALLERY:
                 showProgress(R.string.search_ui_empty_title, R.string.search_ui_empty_hint);
                 break;
+            // A confirmed score takes priority until the overlay clears it or it expires.
             case SUCCESS_INTERVAL:
-                showProgress(R.string.search_ui_interval_title, R.string.search_ui_interval_hint);
+                showProgress(config.getMode() == FaceSearchMode.SINGLE_FACE && progress.getDetectedCount() > 1
+                        ? R.string.capture_status_multiple_faces : R.string.search_success, 0);
                 break;
             case SEARCHING:
-                showProgress(R.string.search_searching, R.string.search_ui_searching_hint);
+                showProgress(R.string.search_searching, 0);
                 break;
         }
         if (progress.getDetectedCount() > 1) {
@@ -192,7 +200,7 @@ final class FaceSearchStatusUi {
             @ColorRes int color, boolean canRetry) {
         stateTitle = context.getString(title);
         stateTitleId = title;
-        hintText = context.getString(hint);
+        hintText = hint == 0 ? "" : context.getString(hint);
         errorVisible = color == R.color.search_error_color;
         renderCaption();
         retry.setVisibility(canRetry ? View.VISIBLE : View.GONE);

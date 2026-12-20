@@ -5,21 +5,26 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// PHPicker bridge decoding one authorized photo to upright, bounded RGBA input. Completion distinguishes
-/// cancellation (nil) from a decoded image or error; the coordinator suppresses deliveries after
-/// dismantling.
-///
-/// PHPicker 桥接层，将一张获授权照片解码为归正且尺寸受限的 RGBA；完成回调以 nil 区分取消，协调器阻止拆卸后的交付。
+/// Single-image screens decode in the picker. Library imports receive lazy loaders.
 struct FacePhotoPicker: UIViewControllerRepresentable {
     static let imageSearchMaximumPixelSize = 4_096
-    let maximumPixelSize: Int
-    // nil means user cancellation; a non-nil result carries decoded pixels or a decoding error.
-    let onCompletion: @MainActor (Result<HiFaceRGBAImage, HiFaceError>?) -> Void
+    static let libraryLimit = 100
+    typealias Loader = @MainActor (FaceSearchImportControl) async -> LibraryPhoto?
+    private enum Destination {
+        case single(Int, @MainActor (Result<HiFaceRGBAImage, HiFaceError>?) -> Void)
+        case library(@MainActor ([Loader]) -> Void)
+    }
+    private let destination: Destination
 
     init(maximumPixelSize: Int = 1_080,
          onCompletion: @escaping @MainActor (Result<HiFaceRGBAImage, HiFaceError>?) -> Void) {
-        self.maximumPixelSize = maximumPixelSize
-        self.onCompletion = onCompletion
+        destination = .single(maximumPixelSize, onCompletion)
+    }
+
+    private init(_ destination: Destination) { self.destination = destination }
+
+    static func library(_ receive: @escaping @MainActor ([Loader]) -> Void) -> FacePhotoPicker {
+        FacePhotoPicker(.library(receive))
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
@@ -27,7 +32,8 @@ struct FacePhotoPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
         configuration.filter = .images
-        configuration.selectionLimit = 1
+        if case .library = destination { configuration.selectionLimit = Self.libraryLimit }
+        else { configuration.selectionLimit = 1 }
         configuration.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = context.coordinator
@@ -65,8 +71,20 @@ struct FacePhotoPicker: UIViewControllerRepresentable {
 
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             guard !invalidated else { return }
-            guard let provider = results.first?.itemProvider else {
-                parent.onCompletion(nil)
+            switch parent.destination {
+            case .library(let receive):
+                receive(results.map { selection in
+                    { control in await FacePhotoPicker.load(selection, control: control) }
+                })
+            case let .single(size, completion):
+                decode(results.first, maximumPixelSize: size, completion: completion)
+            }
+        }
+
+        private func decode(_ selection: PHPickerResult?, maximumPixelSize: Int,
+                            completion: @escaping @MainActor (Result<HiFaceRGBAImage, HiFaceError>?) -> Void) {
+            guard let provider = selection?.itemProvider else {
+                completion(nil)
                 return
             }
             // File representation avoids copying an entire large HEIF/JPEG into Data. Decode thumbnails
@@ -74,7 +92,6 @@ struct FacePhotoPicker: UIViewControllerRepresentable {
             //
             // 文件表示避免先把大尺寸 HEIF/JPEG 整体复制进 Data；回调内同步完成缩略解码，
             // 不让系统临时 URL 逃出其有效生命周期。
-            let maximumPixelSize = parent.maximumPixelSize
             decoding = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, error in
                 let result: Result<HiFaceRGBAImage, HiFaceError>
                 if let url {
@@ -92,9 +109,26 @@ struct FacePhotoPicker: UIViewControllerRepresentable {
                     // 解码或 MainActor 交付可能晚于选择器销毁，不能覆盖后续选择或已退出的页面。
                     guard let self, !self.invalidated else { return }
                     self.decoding = nil
-                    self.parent.onCompletion(result)
+                    completion(result)
                 }
             }
+        }
+    }
+    // Keep the provider alive after the sheet closes. Its temporary URL is valid only in the callback.
+    private static func load(_ selection: PHPickerResult, control: FaceSearchImportControl) async -> LibraryPhoto? {
+        let suggestedName = selection.itemProvider.suggestedName
+        var token: UUID?
+        defer { if let token { control.unregister(token) } }
+        return await withCheckedContinuation { continuation in
+            let task = selection.itemProvider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+                guard let url, let image = try? StaticPhotoDecoder.decode(fileURL: url).get() else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: LibraryPhoto(image: image, filename: url.lastPathComponent,
+                                                            suggestedName: suggestedName))
+            }
+            token = control.register { task.cancel() }
         }
     }
 }

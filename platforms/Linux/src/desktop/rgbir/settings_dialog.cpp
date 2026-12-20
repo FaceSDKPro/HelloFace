@@ -71,6 +71,8 @@ void DemoUi::uvcSettingsDialog(const ViewState& state) {
         drawField("similarity", left, y + 210, half);
         drawField("interval_ms", left + half + 12, y + 210, content - half - 12);
         drawField("timeout_ms", left, y + 277, half);
+        if (notice_.empty())
+            wrap(left, y + 353, matchIntervalHint(), secondary_on_dark, content, 3, Font::Small);
     }
     if (!notice_.empty()) wrap(left, y + h - 89, notice_, error_on_dark, content, 2, Font::Small);
     button({left, bottom, 90, 35}, "Cancel", "uvc-settings-cancel", 0, editable);

@@ -28,7 +28,7 @@ public:
         EnrollmentDraft::validateMetadata(id, "", ""); decodeFeature(feature);
         // Keep the original enrollment time when replacing a reference.
         const auto enrolled = database_.contains(id) ? database_.get(id).updated : 0;
-        database_.save({{id, "", "", feature, enrolled}}, true);
+        database_.save({{id, "", "", feature, enrolled}});
     }
     bool remove(const std::string& raw_id) { return database_.remove(normalizeMetadata(raw_id)) != 0; }
 private:

@@ -33,11 +33,11 @@ std::vector<FormField> rgbIrSettingsFields(const RgbIrSettings& s) {
         {"ir_device", "IR camera device", s.ir_device},
         {"rgb_rotation", "RGB rotation (clockwise)", std::to_string(s.rgb_rotation)},
         {"ir_rotation", "IR rotation (clockwise)", std::to_string(s.ir_rotation)},
-        {"ir_threshold", "IR liveness threshold (0.80–0.99, default 0.90)", decimal(s.ir_threshold)},
+        {"ir_threshold", "IR threshold (0.80 to 0.99, default 0.90)", decimal(s.ir_threshold)},
         {"group", "Search group (empty = all)", s.group},
-        {"similarity", "Identity similarity (0.75–0.85)", decimal(s.similarity)},
-        {"interval_ms", "Success interval (0–3000 ms)", std::to_string(s.interval_ms)},
-        {"timeout_ms", "Round timeout (1000–3000 ms)", std::to_string(s.timeout_ms)}
+        {"similarity", "Identity similarity (0.75 to 0.85)", decimal(s.similarity)},
+        {"interval_ms", "Match interval (ms)", std::to_string(std::clamp(s.interval_ms, 200u, 5000u))},
+        {"timeout_ms", "Round timeout (1000 to 3000 ms)", std::to_string(s.timeout_ms)}
     };
 }
 
@@ -91,7 +91,8 @@ RgbIrSettings parseFields(const std::vector<FormField>& fields) {
         rgbir_max_ir_threshold, false, rgbir_ir_threshold_error));
     s.group = values.at("group");
     s.similarity = number("similarity", .75, .85, false, "Identity similarity must be between 0.75 and 0.85.");
-    s.interval_ms = number("interval_ms", 0, 3000, true, "Success interval must be a whole number from 0 to 3000 ms.");
+    const double interval = number("interval_ms", -INFINITY, INFINITY, true, "Enter a whole number of milliseconds.");
+    s.interval_ms = static_cast<uint32_t>(std::clamp(interval, 200., 5000.));
     s.timeout_ms = number("timeout_ms", 1000, 3000, true, "Round timeout must be a whole number from 1000 to 3000 ms.");
     return s;
 }

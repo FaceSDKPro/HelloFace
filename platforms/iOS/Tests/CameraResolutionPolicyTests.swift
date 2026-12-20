@@ -129,7 +129,6 @@ struct CameraResolutionPolicyTests {
         precondition(CameraZoomRanges.supported(7, in: lenses.front!) == 1.5)
         precondition(CameraZoomRanges.supported(0.5, in: lenses.front!) == 0.8)
         precondition(CameraZoomRanges.supported(0.8, in: lenses.back!) == 0.8)
-        #if !HIFACE_PUBLIC_DEMO
         let zoomSuite = "HiFaceDemo.ZoomTest.\(UUID().uuidString)"
         let zoomDefaults = UserDefaults(suiteName: zoomSuite)!
         defer { zoomDefaults.removePersistentDomain(forName: zoomSuite) }
@@ -141,7 +140,6 @@ struct CameraResolutionPolicyTests {
         zoomDefaults.set(0.2, forKey: DemoCameraSettings.zoomRatioKey)
         precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 0.5)
         precondition(DemoCameraSettings.load(defaults: zoomDefaults).prefersBackCamera)
-        #endif
 
         // Arbitrary formats, orientations, and SDK limits must never select out-of-bounds or odd-sized
         // dimensions.

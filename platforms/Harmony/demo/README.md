@@ -5,6 +5,12 @@
 
 See the [SDK API](../SDK.md) for integration requirements and API details.
 
+Open **SDK Settings** on the home screen to choose the default front or rear camera, analysis resolution, overlay mirroring and zoom. Changes are saved automatically and take effect when you reopen a camera page. Mirroring corrects overlay coordinates only. To check the available zoom range, tap the range control and grant camera access. Reset zoom to use the device default.
+
+`CameraSettingsDemo` displays the options, `CameraDemoSettingsStore` stores them and `CameraPreviewController` applies them when the camera opens. Set the match threshold, liveness and post-match interval separately on the Face Search page.
+
+During the interval, the Demo shows “Search successful” without a countdown. The box turns gray when the previous score expires. When the face leaves the frame, the Demo clears the identity and score and asks the user to face the camera. Liveness rejection, multiple faces in single-face mode and camera errors take priority.
+
 In **Face Recognition**, **Action liveness** defaults to **Blink** and **Nod** for both 1:1 verification and **Liveness Only**. You can turn it off or select other actions.
 
 Camera verification and standalone liveness use system text-to-speech for face-position and action prompts. The Demo supplies English (`en-US`) and Chinese (`zh-CN`) prompts, and playback depends on a matching voice on the device. Repeated prompt text leaves playback uninterrupted. A new prompt replaces it. The camera guidance stays visible throughout.
@@ -25,10 +31,27 @@ In Face Recognition, select actions and set **Passive liveness** for 1:1 verific
 | Camera | [CameraPreviewController](src/main/ets/camera/CameraPreviewController.ets) |
 | Camera flows | [RealtimeCameraDemo](src/main/ets/pages/RealtimeCameraDemo.ets) |
 | Face library | [FaceSearchLibraryDemo](src/main/ets/search/FaceSearchLibraryDemo.ets) |
+| Import and metadata | [FaceSearchDemoImporter](src/main/ets/search/FaceSearchDemoImporter.ets) |
 
 ## Demo data
 
-`features_10000.json` provides 10,000 offline features; `images_1000.json` provides 1,000 online image URLs. They are excluded from the `hiface` HAR.
+`features_10000.json` provides 10,000 offline features; `images_200.json` provides 200 online image URLs. They are excluded from the `hiface` HAR.
+
+The bundled samples omit `extra`. In a custom manifest, each object in `entries` can include an employee ID (`"extra": "staff-001"`) or a nickname (`"extra": "Lin"`).
+
+To import an employee ID and a nickname together, escape the quotes inside the JSON string, as in `"extra": "{\"staffId\":\"staff-001\",\"nickname\":\"Lin\"}"`. The decoded `extra` string must fit in 1024 UTF-8 bytes and contain no NUL. This example uses 40 bytes.
+
+In `FaceSearchDemoImporter`, `importFeatures` and `importImages` pass this field through when importing features and images, respectively. Omitting `extra` or passing `null` preserves an existing value and defaults to an empty string for new records. Use `""` to clear it.
+
+Confirming a search enrollment saves the feature and group directly. The form takes only a Face ID and group. Updating an existing ID clears its previous tag and preserves `extra`.
+
+The face library menu offers three actions. All three update records with matching Face IDs.
+
+1. **Import Local Face Photos** lets you select 1–100 photos. The Demo processes them on the device, saves the largest face and its thumbnail, and skips unreadable photos and photos without a face.
+2. **Import Face Feature Encodings** imports 10,000 bundled features offline.
+3. **Import Online Face Photos** downloads 200 images after confirmation. The Demo extracts features on the device and saves up to 100 successful entries per batch.
+
+Local Face IDs combine the folder name and the filename without its final extension. For example, `Team/Alex.front.jpg` becomes `Team_Alex.front`. The picker does not provide the original folder. You can enter one folder name for the batch. With no folder name, the ID is the filename without its final extension. To keep identically named photos separate, import them in batches with different folder names.
 
 Back during import offers continue or stop. Stop saves completed data and reports saved/failed counts. Failed images are skipped; database errors keep previously saved data.
 

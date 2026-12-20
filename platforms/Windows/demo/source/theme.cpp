@@ -292,6 +292,7 @@ Theme::Theme() {
     home_background=CreateSolidBrush(home_colors::background); setDpi(96);
 }
 Theme::~Theme() {
+    for (auto pen : {detection_box,search_pending,search_passed,search_rejected}) DeleteObject(pen);
     for (auto font : {body,title,small,result,parameter_title,recognition,enrollment,guide_prompt,small_bold}) DeleteObject(font);
     DeleteObject(background); DeleteObject(surface); DeleteObject(home_background);
     Gdiplus::GdiplusShutdown(graphics_token);
@@ -300,6 +301,11 @@ int Theme::px(int value) const { return MulDiv(value,int(dpi),96); }
 void Theme::setDpi(UINT value) {
     paint_buffer.reset();
     dpi=value;
+    for (auto pen : {detection_box,search_pending,search_passed,search_rejected}) DeleteObject(pen);
+    detection_box=CreatePen(PS_SOLID,px(2),RGB(156,39,176));
+    search_pending=CreatePen(PS_SOLID,px(2),RGB(174,184,198));
+    search_passed=CreatePen(PS_SOLID,px(2),RGB(40,220,90));
+    search_rejected=CreatePen(PS_SOLID,px(2),RGB(255,120,120));
     for (auto font : {body,title,small,result,parameter_title,recognition,enrollment,guide_prompt,small_bold}) DeleteObject(font);
     const bool chinese=uiLanguage()==UiLanguage::Chinese;
     auto font=[&](int size,int weight){return CreateFontW(-px(size),0,0,0,weight,FALSE,FALSE,FALSE,

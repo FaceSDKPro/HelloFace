@@ -1,6 +1,7 @@
 #pragma once
 #include "types.h"
 #include <functional>
+#include <optional>
 #include <unordered_map>
 namespace hiface_demo {
 // Worker-owned filtered gallery list, separate from edit-form selection. Track database offset
@@ -37,37 +38,36 @@ private:
 // 数据集导入报告的处理数/总输入数、已提交数、失败数及平滑停止状态。
 enum class ImportPhase { Reading, Validating, Saving, Finished };
 struct ImportProgress {
-    size_t processed = 0, total = 0, saved = 0, failed = 0, skipped = 0;
+    size_t processed = 0, total = 0, saved = 0, failed = 0;
     size_t bytes = 0, total_bytes = 0;
-    // First failed entry is 1-based within entries[], not a physical JSON line.
+    // One-based position in the input list.
     size_t first_failed_row = 0;
     std::string first_error;
     ImportPhase phase = ImportPhase::Reading;
     bool stopped = false;
+    void failRow(size_t row, const char* reason) {
+        ++failed;
+        if (!first_failed_row || row < first_failed_row) { first_failed_row = row; first_error = reason; }
+    }
 };
-// The CLI retains its overwrite default; the GUI passes the user's explicit choice.
-struct ImportOptions { bool overwrite = true; };
 using ImportCallback = std::function<bool(const ImportProgress&)>;
 using ImportSavedCallback = std::function<void(const std::string&)>;
 struct ImageImportEntry {
     std::string id, group, tag, url;
     int64_t updated = 0;
+    std::optional<std::string> extra{};
 };
 // Validate the complete URL manifest before any download/write. Import only after explicit UI consent;
 // extraction stays outside the database transaction and cancellation never admits a later image.
 std::vector<ImageImportEntry> readImageDataset(const std::filesystem::path& file);
 ImportProgress importImageDataset(Gallery& database, const std::filesystem::path& file,
     const std::function<std::string(const std::string&)>& extract,
-    const ImportCallback& progress = {}, const ImportSavedCallback& saved = {}, ImportOptions options = {});
-// Validate the complete HF1 envelope before writing. Core atomically validates/saves batches of 256;
-// rejected invalid/duplicate rows are isolated without dropping the other rows. The caller explicitly
-// chooses overwrite or keep-existing. Returning false cancels preparation without writes, or flushes
-// only the accepted tail during saving. Saved counts and callbacks refer to committed entries.
-//
-// 写库前校验完整 HF1 外层格式，Core 每批原子校验/保存 256 条，仅隔离坏行/重复项，不丢弃其他有效行。
-// 调用方明确选择覆盖或保留已有记录。progress 返回 false 时准备阶段不写库，保存阶段只提交已接受的尾批；成功数与回调均对应已提交记录。
+    const ImportCallback& progress = {}, const ImportSavedCallback& saved = {});
+// Commit up to 256 records at a time. The last input for each ID wins.
+// An error aborts the current batch. Callbacks only report committed rows.
+// Stopping during import commits the accepted tail before returning.
 ImportProgress importDataset(Gallery& database, const std::filesystem::path& file,
-    const ImportCallback& progress = {}, const ImportSavedCallback& saved = {}, ImportOptions options = {});
+    const ImportCallback& progress = {}, const ImportSavedCallback& saved = {});
 // Export the filtered gallery to a sibling temporary file, verify the row count, and replace the
 // destination only after a complete write. Serialize writers during export; a changed row count fails
 // without committing the temporary file.

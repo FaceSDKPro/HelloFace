@@ -80,7 +80,9 @@ public:
 private:
     static constexpr uint32_t text_on_dark = 0xffffff, secondary_on_dark = 0xc5c8cc;
     static constexpr uint32_t error_on_dark = 0xff7777;
-    void text(int x, int y, std::string value, uint32_t color, int max_width, Font font = Font::Body, bool centered = false);
+    static const char* matchIntervalHint();
+    void text(int x, int y, std::string value, uint32_t color, int max_width, Font font = Font::Body,
+              bool centered = false, int measured = -1);
     int wrap(int x, int y, const std::string& value, uint32_t color, int width, int max_lines = 2, Font font = Font::Body, bool bottom_center = false);
     void card(Rect rect);
     void button(Rect rect, const std::string& label, const std::string& action, int style = 0, bool enabled = true, Font font = Font::Body);
@@ -92,7 +94,8 @@ private:
         double scale;
     };
     static ImageFit fitImage(Rect frame, int width, int height, bool fill = false, Rect guide = {});
-    void picture(Rect rect, const Image* image, const CameraFrame* camera, bool mirror, const std::vector<Box>& boxes, bool fill = false, Rect guide = {});
+    void picture(Rect rect, const Image* image, const CameraFrame* camera, bool mirror,
+                 const std::vector<Box>& boxes, bool fill = false, Rect guide = {}, double box_scale = 1.0);
     void empty(Rect rect, const std::string& title, const std::string& hint);
     void home(const ViewState& state, Rect body);
     void recognition(const ViewState& state, Rect bounds);
@@ -133,7 +136,7 @@ private:
     void searchResults(const ViewState& state, Rect panel);
     void drawSearchResults(Rect panel, const char* mode, std::string summary, bool red,
                            Font mode_font = Font::Caption);
-    void drawSearchScores(Rect panel, const char* mode, CameraSearchScores scores,
+    void drawSearchScores(Rect panel, const char* mode, const CameraSearchScores& scores,
                           float similarity_threshold, std::optional<float> liveness_threshold,
                           Font mode_font = Font::Caption);
     void photos(const ViewState& state, Rect body);
@@ -186,7 +189,7 @@ private:
     std::vector<Command> commands_;
     std::map<std::string, std::string> values_;
     // selected_task_ is the camera action code to send when the user starts the current task.
-    std::string page_ = "home", settings_tab_ = "detection", library_tab_ = "people", selected_task_ = "S";
+    std::string page_ = "home", settings_tab_ = "detection", selected_task_ = "S";
     std::vector<std::string> page_history_;
     std::string focused_, keyboard_focus_, notice_, invalid_field_;
     std::string navigation_press_;
@@ -199,6 +202,10 @@ private:
     // Keep the inline result and the launched Face ID separate from the worker's live preview.
     std::optional<FaceFlowInlineResult> recognition_result_;
     std::string verification_face_id_;
+    // The preview can repaint many times before a score or its display mode changes.
+    CameraSearchScores caption_scores_;
+    std::string score_caption_;
+    bool caption_liveness_ = false, caption_chinese_ = false;
     std::string home_focus_;
     std::string observed_device_;
     int gallery_rows_ = 10;
@@ -217,7 +224,7 @@ private:
     // Last save and flow-completion events consumed by the UI.
     uint64_t saved_capture_generation_ = 0, flow_result_generation_ = 0;
     int reference_offset_ = 0;
-    bool result_dialog_ = false, replacement_declined_ = false;
+    bool result_dialog_ = false;
     bool sdk_advanced_ = false;
     bool camera_device_list_open_ = false;
     Rect settings_viewport_;
@@ -261,5 +268,6 @@ private:
     std::string confirm_title_, confirm_message_, browser_target_, browser_directory_;
     int browser_offset_ = 0, browser_rows_ = 8;
     std::vector<std::filesystem::directory_entry> browser_entries_;
+    std::vector<std::string> selected_photos_;
 };
 }

@@ -16,14 +16,14 @@ struct FaceSearchView: View {
     var body: some View {
         let canDim = model.cameraReady && model.phase == .running && !model.isSwitchingCamera
             && !showsSearchSettings && !showsResultDetails
-            && model.searchDetectedCount == 0 && !model.searchOverlay.hasVisibleFaces
+            && model.searchDetectedCount == 0 && !model.searchCard.hasVisibleFaces
         VStack(spacing: 0) {
             DemoCameraControls(model: model, onClose: onClose,
                                onSwitchCamera: model.switchCamera,
                                onSearchSettings: { showsSearchSettings = true })
             CameraPreview.viewfinder(for: model) {
                 ZStack(alignment: .bottomLeading) {
-                    FaceSearchOverlayView(overlay: model.searchOverlay, mirrored: model.overlayMirrored)
+                    FaceSearchOverlayView(display: model.searchOverlay, mirrored: model.overlayMirrored)
                     if model.searchDetectedCount > 1 {
                         Text(model.searchConfiguration.mode == .singleFace
                              ? DemoL10n.text("检测到 {0} 人 · 优先识别最大脸", [String(describing: model.searchDetectedCount)])
@@ -114,17 +114,14 @@ struct FaceSearchView: View {
     }
 
     private var resultCaption: String {
-        let results = model.searchOverlay.confirmedResults
-        let best = model.searchOverlay.bestScoreCaption(includeLiveness: model.searchConfiguration.needsLiveness)
-        let value = model.phase != .failed && model.cameraNotice == nil && !results.isEmpty
-            ? best ?? results.map(\.title).joined(separator: " · ")
-            : model.cameraNotice ?? model.detail ?? model.status
+        let caption = model.phase == .failed ? nil : model.searchCard.caption
+        let value = model.cameraNotice ?? caption ?? model.detail ?? model.status
         return value.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
     }
 
     private var fullDetails: String {
         ([model.searchOptions, model.status, model.cameraNotice ?? model.detail ?? ""]
-            + model.searchOverlay.confirmedResults.map { $0.title + "\n" + $0.details }).joined(separator: "\n")
+            + model.searchCard.results.map { $0.title + "\n" + $0.details }).joined(separator: "\n")
     }
 
 }

@@ -30,6 +30,17 @@ struct Box {
 };
 std::vector<Box> detectionBoxes(const HiFaceFaceV1* faces, uint32_t count);
 std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool completed = true, bool multi_search = false);
+namespace rgbir {
+struct SearchFeedback;
+std::vector<Box> pairedBoxes(const HiFaceSearchCameraResultV1& result, const SearchFeedback& feedback);
+}
+
+// One completed RGB batch supplies all displayed scores. Detection-only frames can move their boxes.
+struct SearchOverlay {
+    int64_t score_until_ms = 0, last_frame_ms = -1;
+    uint32_t width = 0, height = 0;
+    const char* update(std::vector<Box>& boxes, const HiFaceSearchCameraResultV1& result, bool multi, int64_t now);
+};
 
 struct RecognitionResult {
     HiFaceFlowOutcomeV1 outcome;
@@ -75,13 +86,8 @@ public:
     // 应用本轮活体或验证选项，不持久化相机设置。
     void applyFaceFlowOptions(const DemoSettings& settings);
     const DemoSettings& settings() const { return settings_; }
-    void setEnrollment(const std::string& id, const std::string& group, const std::string& tag);
-    // Persist only the currently staged, user-confirmed sample to its selected store. overwrite authorizes
-    // a confirmed search-library replacement; an SDK capture callback alone must never call this
-    // implicitly.
-    //
-    // 仅将当前待确认且经用户确认的样本保存到对应库；overwrite 用于已确认的搜索库覆盖，不能仅因收到 SDK 采集回调就隐式调用。
-    void confirmEnrollment(const std::string& id, const std::string& group, const std::string& tag, bool overwrite = false);
+    // Save only the sample confirmed by the user. Matching IDs are replaced.
+    void confirmEnrollment(const std::string& id, const std::string& group, const std::string& tag);
     bool pendingEnrollment() const { return enrollment_.pending(); }
     uint64_t enrollmentGeneration() const { return enrollment_generation_; }
     char pendingCaptureKind() const { return pending_capture_kind_; }
@@ -118,8 +124,9 @@ public:
     void updateEntry(const std::string& id, const std::string& group, const std::string& tag);
     void selectReference(const std::string& id);
     void clearReference();
-    void exportGallery(const std::string& path, const std::string& group, const std::string& tag);
-    void startImport(const std::string& path, bool images, const std::string& group);
+    static constexpr size_t localPhotoLimit = 100;
+    void startImport(const std::string& path, const std::string& kind, std::vector<std::string> photos = {});
+    std::string imported_photo_id;
     // Process a bounded portion of the current import, updating processed/saved/failed counts. The worker
     // returns to its command queue between steps so cancellation is observable during large imports.
     //
@@ -137,6 +144,7 @@ public:
     char mode() const { return mode_; }
     std::string status = "Ready. Look at the camera.";
     std::shared_ptr<const SearchFrameImage> search_frame_image;
+    SearchOverlay search_overlay;
     std::vector<Box> boxes;
     double inference_ms = 0;
     uint64_t gallery_count = 0;
@@ -148,7 +156,7 @@ public:
     std::vector<GalleryEntry> image_matches;
     std::string reference_id;
     std::vector<GalleryEntry> captured_faces;
-    std::string duplicate_enrollment_id, result_title;
+    std::string result_title;
     std::optional<RecognitionResult> recognition_result;
     std::shared_ptr<const Image> result_frame; // Optional RGBA view for verification/liveness cards.
     // All guided flows expose the same Core JPEG; empty/zero means no image for this result.
@@ -190,17 +198,15 @@ private:
     char mode_ = 'D';
     bool recording_ = false;
     DemoSettings settings_;
-    std::string enrollment_id_, enrollment_group_, enrollment_tag_;
     EnrollmentDraft enrollment_;
     uint64_t enrollment_generation_ = 0; // The UI uses this to show each new draft once.
     char pending_capture_kind_ = 0; // 'C' is 1:1 reference, 'E' is search enrollment, 0 is idle.
     bool result_pending_ = false;
     // Features stay on the workflow thread; UI snapshots receive only previews and comparison scores.
     Feature comparison_first_feature_{}, comparison_second_feature_{};
-    bool importing_ = false, importing_images_ = false;
-    std::string import_group_;
+    bool importing_ = false;
     std::vector<GalleryEntry> import_entries_;
-    std::vector<std::filesystem::path> import_images_;
+    std::vector<std::string> import_photos_;
 };
 int64_t monotonicMilliseconds();
 }

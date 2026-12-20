@@ -482,8 +482,9 @@ export struct RealtimeCameraDemo {
           .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
       }.height(28).width('100%')
       Row({ space: 6 }) {
-        Text(this.searchMatchCaption.length > 0 ? this.searchMatchCaption :
-          this.searchResultText.length > 0 ? this.searchResultText.split('\n')[0] : `${this.guideState} · ${this.resultState}`)
+        Text(this.cameraFailed ? this.cameraError : this.searchMatchCaption.length > 0 ? this.searchMatchCaption :
+          this.searchResultText.length > 0 ? this.searchResultText.split('\n')[0] :
+            this.resultState.length > 0 ? `${this.guideState} · ${this.resultState}` : this.guideState)
           .fontSize(18).fontWeight(FontWeight.Medium).fontColor(DemoTheme.textOnDark).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
           .onClick(() => {
@@ -672,6 +673,7 @@ export struct RealtimeCameraDemo {
         this.cameraReady = false;
         this.cameraFailed = true;
         this.cameraError = message;
+        if (this.isSearchMode()) this.guideState = DemoL10n.text("连续搜索已暂停");
         if (!this.resultVisible && !this.captureAwaitingConfirmation) this.resultState = message;
         this.cancelFlow();
         this.resetRealtimeState();
@@ -950,9 +952,6 @@ export struct RealtimeCameraDemo {
     if (actions === undefined) {
       return;
     }
-    // The FaceVerificationConfig constructor ends with resultEncryption and recordVideo. Use either or both.
-    // Create FaceResultEncryption with a backend-issued sessionId and encryptionKey. site is reserved
-    // and currently requires a non-empty UTF-8 placeholder such as "reserved".
     const config = FaceVerificationFlow.config(referenceFeature, actions, this.flowSilentLiveness, this.flowRecordVideo);
     await this.awaitFlowStart(
       () => this.sdk.verification().startCameraVerification(config,
@@ -975,9 +974,6 @@ export struct RealtimeCameraDemo {
     if (actions === undefined) {
       return;
     }
-    // The FaceLivenessConfig constructor ends with resultEncryption and recordVideo. Use either or both.
-    // Create FaceResultEncryption with a backend-issued sessionId and encryptionKey. site is reserved
-    // and currently requires a non-empty UTF-8 placeholder such as "reserved".
     const config = FaceLivenessFlow.config(actions, this.flowRecordVideo);
     await this.awaitFlowStart(
       () => this.sdk.liveness().startCameraLiveness(config,
@@ -1045,7 +1041,7 @@ export struct RealtimeCameraDemo {
       this.lastSearchError = undefined;
       this.cameraController?.resumeAnalysis();
       this.guideState = DemoL10n.text("请正对镜头");
-      this.resultState = DemoL10n.text("入镜即识别");
+      this.resultState = '';
     } catch (error) {
       if (this.visible && generation === this.flowGeneration && this.currentMode === realtimeMode) {
         this.flowBusy = false;
@@ -1079,7 +1075,7 @@ export struct RealtimeCameraDemo {
   private onSearchProgress(progress: FaceSearchProgress, generation: number): void {
     if (!this.visible || generation !== this.flowGeneration) return;
     this.searchScreenPresentation.updateFacePresence(progress.detectedCount > 0);
-    this.searchRetryVisible = false;
+    if (this.searchRetryVisible) this.searchRetryVisible = false;
     let overlayChanged: boolean = this.searchOverlayState.setAssociationEnabled(
       this.currentMode === RealtimeMode.SEARCH_MULTI || progress.detectedCount <= 1);
     if (progress.stage === FaceSearchStage.EMPTY_GALLERY) {
@@ -1087,15 +1083,17 @@ export struct RealtimeCameraDemo {
     }
     if (this.detectedPeople !== progress.detectedCount) this.detectedPeople = progress.detectedCount;
     if (this.searchedPeople !== progress.selectedCount) this.searchedPeople = progress.selectedCount;
-    this.guideState = FaceSearchStatusUi.progressTitle(progress);
-    this.resultState = FaceSearchStatusUi.progressDetail(progress);
+    const title: string = FaceSearchStatusUi.progressTitle(progress, this.currentMode === RealtimeMode.SEARCH_MULTI);
+    const detail: string = FaceSearchStatusUi.progressDetail(progress);
+    if (this.guideState !== title) this.guideState = title;
+    if (this.resultState !== detail) this.resultState = detail;
     this.scheduleSearchOverlayExpiry();
     if (overlayChanged) this.drawOverlay();
   }
 
   private onSearchResult(result: FaceSearchResult, generation: number): void {
     if (!this.visible || generation !== this.flowGeneration) return;
-    this.searchRetryVisible = false;
+    if (this.searchRetryVisible) this.searchRetryVisible = false;
     const overlayChanged: boolean = this.searchOverlayState.complete(result, this.monotonicMillis());
     this.scheduleSearchOverlayExpiry();
     if (overlayChanged) this.drawOverlay();
@@ -1373,66 +1371,17 @@ export struct RealtimeCameraDemo {
     const feature: string | undefined = this.pendingReferenceFeature;
     const faceId: string = this.cameraEnrollmentFaceId.trim();
     if (feature === undefined || faceId.length === 0 || this.libraryBusy) return;
-    const tag: string = '';
     const group: string = this.cameraEnrollmentGroup.trim();
     const generation: number = ++this.libraryGeneration;
     this.libraryBusy = true;
-    this.enrollmentError = DemoL10n.text("正在检查搜索库中的 faceId…");
+    this.enrollmentError = DemoL10n.text("正在保存…");
+    let photo: FacePhoto | undefined;
     try {
       const database: FaceSearchDatabase | undefined = await this.enrollmentDatabase(generation);
       if (database === undefined || !this.isCurrentLibraryTask(generation)) return;
-      const existing = await database.get(faceId);
-      if (!this.isCurrentLibraryTask(generation)) return;
-      if (existing.isSuccess()) {
-        this.libraryBusy = false;
-        this.confirmCameraEnrollmentOverwrite(database, faceId, feature, existing.requireValue().tag, group, generation);
-        return;
-      }
-      if (existing.requireError().code !== HiFaceErrorCode.NOT_FOUND) {
-        this.enrollmentError = DemoL10n.text("检查失败：{0}", [String(DemoErrorUi.describe(existing.requireError()))]);
-        return;
-      }
-      this.libraryBusy = false;
-      await this.persistCameraEnrollment(database, faceId, feature, tag, group, false, generation);
-    } catch (error) {
-      if (this.isCurrentLibraryTask(generation)) this.enrollmentError = DemoL10n.text("保存失败：{0}", [String(error)]);
-    } finally {
-      if (this.isCurrentLibraryTask(generation)) this.libraryBusy = false;
-    }
-  }
-
-  private confirmCameraEnrollmentOverwrite(database: FaceSearchDatabase, faceId: string,
-    feature: string, tag: string, group: string, generation: number): void {
-    this.getUIContext().showAlertDialog({
-      title: DemoL10n.text("覆盖搜索库记录？"),
-      message: DemoL10n.text("Face ID “{0}” 已存在，替换为本次采集？", [String(faceId)]),
-      primaryButton: {
-        value: DemoL10n.text("覆盖"),
-        fontColor: DemoTheme.contentError,
-        action: (): void => {
-          this.persistCameraEnrollment(database, faceId, feature, tag, group, true, generation);
-        }
-      },
-      secondaryButton: {
-        value: DemoL10n.text("取消"),
-        action: (): void => {
-          if (this.isCurrentLibraryTask(generation)) this.enrollmentError = DemoL10n.text("已取消覆盖");
-        }
-      }
-    });
-  }
-
-  private async persistCameraEnrollment(database: FaceSearchDatabase, faceId: string,
-    feature: string, tag: string, group: string, overwrite: boolean,
-    generation: number): Promise<void> {
-    if (!this.isCurrentLibraryTask(generation) || this.libraryBusy) return;
-    this.libraryBusy = true;
-    this.enrollmentError = overwrite ? DemoL10n.text("正在覆盖搜索库记录…") : DemoL10n.text("正在新增搜索库记录…");
-    const photo: FacePhoto | undefined = FacePhotoStore.capture(this.capturedFace);
-    const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    try {
-      const saved: HiFaceResult<boolean> =
-        await database.saveFeature(faceId, feature, Date.now(), tag, group);
+      photo = FacePhotoStore.capture(this.capturedFace);
+      const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const saved: HiFaceResult<boolean> = await database.saveFeature(faceId, feature, Date.now(), '', group);
       if (saved.isSuccess()) await FacePhotoStore.save(context, faceId, photo);
       if (!this.isCurrentLibraryTask(generation)) return;
       if (saved.isSuccess()) {
@@ -1837,12 +1786,19 @@ export struct RealtimeCameraDemo {
     // Expiry and result text must use the same paint time, including delayed UI frames.
     //
     // 到期判断与结果文案使用同一绘制时刻，UI 帧延迟时也同步清除过期身份与评分。
-    if (searching) this.searchOverlayState.expire(now);
-    const resultText: string = searching ? this.searchOverlayState.resultText() : '';
-    if (this.searchResultText !== resultText) this.searchResultText = resultText;
-    const caption: string = searching ? this.searchOverlayState.bestScoreCaption(
-      this.currentMode !== RealtimeMode.SEARCH_MULTI && this.searchConfiguration.needsLiveness) : '';
-    if (this.searchMatchCaption !== caption) this.searchMatchCaption = caption;
+    if (searching) {
+      this.searchOverlayState.expire(now);
+      const live: boolean = this.currentMode !== RealtimeMode.SEARCH_MULTI && this.searchConfiguration.needsLiveness;
+      if (this.searchOverlayState.consumeResultChange(live)) {
+        const resultText: string = this.searchOverlayState.resultText();
+        const caption: string = this.searchOverlayState.bestScoreCaption(live);
+        if (this.searchResultText !== resultText) this.searchResultText = resultText;
+        if (this.searchMatchCaption !== caption) this.searchMatchCaption = caption;
+      }
+    } else {
+      if (this.searchResultText.length > 0) this.searchResultText = '';
+      if (this.searchMatchCaption.length > 0) this.searchMatchCaption = '';
+    }
     if (this.previewWidth <= 0 || this.previewHeight <= 0) return;
     const context: CanvasRenderingContext2D = this.canvasContext;
     if (this.isGuidedMode()) {
@@ -1858,9 +1814,9 @@ export struct RealtimeCameraDemo {
       const detection: FaceDetectionResult | undefined = this.lastDetection;
       if (detection === undefined || detection.imageWidth <= 0 || detection.imageHeight <= 0) return;
       FaceDetectionOverlay.draw(context, detection, width, height, this.shouldMirrorCoordinates());
-    } else if (this.isSearchMode()) {
+    } else if (searching) {
       FaceSearchOverlay.draw(context, this.searchOverlayState, width, height,
-        this.shouldMirrorCoordinates(), now);
+        this.shouldMirrorCoordinates());
     }
   }
 

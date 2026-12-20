@@ -19,13 +19,15 @@ public final class FaceSearchOverlayStateTest {
         String id = new String(new char[900]).replace('\0', 'X') + "-END";
         FaceSearchFrame matched = frame(1, face(20, .98f, id));
         state.accept(matched, 0);
+        assertFalse(state.consumeResultChange());
         assertEquals("", state.resultText());
         state.complete(new FaceSearchResult(FaceSearchResult.EndReason.MATCH_FOUND, 0f, matched), 100);
+        assertTrue(state.consumeResultChange());
         assertTrue(state.resultText().contains("Face ID: " + id));
         assertTrue(state.resultText().contains("0.000"));
         assertEquals(Float.valueOf(0f), state.livenessScore());
         assertEquals("XXXXXXXX=0.98, Liveness=0.00", state.bestMatchCaption(true));
-        assertEquals(state.bestMatchCaption(true), state.caption(0));
+        assertSame(state.bestMatchCaption(true), state.caption(0));
         assertEquals("XXXXXXXX=0.98", state.bestMatchCaption(false));
         for (String[] example : new String[][]{
                 {"八字编号测试甲乙", "八字编号测试甲乙"},
@@ -34,6 +36,8 @@ public final class FaceSearchOverlayStateTest {
             assertEquals(example[1] + "=0.98, Liveness=0.00", SearchUi.matchCaption(example[0], .98f, 0f));
         }
         show(state, frame(2), 200);
+        assertTrue(state.consumeResultChange());
+        assertFalse(state.consumeResultChange());
         assertEquals("", state.resultText());
         assertNull(state.livenessScore());
         assertEquals("", state.bestMatchCaption(true));
@@ -388,15 +392,21 @@ public final class FaceSearchOverlayStateTest {
     public void evenSubpixelMovementUsesLatestBoundsAndDoesNotRenewTheScore() {
         FaceSearchOverlayState state = newState();
         show(state, frame(1, face(20, .9f, "A")), 0);
+        assertTrue(state.consumeResultChange());
         for (int i = 1; i <= 30; i++) {
             FaceSearchFrame moving = frame(1 + i, face(20 + i * .1f, null, null));
             show(state, moving, i * 33);
+            assertFalse(state.consumeResultChange());
             assertSame(moving, state.frame());
             assertEquals("A", state.score(0).getFaceId());
+            assertEquals("A=0.90", state.bestScoreCaption(false, "MaxSim"));
             assertEquals(1000, state.expiresAt());
         }
         state.expire(1000);
+        assertTrue(state.consumeResultChange());
+        assertFalse(state.consumeResultChange());
         assertNull(state.score(0));
+        assertEquals("", state.bestScoreCaption(false, "MaxSim"));
         assertNotNull(state.frame());
     }
 

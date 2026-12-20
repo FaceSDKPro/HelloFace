@@ -2,6 +2,7 @@ import { DemoL10n } from '../ui/DemoL10n';
 import { DemoTheme } from '../ui/DemoTheme';
 import { DemoPageHeader } from '../ui/DemoPageHeader';
 import { common } from '@kit.AbilityKit';
+import { CameraPreviewController, CameraZoomRange, CameraZoomRanges } from './CameraPreviewController';
 import {
   CAMERA_RESOLUTION_PRESETS, CameraAnalysisResolution, CameraDemoSettings, CameraDemoSettingsStore,
   CameraResolutionPreset, cameraResolutionLabel
@@ -21,6 +22,11 @@ export struct CameraSettingsDemo {
   @State private saveState: string = DemoL10n.text("正在读取设置…");
   @State private zoomRatio: number = 0;
   @State private prefersBackCamera: boolean = false;
+  @State private zoomRanges: CameraZoomRanges | undefined = undefined;
+  @State private zoomLoading: boolean = false;
+  @State private zoomReadFailed: boolean = false;
+  private zoomRequest: number = 0;
+  private zoomEdited: boolean = false;
   private visible: boolean = false;
   private lifecycleGeneration: number = 0;
   private savePending: boolean = false;
@@ -36,6 +42,7 @@ export struct CameraSettingsDemo {
   }
 
   aboutToDisappear(): void {
+    this.saveZoomEdit();
     this.visible = false;
     this.lifecycleGeneration += 1;
   }
@@ -46,6 +53,15 @@ export struct CameraSettingsDemo {
 
       Scroll() {
         Column({ space: 18 }) {
+          Column({ space: 8 }) {
+            Text(DemoL10n.text("默认摄像头"))
+              .fontSize(17).fontWeight(FontWeight.Bold).fontColor(DemoTheme.contentText).width('100%')
+            Row({ space: 8 }) {
+              this.DefaultCameraOption(false, DemoL10n.text("前置"))
+              this.DefaultCameraOption(true, DemoL10n.text("后置"))
+            }.width('100%')
+          }
+          .padding(20).backgroundColor('#FFFFFF').borderRadius(16).width('100%')
 
           Column({ space: 12 }) {
             Text(DemoL10n.text("分析分辨率"))
@@ -91,6 +107,7 @@ export struct CameraSettingsDemo {
           .borderRadius(16)
           .width('100%')
 
+          this.ZoomControl();
 
           Text(this.saveState)
             .fontSize(13)
@@ -142,6 +159,7 @@ export struct CameraSettingsDemo {
       this.mirrorCoordinates = settings.mirrorCoordinates;
       this.zoomRatio = settings.zoomRatio;
       this.prefersBackCamera = settings.prefersBackCamera;
+      this.loadZoomRange(false);
       this.saveState = DemoL10n.text("已加载 · {0} · 坐标校正{1}", [String(settings.resolutionLabel()), String(settings.mirrorCoordinates ? DemoL10n.text("开") : DemoL10n.text("关"))]);
     } catch (error) {
       if (this.visible && generation === this.lifecycleGeneration) {
@@ -160,6 +178,7 @@ export struct CameraSettingsDemo {
     }
     this.resolution = value;
     this.requestSave();
+    this.loadZoomRange(false);
   }
 
   private setMirrorCoordinates(enabled: boolean): void {
@@ -170,6 +189,136 @@ export struct CameraSettingsDemo {
     this.requestSave();
   }
 
+  @Builder
+  private DefaultCameraOption(back: boolean, label: string) {
+    Row({ space: 8 }) {
+      Radio({ value: back ? 'back' : 'front', group: 'default-camera' })
+        .checked(this.prefersBackCamera === back)
+        .radioStyle({ checkedBackgroundColor: DemoTheme.contentAccent })
+        .accessibilityText(label)
+        .onChange((checked: boolean): void => { if (checked) this.setDefaultCamera(back); })
+      Text(label).fontSize(15).fontColor(DemoTheme.contentText).layoutWeight(1)
+    }.layoutWeight(1).constraintSize({ minHeight: 48 })
+      .enabled(!this.loading).onClick((): void => this.setDefaultCamera(back))
+  }
+
+  private setDefaultCamera(back: boolean): void {
+    if (this.loading || this.prefersBackCamera === back) return;
+    this.prefersBackCamera = back;
+    this.requestSave();
+  }
+
+  private get zoomRange(): CameraZoomRange | undefined {
+    return this.zoomRanges?.forLens(this.prefersBackCamera);
+  }
+
+  private boundedZoom(range: CameraZoomRange): number {
+    const requested: number = this.zoomRatio > 0 ? this.zoomRatio : 1;
+    return CameraDemoSettings.boundedZoom(requested, range.min, range.max);
+  }
+
+  private zoomSteps(range: CameraZoomRange): number {
+    return Math.max(1, Math.round((range.max - range.min) * 100));
+  }
+
+  private zoomProgress(range: CameraZoomRange): number {
+    return Math.round((this.boundedZoom(range) - range.min) / (range.max - range.min) * this.zoomSteps(range));
+  }
+
+  private updateZoom(progress: number, mode: SliderChangeMode, range: CameraZoomRange): void {
+    const steps: number = this.zoomSteps(range);
+    const ratio: number = progress >= steps ? range.max : range.min + (range.max - range.min) * progress / steps;
+    if (Math.round(progress) !== this.zoomProgress(range)) {
+      this.zoomRatio = ratio;
+      this.zoomEdited = true;
+    }
+    if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) this.saveZoomEdit();
+  }
+
+  private saveZoomEdit(): void {
+    if (!this.zoomEdited) return;
+    this.zoomEdited = false;
+    this.requestSave();
+  }
+
+  private lensZoomLabel(): string {
+    const front: CameraZoomRange | undefined = this.zoomRanges?.front;
+    const back: CameraZoomRange | undefined = this.zoomRanges?.back;
+    if (front === undefined || back === undefined || front.min === back.min && front.max === back.max) return '';
+    return DemoL10n.text("前摄 {0} · 后摄 {1}", [
+      `${this.boundedZoom(front).toFixed(2)}×`, `${this.boundedZoom(back).toFixed(2)}×`
+    ]);
+  }
+
+  @Builder
+  private ZoomControl() {
+    Column({ space: 10 }) {
+      Text(DemoL10n.text("变焦倍率"))
+        .fontSize(17).fontWeight(FontWeight.Bold).fontColor(DemoTheme.contentText).width('100%')
+      if (this.zoomLoading) {
+        Text(DemoL10n.text("正在读取镜头变焦范围…"))
+          .fontSize(14).fontColor(DemoTheme.contentSecondary).width('100%')
+      } else if (this.zoomRange !== undefined) {
+        Text(this.zoomRange.min === this.zoomRange.max ?
+          DemoL10n.text("固定倍率 {0}", [`${this.zoomRange.min.toFixed(2)}×`]) :
+          `${this.boundedZoom(this.zoomRange).toFixed(2)}× · ${this.zoomRange.min.toFixed(2)}×–${this.zoomRange.max.toFixed(2)}×`)
+          .fontSize(14).fontColor(DemoTheme.contentSecondary).width('100%')
+        if (this.zoomRange.min < this.zoomRange.max) {
+          Slider({ value: this.zoomProgress(this.zoomRange), min: 0, max: this.zoomSteps(this.zoomRange), step: 1 })
+            .selectedColor(DemoTheme.contentAccent)
+            .accessibilityText(DemoL10n.text("变焦倍率"))
+            .accessibilityDescription(`${this.boundedZoom(this.zoomRange).toFixed(2)}×`)
+            .onChange((value: number, mode: SliderChangeMode): void => {
+              if (this.zoomRange !== undefined) this.updateZoom(value, mode, this.zoomRange);
+            })
+          if (this.lensZoomLabel() !== '') {
+            Text(this.lensZoomLabel())
+              .fontSize(13).fontColor(DemoTheme.contentSecondary).width('100%')
+          }
+          Button(DemoL10n.text("恢复默认倍率"))
+            .enabled(this.zoomRatio !== 0)
+            .onClick((): void => {
+              this.zoomRatio = 0;
+              this.zoomEdited = true;
+              this.saveZoomEdit();
+            })
+        }
+      } else {
+        if (this.zoomReadFailed) {
+          Text(DemoL10n.text("无法读取镜头变焦范围"))
+            .fontSize(14).fontColor(DemoTheme.contentSecondary).width('100%')
+        }
+        Button(DemoL10n.text("读取镜头变焦范围"))
+          .enabled(!this.loading && !this.zoomLoading)
+          .onClick((): void => { this.loadZoomRange(true); })
+      }
+    }
+    .padding(20).backgroundColor('#FFFFFF').borderRadius(16).width('100%')
+  }
+
+  private async loadZoomRange(requestPermission: boolean): Promise<void> {
+    const generation: number = this.lifecycleGeneration;
+    const request: number = ++this.zoomRequest;
+    const isCurrent = (): boolean => this.visible && generation === this.lifecycleGeneration && request === this.zoomRequest;
+    this.zoomLoading = true;
+    this.zoomReadFailed = false;
+    try {
+      const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const range: CameraZoomRanges | undefined = await CameraPreviewController.readZoomRange(
+        context, new CameraDemoSettings(this.resolution), requestPermission, isCurrent);
+      if (isCurrent()) {
+        this.zoomRanges = range;
+        this.zoomReadFailed = range === undefined && requestPermission;
+      }
+    } catch (_) {
+      if (isCurrent()) {
+        this.zoomRanges = undefined;
+        this.zoomReadFailed = requestPermission;
+      }
+    } finally {
+      if (isCurrent()) this.zoomLoading = false;
+    }
+  }
 
   private requestSave(): void {
     this.savePending = true;

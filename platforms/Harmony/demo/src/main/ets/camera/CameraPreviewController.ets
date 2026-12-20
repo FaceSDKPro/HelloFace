@@ -147,7 +147,7 @@ export class CameraPreviewController {
    * 推进相机代次，并将启动排在前一控制器生命周期任务之后；传入 Surface 须保持有效，权限/启动回调核对代次后才可进入活动状态。
    */
   async start(surfaceId: string, preferFrontCamera: boolean | undefined = undefined): Promise<void> {
-    let startWithFront: boolean = preferFrontCamera ?? true;
+    const startWithFront: boolean = preferFrontCamera ?? !this.settings.prefersBackCamera;
     const token: number = ++this.generation;
     this.active = false;
     // 串行完成上一轮启动/释放，避免 open() 尚未完成就 close()，或旧启动覆盖新资源。
@@ -274,6 +274,9 @@ export class CameraPreviewController {
       await session.commitConfig();
       if (!this.canContinueStartup(token)) {
         return;
+      }
+      if (this.settings.zoomRatio > 0) {
+        this.applyZoom(session);
       }
       this.applyFrameRates();
       // PreviewOutput 必须先加入并提交 Session。部分真机会在提交前返回
@@ -436,6 +439,112 @@ export class CameraPreviewController {
     }
   }
 
+  static async readZoomRange(context: common.UIAbilityContext, settings: CameraDemoSettings,
+    requestPermission: boolean, isCurrent: () => boolean): Promise<CameraZoomRanges | undefined> {
+    const task: Promise<CameraZoomRanges | undefined> = CameraPreviewController.lifecycleTask.then(
+      async (): Promise<CameraZoomRanges | undefined> => {
+      if (!isCurrent()) return undefined;
+      const access: abilityAccessCtrl.AtManager = abilityAccessCtrl.createAtManager();
+      const granted: abilityAccessCtrl.GrantStatus = await access.checkAccessToken(
+        context.applicationInfo.accessTokenId, CAMERA_PERMISSION);
+      if (granted !== abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+        if (!requestPermission || !isCurrent()) return undefined;
+        const result = await access.requestPermissionsFromUser(context, [CAMERA_PERMISSION]);
+        if (result.authResults[0] !== abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) return undefined;
+      }
+      const manager: camera.CameraManager = camera.getCameraManager(context);
+      const devices: camera.CameraDevice[] = manager.getSupportedCameras();
+      const positions: camera.CameraPosition[] = [
+        camera.CameraPosition.CAMERA_POSITION_FRONT, camera.CameraPosition.CAMERA_POSITION_BACK
+      ];
+      let front: CameraZoomRange | undefined = undefined;
+      let back: CameraZoomRange | undefined = undefined;
+      for (const position of positions) {
+        if (!isCurrent()) return undefined;
+        const device: camera.CameraDevice | undefined = devices.find(
+          (candidate: camera.CameraDevice): boolean => candidate.cameraPosition === position);
+        if (device === undefined) continue;
+        const range: CameraZoomRange | undefined = await CameraPreviewController.probeZoom(
+          manager, device, settings, isCurrent);
+        if (range !== undefined) {
+          if (position === camera.CameraPosition.CAMERA_POSITION_FRONT) front = range;
+          else back = range;
+        }
+      }
+      if (front === undefined && back === undefined) return undefined;
+      return new CameraZoomRanges(front, back);
+    });
+    CameraPreviewController.lifecycleTask = task.then((): void => {}, (): void => {});
+    return task;
+  }
+
+  private static async probeZoom(manager: camera.CameraManager, device: camera.CameraDevice,
+    settings: CameraDemoSettings, isCurrent: () => boolean): Promise<CameraZoomRange | undefined> {
+    try {
+      const capability: camera.CameraOutputCapability =
+        manager.getSupportedOutputCapability(device, camera.SceneMode.NORMAL_VIDEO);
+      const profiles: camera.Profile[] = CameraProfileSelector.select(capability.previewProfiles, settings.resolution);
+      for (const profile of profiles) {
+        if (!isCurrent()) return undefined;
+        const range: CameraZoomRange | undefined = await CameraPreviewController.probeZoomProfile(
+          manager, device, profile, isCurrent);
+        if (range !== undefined) return range;
+      }
+    } catch (_) {}
+    return undefined;
+  }
+
+  private static async probeZoomProfile(manager: camera.CameraManager, device: camera.CameraDevice,
+    profile: camera.Profile, isCurrent: () => boolean): Promise<CameraZoomRange | undefined> {
+    let input: camera.CameraInput | undefined = undefined;
+    let session: camera.VideoSession | undefined = undefined;
+    let output: camera.PreviewOutput | undefined = undefined;
+    let receiver: image.ImageReceiver | undefined = undefined;
+    try {
+      receiver = image.createImageReceiver(profile.size, image.ImageFormat.JPEG, 2);
+      const surface: string = await receiver.getReceivingSurfaceId();
+      if (!isCurrent()) return undefined;
+      input = manager.createCameraInput(device);
+      await input.open();
+      if (!isCurrent()) return undefined;
+      session = manager.createSession<camera.VideoSession>(camera.SceneMode.NORMAL_VIDEO);
+      output = manager.createPreviewOutput(profile, surface);
+      session.beginConfig();
+      session.addInput(input);
+      session.addOutput(output);
+      await session.commitConfig();
+      // A configured session can report zoom capabilities before starting image delivery.
+      return CameraPreviewController.sessionZoomRange(session);
+    } catch (_) {
+      return undefined;
+    } finally {
+      if (session !== undefined) { try { await session.release(); } catch (_) {} }
+      if (output !== undefined) { try { await output.release(); } catch (_) {} }
+      if (input !== undefined) { try { await input.close(); } catch (_) {} }
+      if (receiver !== undefined) { try { await receiver.release(); } catch (_) {} }
+    }
+  }
+
+  private static sessionZoomRange(session: camera.VideoSession): CameraZoomRange | undefined {
+    const range: number[] = session.getZoomRatioRange();
+    if (range.length < 2 || !Number.isFinite(range[0]) || !Number.isFinite(range[1]) ||
+      range[0] <= 0 || range[0] > range[1]) return undefined;
+    return {
+      min: CameraDemoSettings.boundedZoom(CameraDemoSettings.MIN_ZOOM, range[0], range[1]),
+      max: CameraDemoSettings.boundedZoom(CameraDemoSettings.MAX_ZOOM, range[0], range[1])
+    };
+  }
+
+  private applyZoom(session: camera.VideoSession): void {
+    try {
+      const range: CameraZoomRange | undefined = CameraPreviewController.sessionZoomRange(session);
+      if (range !== undefined) {
+        session.setZoomRatio(CameraDemoSettings.boundedZoom(this.settings.zoomRatio, range.min, range.max));
+      }
+    } catch (error) {
+      hilog.warn(0xD003900, 'HiFaceDemo', 'Camera zoom unavailable: %{public}s', String(error));
+    }
+  }
 
   private selectCamera(devices: Array<camera.CameraDevice>, preferFront: boolean): camera.CameraDevice {
     if (devices.length === 0) {

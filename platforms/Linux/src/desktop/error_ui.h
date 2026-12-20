@@ -90,8 +90,6 @@ inline ErrorPresentation presentError(const std::string& raw, HiFaceStatus statu
     } else if (status == HIFACE_STATUS_GALLERY_FULL) {
         result.summary = "This batch would exceed the 50,000-record gallery limit.";
         result.advice = "No records in this batch were saved. Remove records or use another gallery.";
-    } else if (status == HIFACE_STATUS_ALREADY_EXISTS) {
-        result.summary = "Face ID already exists."; result.advice = "Use another Face ID.";
     } else if (status == HIFACE_STATUS_NOT_FOUND) {
         result.summary = "Item not found."; result.advice = "Check the selection.";
     } else if (status == HIFACE_STATUS_INVALID_ARGUMENT) {

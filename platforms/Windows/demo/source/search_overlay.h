@@ -3,14 +3,17 @@
 #include "ui_language.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <utility>
 
 namespace hiface_demo {
 // UI-only score retention, matching Android's 1s display and unambiguous <=300ms associations.
 // Always draw current coordinates. These copies never return to SDK decisions or database writes.
 class SearchOverlay {
     struct Entry { Update sample; int64_t deadline = 0; };
-    std::vector<Entry> entries_;
+    std::vector<Entry> entries_, next_;
     std::vector<HiFaceSearchCameraFaceV1> bounds_;
+    bool changed_ = false;
     int64_t key_ = -1, last_at_ = -1;
     int width_ = 0, height_ = 0;
     static float overlap(const HiFaceSearchCameraFaceV1& a, const HiFaceSearchCameraFaceV1& b) {
@@ -31,33 +34,57 @@ class SearchOverlay {
         for (size_t i=0;i<faces.size();++i) if (i!=index && overlap(faces[i],faces[index])>.25f) return true;
         return false;
     }
-    static Entry neutral(const HiFaceSearchCameraFaceV1& box) {
-        Entry entry; entry.sample.searching=true;
-        auto face=box; face.has_similarity=face.threshold_passed=0; face.similarity=0;
+    static void neutral(Entry& entry, const HiFaceSearchCameraFaceV1& box) {
+        auto& sample=entry.sample;
+        entry.deadline=0;
+        sample.searching=true;sample.matched=sample.has_liveness=false;
+        sample.liveness_score=0;sample.end_reason=sample.search_progress=0;
+        sample.faces.assign(1,box);
+        auto& face=sample.faces[0]; face.has_similarity=face.threshold_passed=0; face.similarity=0;
         std::fill(std::begin(face.face_id),std::end(face.face_id),'\0');
-        entry.sample.faces={face}; return entry;
+    }
+    // Moving a box or renewing a deadline does not change the displayed text.
+    static bool sameResult(const Update& a, const Update& b) {
+        const auto& x=a.faces[0];const auto& y=b.faces[0];
+        return a.matched==b.matched && a.end_reason==b.end_reason &&
+            a.has_liveness==b.has_liveness && (!a.has_liveness || a.liveness_score==b.liveness_score) &&
+            x.has_similarity==y.has_similarity && x.threshold_passed==y.threshold_passed &&
+            x.similarity==y.similarity && std::strncmp(x.face_id,y.face_id,sizeof(x.face_id))==0;
     }
 public:
-    void clear() { entries_.clear();bounds_.clear();key_=last_at_=-1;width_=height_=0; }
+    void clear(int64_t discarded_key=-1) {
+        changed_ |= !entries_.empty();
+        entries_.clear();next_.clear();bounds_.clear();key_=discarded_key;last_at_=-1;width_=height_=0;
+    }
+    bool takeChanges() { return std::exchange(changed_,false); }
     bool matches(int64_t key) const { return key_==key; }
     bool expire(int64_t now) {
         bool changed=false;
         for(size_t i=0;i<entries_.size();++i) if(entries_[i].deadline && (now>=entries_[i].deadline || now<last_at_)) {
-            entries_[i]=neutral(bounds_[i]);changed=true;
+            neutral(entries_[i],bounds_[i]);changed=true;
         }
+        changed_ |= changed;
         return changed;
     }
     void observe(const Update& update, int64_t key, int64_t now, int width, int height) {
         expire(now);
-        if(key==key_)return; // Duplicate snapshots/timer refreshes never extend a score's lifetime.
-        if(key<key_ || now<last_at_)clear();
-        const bool continuous=last_at_>=0 && now-last_at_<=300 && width==width_ && height==height_;
-        std::vector<Entry> next;
+        if(key<=key_)return; // Replayed snapshots never renew or restore a score.
+        if(!update.searching || update.paused || update.search_progress==HIFACE_SEARCH_STAGE_EMPTY_GALLERY ||
+           update.end_reason==HIFACE_SEARCH_END_NO_FACE || update.faces.empty()) {
+            clear(key);return;
+        }
+        // A selected primary face can switch people while the other detections are hidden.
+        const bool all_visible=update.detected_count<=update.faces.size();
+        const bool continuous=all_visible && last_at_>=0 && key-key_<=300 && now>=last_at_ &&
+            now-last_at_<=300 && width==width_ && height==height_;
+        changed_ |= entries_.size()!=update.faces.size();
+        next_.resize(update.faces.size());
         for(size_t i=0;i<update.faces.size();++i) {
-            const auto& face=update.faces[i];auto entry=neutral(face);
+            const auto& face=update.faces[i];auto& entry=next_[i];
+            neutral(entry,face);
             if(face.has_similarity || update.end_reason==HIFACE_SEARCH_END_SPOOF_DETECTED) {
                 if (update.end_reason != HIFACE_SEARCH_END_SPOOF_DETECTED) {
-                    entry.sample.faces={face};entry.sample.matched=update.matched;
+                    entry.sample.faces[0]=face;entry.sample.matched=update.matched;
                 }
                 entry.sample.end_reason=update.end_reason;entry.sample.search_progress=update.search_progress;
                 entry.sample.has_liveness=update.has_liveness;entry.sample.liveness_score=update.liveness_score;
@@ -77,9 +104,9 @@ public:
                     }
                 }
             }
-            next.push_back(std::move(entry));
+            if(!changed_ && !sameResult(entries_[i].sample,entry.sample))changed_=true;
         }
-        entries_=std::move(next);bounds_=update.faces;key_=key;last_at_=now;width_=width;height_=height;
+        entries_.swap(next_);bounds_=update.faces;key_=key;last_at_=all_visible?now:-1;width_=width;height_=height;
     }
     const Update* sample(size_t index) const { return index<entries_.size()?&entries_[index].sample:nullptr; }
     std::string caption(bool include_liveness, bool chinese) const {

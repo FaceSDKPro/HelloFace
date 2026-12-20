@@ -12,12 +12,30 @@
 #include <ctime>
 #include <string_view>
 #include <sys/statvfs.h>
+#include "camera_zoom.h"
+#include "camera_devices.h"
 
 namespace hiface_linux_demo {
 namespace {
 constexpr int kPreviewFps = 25;
 constexpr int64_t kPreviewIntervalMs = 1000 / kPreviewFps;
 constexpr int64_t kAnalysisIntervalMs = 125; // Target 8 FPS outside search; actual rate is reported separately. / 搜索以外目标为 8 FPS，实际帧率另行报告。
+void zoomCameraFrame(CameraFrame& frame, int percent) {
+    if (percent <= demo_zoom::minimum || frame.width < 2 || frame.height < 2) return;
+    const auto crop = demo_zoom::centered(frame.width, frame.height, percent);
+    if (!frame.rgba.empty()) {
+        auto* pixels = frame.rgba.data();
+        const auto offset = (static_cast<std::size_t>(crop.y) * frame.width + crop.x) * 4;
+        demo_zoom::compactPlane(pixels, pixels + offset, frame.width * 4, crop.width * 4, crop.height);
+        frame.rgba.resize(static_cast<std::size_t>(crop.width) * crop.height * 4);
+    }
+    if (!frame.i420.empty()) {
+        demo_zoom::compactYuv420(frame.i420.data(), frame.width, frame.height, crop, false);
+        frame.i420.resize(static_cast<std::size_t>(crop.width) * crop.height * 3 / 2);
+    }
+    frame.width = crop.width;
+    frame.height = crop.height;
+}
 int storageError(const std::string& database, HiFaceStatus status) {
     if (status != HIFACE_STATUS_DATABASE_ERROR && status != HIFACE_STATUS_RESOURCE_EXHAUSTED) return 0;
     // Add a measured storage hint without replacing the SDK's original code.
@@ -170,6 +188,8 @@ std::shared_ptr<const ViewState> DesktopApp::snapshot() {
         view->failed = true;
         view->status = capture_state_.error;
     }
+    // Share the expired overlay across subsequent preview-only snapshots.
+    if (view->mode == 'S' && !view->busy && !view->failed && view->expireSearchScore(now)) state_ = view;
     return view;
 }
 DesktopApp::CaptureState DesktopApp::captureSnapshot() {
@@ -231,6 +251,7 @@ void DesktopApp::captureLoop() {
     };
     uint64_t handled = 0;
     bool idle_applied = false;
+    bool recycle_idle_analysis = false;
     int64_t fps_start = monotonicMilliseconds(), next_analysis_capture = fps_start;
     int64_t next_preview_capture = fps_start;
     uint32_t frames = 0;
@@ -252,6 +273,7 @@ void DesktopApp::captureLoop() {
             next_analysis_capture = fps_start;
             next_preview_capture = fps_start;
             idle_applied = false;
+            recycle_idle_analysis = false;
             frames = 0;
             try {
                 if (request.open) {
@@ -327,6 +349,9 @@ void DesktopApp::captureLoop() {
                 const int requested_fps = captureFrameRate(request.fps, request.search_idle);
                 const bool camera_rate = smoke_ || camera.requestFrameRate(requested_fps);
                 const bool preview_rate = smoke_ || !preview_camera.ready() || preview_camera.requestFrameRate(requested_fps);
+                const char* board_rgb = std::getenv("HIFACE_RGBIR_WIDE_RGB_DEVICE");
+                recycle_idle_analysis = request.search_idle && dual && !camera_rate &&
+                    board_rgb && *board_rgb && request.device == board_rgb;
                 std::fprintf(stderr, "[SearchPower] %s preview_target=%d hardware_rate=%s\n",
                     request.search_idle ? "idle" : "active", requested_fps,
                     camera_rate && preview_rate ? "requested" : "unsupported; processing throttled");
@@ -381,6 +406,10 @@ void DesktopApp::captureLoop() {
                             analysis_frame = std::move(candidate);
                             next_analysis_capture = advanceSearchDeadline(next_analysis_capture, now, analysis_interval);
                         }
+                    } else if (frame && recycle_idle_analysis) {
+                        // The T92P ISP delivers five frames per idle analysis interval
+                        // into four buffers. Recycle them on the intervening preview.
+                        camera.recycleAnalysisBuffers();
                     }
                     if (!frame && !analysis_frame) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -395,6 +424,10 @@ void DesktopApp::captureLoop() {
                     frame = analysis_frame = std::move(candidate);
                     next_preview_capture = next_analysis_capture = advanceSearchDeadline(next_preview_capture, now, preview_interval);
                 }
+            }
+            if (!smoke_) {
+                if (frame) zoomCameraFrame(*frame, request.zoom_percent);
+                if (analysis_frame && analysis_frame != frame) zoomCameraFrame(*analysis_frame, request.zoom_percent);
             }
             const auto captured = monotonicMilliseconds();
             if (frame) ++frames;
@@ -499,6 +532,8 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
         const char* fixed_env = std::getenv("HIFACE_FIXED_CAMERA_DEVICE");
         const std::string fixed_camera = fixed_env ? fixed_env : "";
         require(fixed_camera.empty() || fixed_camera == device, "The configured board camera differs from the startup device");
+        const auto startup_device = device;
+        std::vector<CameraDevice> camera_devices;
         bool failed = false;
         int system_error = 0;
         uint64_t settings_attempt = 0, photo_generation = 0;
@@ -540,6 +575,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
             const bool search = cameraPage(page) && demoPage(page)->camera_mode == 'S';
             configureCapture(device, workflow.settings(), true, search);
             analyzed_sequence = 0;
+            workflow.search_overlay = {};
             overlay_frame_ms = 0;
             analysis_fps_start = next_analysis = monotonicMilliseconds();
             analysis_frames = 0;
@@ -597,7 +633,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 if (command.type == "confirm-enrollment") ++enrollment_attempt;
                 if (command.type == "metadata") ++metadata_attempt;
                 auto working = std::make_shared<ViewState>(*snapshot());
-                working->busy = true; working->can_cancel = cancellable(command); working->failed = false; working->status = command.type == "image-search" ? "Detecting and searching every face..." : command.type == "image" ? "Processing photo" : command.type == "import" ? "Reading import source" : "Applying request";
+                working->busy = true; working->can_cancel = cancellable(command); working->failed = false; working->status = command.type == "image-search" ? "Detecting and searching every face..." : (command.type == "image" || command.type == "import-photo") ? "Processing photo" : command.type == "import" ? "Reading import source" : "Applying request";
                 publish(working);
                 try {
                     failed = false; system_error = 0;
@@ -645,6 +681,11 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                         if (cameraPage(page)) {
                             // Resolve the selected reference before starting verification.
                             if (page == "verification" && v.size() > 1) workflow.selectCapturedReference(v.at(1));
+                            if (!smoke && fixed_camera.empty() && !workflow.settings().camera_default_device.empty()) {
+                                device = demo_camera_devices::resolve(demo_camera_devices::enumerate(),
+                                    workflow.settings().camera_default_device, startup_device);
+                                update_next_index();
+                            }
                             connect();
                             const auto mode = demoPage(page)->camera_mode;
                             if (mode != 'D') {
@@ -652,6 +693,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                                 else workflow.action(mode, page_record_video);
                             }
                         } else configureCapture(device, workflow.settings(), false);
+                        if (page == "camera-settings" && !smoke) camera_devices = demo_camera_devices::enumerate();
                         if (page == "gallery") {
                             gallery_offset = 0; gallery_id.clear(); gallery_group.clear(); gallery_tag.clear(); gallery();
                         }
@@ -734,16 +776,14 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                             start_rgbir();
                         }
                     }
-                    else if (command.type == "confirm-enrollment") { workflow.confirmEnrollment(v.at(0), v.at(1), v.at(2), v.size() > 3 && v.at(3) == "replace"); }
+                    else if (command.type == "confirm-enrollment") { workflow.confirmEnrollment(v.at(0), v.at(1), v.at(2)); }
                     else if (command.type == "capture-reference") workflow.selectCapturedReference(v.at(0));
                     else if (command.type == "delete-captured-reference") workflow.deleteCapturedReference(v.at(0));
                     else if (command.type == "preview-photo") {
                         workflow.previewComparisonPhoto(comparison_slot == 0, v.at(1), [&] { return stopping_ || command.request_id != comparison_generations_[comparison_slot]; });
                         comparison_completed[comparison_slot] = command.request_id;
                     }
-                    else if (command.type == "enroll") {
-                        require(captureSnapshot().ready, "Connect a camera first"); workflow.setEnrollment(v.at(0), v.at(1), v.at(2)); workflow.action('E');
-                    } else if (command.type == "image") {
+                    else if (command.type == "image") {
                         configureCapture(device, workflow.settings(), false); analysis_fps = 0; analysis_frames = 0;
                         workflow.imageOperation(v.at(0), v.at(1), v.at(2), v.at(3), v.at(4), v.at(5));
                     }
@@ -758,8 +798,11 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                     else if (command.type == "metadata") { workflow.updateEntry(v.at(0), v.at(1), v.at(2));const auto result=workflow.status;gallery();workflow.status=result; }
                     else if (command.type == "reference") workflow.selectReference(v.at(0));
                     else if (command.type == "clear-reference") workflow.clearReference();
-                    else if (command.type == "export") workflow.exportGallery(v.at(0), gallery_group, gallery_tag);
-                    else if (command.type == "import") workflow.startImport(v.at(0), v.at(1) == "images", v.at(2));
+                    else if (command.type == "import" || command.type == "import-photo") {
+                        if (command.type == "import-photo") workflow.startImport("", "local", v);
+                        else workflow.startImport(v.at(0), v.at(1));
+                        gallery_id.clear(); gallery_group.clear(); gallery_tag.clear();
+                    }
                     else if (command.type == "cancel-import") { workflow.cancelImport(); const auto status = workflow.status; gallery(); workflow.status = status; }
                 } catch (const DemoError& error) {
                     failed = true; workflow.status = error.message;
@@ -789,7 +832,13 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
             if (workflow.importing()) {
                 try {
                     workflow.stepImport();
-                    if (!workflow.importing()) { const auto status = workflow.status; gallery(); workflow.status = status; workflow_updated = true; }
+                    if (!workflow.importing()) {
+                        gallery_id = workflow.imported_photo_id;
+                        const auto status = workflow.status;
+                        gallery();
+                        workflow.status = status;
+                        workflow_updated = true;
+                    }
                 } catch (const DemoError& error) { failed = true; workflow.status += " | " + error.message; }
                 catch (const std::exception& error) { failed = true; workflow.cancelImport(); workflow.status = error.what(); }
             }
@@ -900,7 +949,6 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 state->metadata_attempt = metadata_attempt; state->gallery_attempt = gallery_attempt; state->gallery_revision = gallery_revision;
                 state->gallery_next_offset = workflow.gallery_next_offset; state->gallery_has_more = workflow.gallery_has_more; state->gallery_query_id = gallery_id;
                 state->saved_capture_generation = workflow.saved_capture_generation; state->saved_capture_kind = workflow.saved_capture_kind;
-                state->duplicate_enrollment_id = workflow.duplicate_enrollment_id;
                 state->flow_result_pending = workflow.resultPending(); state->flow_result_generation = workflow.flow_result_generation; state->result_title = workflow.result_title;
                 state->flow_result_can_retry = workflow.result_can_retry; state->flow_result_passed = workflow.result_passed;
                 state->recognition_result = workflow.recognition_result;
@@ -918,6 +966,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 state->status = workflow.status; state->camera = capture.description;
                 state->device = device; state->reference = workflow.reference_id; state->data_directory = data.string();
                 state->fixed_camera_device = fixed_camera;
+                if (page == "camera-settings") state->camera_devices = camera_devices;
                 state->demo_features = demo_features;
                 state->mode = workflow.mode(); state->count = workflow.gallery_count; state->filtered_count = workflow.filtered_count; state->gallery_offset = workflow.gallery_offset;
                 state->settings = workflow.settings(); state->milliseconds = workflow.inference_ms;
@@ -933,6 +982,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                     state->status = "No fresh camera frames. Use Reconnect to retry the current camera.";
                 if (cameraPage(page)) {
                     state->overlay_frame_ms = overlay_frame_ms; state->overlay_capture_generation = overlay_generation;
+                    state->search_score_until_ms = workflow.search_overlay.score_until_ms;
                     state->overlay_preview_width = capture.frame ? capture.frame->width : 0;
                     state->overlay_preview_height = capture.frame ? capture.frame->height : 0;
                     if (capture.ready && state->mode != 'P' && state->overlayFresh(monotonicMilliseconds(), capture.last_frame_ms, capture.generation))

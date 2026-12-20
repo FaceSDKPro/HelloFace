@@ -129,19 +129,6 @@ struct CameraDemoView: View {
             }
             Button(DemoL10n.text("关闭"), role: .cancel, action: closePage)
         }
-        .demoDialog(isPresented: model.confirmsSearchOverwrite,
-                    onDismiss: { model.confirmsSearchOverwrite = false }) {
-            CameraDialogTitle(
-                title: DemoL10n.text("该 ID 已存在"),
-                subtitle: DemoL10n.text("确认覆盖 {0} 的人脸特征和分组？", [String(describing: model.enrollmentFaceID)]),
-                symbol: "exclamationmark.triangle"
-            )
-            Button(DemoL10n.text("确认覆盖"), role: .destructive) {
-                model.confirmsSearchOverwrite = false
-                model.saveSearchCapture(replace: true)
-            }
-            Button(DemoL10n.text("取消"), role: .cancel) { model.confirmsSearchOverwrite = false }
-        }
     }
 
     private var shouldPresentResult: Bool {

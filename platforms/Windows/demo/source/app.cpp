@@ -36,7 +36,8 @@ void App::requestReferencePhotos(const std::vector<std::string>& ids,uint64_t vi
 void App::setCameraSuspended(bool suspended) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if(camera_suspended_.exchange(suspended)!=suspended)++camera_epoch_;
+        if (camera_suspended_.exchange(suspended) == suspended) return;
+        ++camera_epoch_;
     }
     changed_.notify_one();
 }
@@ -90,6 +91,13 @@ void App::run() {
         const auto gallery_photos = FacePhotoStore::libraryForDatabase(database);
         std::unique_ptr<DemoService> sdk;
         std::unique_ptr<Camera> camera;
+        // Clear live pixels and timing together, without discarding a staged capture.
+        auto clear_camera_view = [&] {
+            state.camera_open = state.flow_active = false;
+            state.preview.reset();
+            state.preview_at_ms = state.analysis_at_ms = -1;
+            state.capture_fps = state.analysis_fps = state.inference_ms = 0;
+        };
         std::unique_ptr<CapturedReferences> references;
         std::string reference_store_error;
         auto set_reference_ids = [&](std::vector<std::string> ids) {
@@ -118,8 +126,7 @@ void App::run() {
         EnrollmentDraft enrollment;
         auto clear_enrollment = [&] {
             enrollment.clear();
-            state.pending_enrollment = state.enrollment_conflict = false;
-            state.conflict_id.clear();
+            state.pending_enrollment = false;
         };
         auto clear_reference = [&] {
             reference_draft.clear(); state.pending_reference = false;
@@ -213,9 +220,8 @@ void App::run() {
                 if (settings.page == Page::Verification || state.settings.page == Page::Verification) {
                     reference.clear(); state.has_reference = false; state.reference_id.clear();
                 }
-                state.preview.reset(); state.captured.reset(); state.update = {};
+                clear_camera_view(); state.captured.reset(); state.update = {};
                 state.image_search.reset(); state.search_photo.reset(); search_source.reset(); state.search_file.clear();
-                state.capture_fps = state.analysis_fps = state.inference_ms = 0;
             }
             state.preview_at_ms = state.analysis_at_ms = -1;
             clear_flow_result();
@@ -227,8 +233,7 @@ void App::run() {
             }
             state.camera_open = bool(camera);
             if (setup_failure) {
-                state.preview.reset(); state.update = {};
-                state.capture_fps = state.analysis_fps = state.inference_ms = 0;
+                clear_camera_view(); state.update = {};
                 std::rethrow_exception(setup_failure);
             }
             refresh();
@@ -275,32 +280,27 @@ void App::run() {
             metric_time = last_frame;
         };
         CameraFrame frame; // The worker owns this buffer and the SDK borrows it synchronously.
-        bool suspended = false;
         uint64_t camera_epoch = 0;
         std::optional<Settings> resume_camera;
         uint64_t resume_generation = 0;
         while (!stopping_) {
             if (camera_epoch != camera_epoch_) {
-                const bool was_suspended = suspended;
                 camera_epoch = camera_epoch_;
-                suspended = camera_suspended_;
                 // Even a minimize/restore pair completed during inference must retire that session.
-                if ((suspended || !was_suspended) && usesCamera(state.settings.page)) {
+                // A photo on a camera-capable page is independent of camera visibility.
+                if (camera) {
                     // Continuous pages may reconnect; one-shot flows require an explicit new attempt.
-                    if (camera && !isCapturePage(state.settings.page) && !isFaceFlowPage(state.settings.page)) {
-                        resume_camera = state.settings; resume_generation = generation;
+                    if (!isCapturePage(state.settings.page) && !isFaceFlowPage(state.settings.page)) {
+                        resume_camera = state.settings; resume_generation = state.view_generation;
                     }
                     if (sdk) { sdk->cancelFlow(); sdk->pauseSearch(true); }
-                    camera.reset(); state.camera_open = state.flow_active = false;
-                    state.preview.reset(); state.update = {};
-                    state.preview_at_ms = state.analysis_at_ms = -1;
-                    state.capture_fps = state.analysis_fps = state.inference_ms = 0;
+                    camera.reset(); clear_camera_view(); state.update = {};
                     search_power.reset();
                     state.update.message = uiText(u8"相机已暂停；返回窗口后连续功能恢复，采集/验证请重新开始");
                 }
-                if (!suspended && resume_camera) {
+                if (!camera_suspended_ && resume_camera) {
                     const auto settings = *resume_camera; resume_camera.reset();
-                    if (resume_generation == generation && settings.page == state.settings.page) {
+                    if (resume_generation == generation && settings.page == state.settings.page && !state.preview) {
                         try {
                             camera = std::make_unique<Camera>(settings.camera_index, settings.camera_link,
                                 settings.width, settings.height, settings.page == Page::Search ? SearchPreviewPower::active_preview_fps : 30);
@@ -367,12 +367,7 @@ void App::run() {
                         try { sdk->cancelFlow(); }
                         catch (const std::exception& error) { writeLog(error.what()); sdk.reset(); }
                     }
-                    camera.reset();
-                    state.camera_open = state.flow_active = false;
-                    state.preview.reset();
-                    state.preview_at_ms = state.analysis_at_ms = -1;
-                    state.capture_fps = state.analysis_fps = state.inference_ms = 0;
-                    state.update = {};
+                    camera.reset(); clear_camera_view(); state.update = {};
                     state.update.message = uiText(u8"摄像头已断开，请选择设备后重试");
                     state.error = true;
                     search_power.reset();
@@ -463,16 +458,15 @@ void App::run() {
                         if (task.settings.page == Page::Enrollment) {
                             clear_enrollment();
                             enrollment_source.reset(); state.enrollment_photo = false;
-                            state.captured.reset(); state.preview.reset();
+                            state.captured.reset();
                         }
-                        camera.reset(); state.camera_open = false;
+                        camera.reset(); clear_camera_view(); state.update = {};
                         camera = std::make_unique<Camera>(task.settings.camera_index, link,
                             task.settings.width, task.settings.height, task.settings.page == Page::Search ? SearchPreviewPower::active_preview_fps : 30);
                         if (!current()) { camera.reset(); return; }
                         state.settings.camera_link = std::move(link);
                         state.camera_open = true; previous_captured = analyzed = 0;
                         metric_time = last_frame = std::chrono::steady_clock::now();
-                        state.update = {};
                         if (task.settings.page == Page::Reference) { clear_reference(); state.captured.reset(); }
                         if (isCapturePage(task.settings.page) || isFaceFlowPage(task.settings.page)) {
                             begin_flow();
@@ -499,7 +493,7 @@ void App::run() {
                                 state.reference_id=task.settings.reference_id;state.has_reference=true;
                                 if (task.settings.open_preview_on_entry) open_camera();
                             }
-                            else if (page == Page::Verification)
+                            else if (page == Page::Verification && !state.reference_ids->empty())
                                 state.update.message = uiText(u8"请选择已采集的 Face ID，选择后自动开始验证");
                             else if (task.settings.open_preview_on_entry && startsCameraOnEntry(page, task.settings.parameters_valid)) open_camera();
                             break;
@@ -507,7 +501,7 @@ void App::run() {
                         case Action::SelectReference:
                             if (state.settings.page != Page::Verification) break;
                             if (sdk) sdk->cancelFlow();
-                            camera.reset(); state.camera_open = state.flow_active = false;
+                            camera.reset(); clear_camera_view(); state.update = {};
                             reference.clear(); state.has_reference = false; state.reference_id.clear();
                             reference = reference_store().feature(task.settings.reference_id);
                             state.reference_id = normalizeMetadata(task.settings.reference_id); state.has_reference = true;
@@ -523,8 +517,8 @@ void App::run() {
                             break;
                         case Action::CloseCamera:
                             clear_flow_result();
-                            if (sdk) sdk->cancelFlow(); camera.reset(); state.camera_open = state.flow_active = false;
-                            state.preview.reset(); state.capture_fps = state.analysis_fps = state.inference_ms = 0;
+                            if (sdk) sdk->cancelFlow();
+                            camera.reset(); clear_camera_view();
                             state.update = {}; state.update.message = uiText(u8"摄像头已关闭，数据已保留"); break;
                         case Action::StartFlow: {
                             if (!camera) throw std::runtime_error("Open the camera before starting a flow");
@@ -592,16 +586,14 @@ void App::run() {
                             if (!current()) break;
                             if (page == Page::Detection) {
                                 state.update = ensure().detectDetailed(image, task.settings.detection_max, task.settings.detailed);
-                                state.preview = bgraImage(image);
                             } else {
                                 if (sdk) sdk->cancelFlow();
-                                state.flow_active = false;
                                 clear_enrollment(); state.captured.reset();
-                                state.preview = bgraImage(image);
-                                enrollment_source = std::move(image); state.enrollment_photo = true;
+                                enrollment_source = image; state.enrollment_photo = true;
                                 state.update = {}; state.update.message = uiText(u8"已选择图片，请采集待确认人脸");
                             }
-                            camera.reset(); state.camera_open = false; state.settings.mirror = false;
+                            camera.reset(); clear_camera_view(); state.settings.mirror = false;
+                            state.preview = bgraImage(std::move(image));
                             break;
                         }
                         case Action::SearchPhoto:
@@ -644,8 +636,8 @@ void App::run() {
                         }
                         case Action::SetImageReference: {
                             if (sdk) sdk->cancelFlow();
-                            camera.reset(); state.camera_open = state.flow_active = false;
-                            clear_reference(); state.captured.reset(); state.preview.reset();
+                            camera.reset(); clear_camera_view();
+                            clear_reference(); state.captured.reset();
                             const auto image = readImage(task.files.at(0), true, 1080);
                             if (!current()) break;
                             auto captured = ensure().captureEnrollmentImage(image);
@@ -662,8 +654,9 @@ void App::run() {
                         case Action::ImportReference: {
                             const auto value = readFeatureFile(task.files.at(0));
                             if (!current()) break;
-                            if(sdk)sdk->cancelFlow();camera.reset();state.camera_open=state.flow_active=false;
-                            reference_draft.stage(value); state.pending_reference = true; state.captured.reset(); state.preview.reset();
+                            if (sdk) sdk->cancelFlow();
+                            camera.reset(); clear_camera_view();
+                            reference_draft.stage(value); state.pending_reference = true; state.captured.reset();
                             state.update.message = uiText(u8"HF1 已导入为草稿，填写 Face ID 并确认后保存"); break;
                         }
                         case Action::SaveReference:
@@ -678,8 +671,8 @@ void App::run() {
                             if (removed) FacePhotoStore::remove(id, FacePhotoStore::Library::Reference);
                             if (state.reference_id == id) {
                                 if (sdk) sdk->cancelFlow();
-                                camera.reset(); reference.clear();
-                                state.camera_open = state.flow_active = state.has_reference = false;
+                                camera.reset(); clear_camera_view(); reference.clear();
+                                state.has_reference = false;
                                 state.reference_id.clear();
                             }
                             set_reference_ids(reference_store().ids());
@@ -703,17 +696,9 @@ void App::run() {
                             state.captured = std::make_shared<CapturedPhoto>(std::move(captured.preview));
                             state.update = {}; state.update.message = uiText(u8"图片采集成功，尚未入库；核对预览和 ID 后确认保存"); break;
                         }
-                        case Action::SaveEnrollment: case Action::ReplaceEnrollment: {
+                        case Action::SaveEnrollment: {
                             if (state.settings.page != Page::Enrollment || !current()) break;
-                            const bool replace = task.action == Action::ReplaceEnrollment;
-                            if (replace && (!state.enrollment_conflict || state.conflict_id != task.settings.id))
-                                throw std::runtime_error(uiText(u8"人员信息已改变，请重新确认保存"));
-                            try { enrollment.save(gallery, task.settings.id, task.settings.group, task.settings.tag, replace); }
-                            catch (const SdkError& error) {
-                                if (error.status != HIFACE_STATUS_ALREADY_EXISTS || replace) throw;
-                                state.enrollment_conflict = true; state.conflict_id = task.settings.id;
-                                state.update.message = uiText(u8"此 ID 已存在；确认覆盖或修改 ID，当前预览保留"); break;
-                            }
+                            enrollment.save(gallery, task.settings.id, task.settings.group, task.settings.tag);
                             if (gallery_photos) FacePhotoStore::save(normalizeMetadata(task.settings.id), state.captured ? &state.captured->original : nullptr, *gallery_photos);
                             clear_enrollment(); refresh();
                             state.captured.reset();
@@ -734,54 +719,59 @@ void App::run() {
                         case Action::UpdatePerson:
                             gallery.updateMetadata(task.settings.id, task.settings.group, task.settings.tag); refresh(false,true); state.update.message = uiText(u8"分组和标签已更新"); break;
                         case Action::ImportJson: {
-                            const auto progress = importDataset(gallery, task.files.at(0), report_import, imported_person, {task.settings.import_overwrite});
+                            const auto progress = importDataset(gallery, task.files.at(0), report_import, imported_person);
                             refresh(); state.update.message = std::string(importTitle(progress, false)) + " | " + importCounts(progress); break;
                         }
-                        case Action::ExportJson:
-                            state.update.message = uiText(u8"已导出 ") + std::to_string(exportDataset(gallery, task.files.at(0), task.settings.filter_group, task.settings.filter_tag)) + uiText(u8" 条原始 HF1"); break;
                         case Action::ImportImageUrls: {
                             const auto progress = importImageDataset(gallery, task.files.at(0), [&](const std::string& url) {
                                 const auto encoded = downloadImage(url, current);
                                 if (!current()) throw std::runtime_error("Image import cancelled");
                                 return encodeFeature(ensure().capture(readImageBytes(encoded)));
-                            }, report_import, imported_person, {task.settings.import_overwrite});
+                            }, report_import, imported_person);
                             refresh();
                             state.update.message = std::string(importTitle(progress, false)) + " | " + importCounts(progress);
                             break;
                         }
                         case Action::ImportImages: {
-                            ImportProgress progress; progress.total = task.files.size(); progress.phase = ImportPhase::Saving;
-                            for (size_t i = 0; i < task.files.size() && current(); ++i) {
+                            ImportProgress progress;
+                            progress.total = task.files.size();
+                            if (progress.total > localPhotoLimit) throw std::runtime_error(uiText(u8"一次最多选择 100 张图片"));
+                            progress.phase = ImportPhase::Saving;
+                            if (progress.total > 1) state.import_source = uiText(u8"导入本地人脸图");
+                            for (const auto& path : task.files) {
+                                if (!report_import(progress)) break;
+                                std::string id;
+                                CaptureResult capture;
                                 try {
-                                    const auto id = task.files[i].stem().u8string();
-                                    EnrollmentDraft::validateMetadata(id, task.settings.group, task.settings.tag);
-                                    if (!task.settings.import_overwrite && gallery.contains(id)) {
-                                        ++progress.skipped; ++progress.processed; report_import(progress); continue;
-                                    }
-                                    const auto capture = ensure().captureWithPreview(readImage(task.files[i], true, 1080));
-                                    if (!current()) break;
-                                    gallery.save({{id, task.settings.group, task.settings.tag, capture.text, 0}}, task.settings.import_overwrite);
-                                    imported_person(id);
-                                    ++progress.saved;
-                                    if (gallery_photos) FacePhotoStore::save(id, &capture.preview, *gallery_photos);
+                                    id = localPhotoId(path);
+                                    EnrollmentDraft::validateMetadata(id, "", "");
+                                    const auto image = readImage(path, true, 1080);
+                                    capture = ensure().captureWithPreview(image);
                                 } catch (const SdkError& error) {
-                                    if (!task.settings.import_overwrite && error.status == HIFACE_STATUS_ALREADY_EXISTS) { ++progress.skipped; }
-                                    else {
-                                        if (error.status != HIFACE_STATUS_IMAGE_NO_FACE && error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL &&
-                                            error.status != HIFACE_STATUS_INVALID_ARGUMENT && error.status != HIFACE_STATUS_UNSUPPORTED_FORMAT) throw;
-                                        ++progress.failed; writeLog(error.what());
-                                    }
-                                } catch (const std::bad_alloc&) { throw; }
-                                catch (const std::exception& error) { ++progress.failed; writeLog(error.what()); }
-                                if (progress.failed && !progress.first_failed_row) { progress.first_failed_row = i + 1; progress.first_error = uiText(u8"图片读取或提取失败"); }
-                                ++progress.processed; report_import(progress);
+                                    if (error.status != HIFACE_STATUS_IMAGE_NO_FACE &&
+                                        error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) throw;
+                                    progress.failRow(++progress.processed, error.what());
+                                    continue;
+                                } catch (const std::runtime_error& error) {
+                                    progress.failRow(++progress.processed, error.what());
+                                    continue;
+                                }
+                                if (!current()) break;
+                                gallery.save({{id, "", "", capture.text, 0}});
+                                ++imported;
+                                ++progress.saved;
+                                ++progress.processed;
+                                if (gallery_photos) FacePhotoStore::save(id, &capture.preview, *gallery_photos);
+                                state.settings.query_id = progress.total == 1 ? id : "";
+                                if (progress.total == 1) state.import_source = "Face ID: " + id;
                             }
-                            progress.stopped = !current(); progress.phase = ImportPhase::Finished; report_import(progress);
-                            refresh(); state.update.message = std::string(importTitle(progress, false)) + " | " + importCounts(progress); break;
+                            progress.stopped = progress.processed < progress.total;
+                            progress.phase = ImportPhase::Finished;
+                            report_import(progress);
+                            refresh();
+                            state.update.message = importCounts(progress);
+                            break;
                         }
-                        case Action::ReleaseMemory:
-                            gallery.releaseMemory(); if (sdk) sdk->releaseMemory();
-                            state.update.message = uiText(u8"数据库缓存已释放，磁盘记录保留"); break;
                     } }
                     if (state.import_progress && stopped_import_ == task.sequence && state.import_progress->phase != ImportPhase::Finished) {
                         state.import_progress->stopped = true; state.import_progress->phase = ImportPhase::Finished;
@@ -918,10 +908,7 @@ void App::run() {
                 state.update = std::move(update);
                 if (state.pending_reference || state.pending_enrollment) {
                     // The review shows a still. Retaking the photo explicitly opens a new camera session.
-                    state.camera_open = state.flow_active = false;
-                    state.preview.reset();
-                    state.preview_at_ms = state.analysis_at_ms = -1;
-                    state.capture_fps = state.analysis_fps = state.inference_ms = 0;
+                    clear_camera_view();
                     publish(state);
                     camera.reset();
                 } else {
@@ -932,10 +919,7 @@ void App::run() {
                 search_power.reset();
                 writeLog(error.what());
                 if (sdk) { try { sdk->cancelFlow(); } catch (...) {} }
-                camera.reset(); state.camera_open = state.flow_active = false;
-                state.preview.reset(); state.update = {};
-                state.preview_at_ms = state.analysis_at_ms = -1;
-                state.capture_fps = state.analysis_fps = state.inference_ms = 0;
+                camera.reset(); clear_camera_view(); state.update = {};
                 state.error = true; state.update.message = demoErrorMessage(std::current_exception(), uiText(u8"摄像头已停止: ")); publish(state);
             }
         }

@@ -157,11 +157,28 @@ search_stalled() {
     else return 1; fi
 }
 
-same_stalled_search() {
-    read_search_health && [ "$watch_id" = "$health_pid:$health_mode:$health_epoch" ] &&
+live_search_process() {
+    read_search_health &&
         [ "/proc/$health_pid/exe" -ef "$DEMO_RUNTIME/bin/hiface_desktop" ] &&
         awk '/^TracerPid:/ { untraced=($2==0) } /^State:/ { live=($2 !~ /^[TtZ]$/) }
-             END { exit !(untraced && live) }' "/proc/$health_pid/status" || return 1
+             END { exit !(untraced && live) }' "/proc/$health_pid/status"
+}
+
+# Only the active RGB search may be interrupted for ISP colour recovery.
+# Paused searches, dialogs and other camera pages disarm the health record.
+rgb_search() {
+    live_search_process && [ "$health_mode" = rgb ] || return 1
+    for fd in /proc/"$health_pid"/fd/*; do
+        if [ "$fd" -ef /dev/v4l/by-path/platform-rkisp-vir1-video-index0 ]; then
+            echo "$health_pid:$health_epoch $health_preview"
+            return 0
+        fi
+    done
+    return 1
+}
+
+same_stalled_search() {
+    live_search_process && [ "$watch_id" = "$health_pid:$health_mode:$health_epoch" ] || return 1
     case "$stalled" in
         ui) [ "$watch_tick" = "$health_tick" ];;
         preview) [ "$watch_preview" = "$health_preview" ];;
@@ -389,6 +406,7 @@ case "${1:-}" in
     start) start "${2:-}" ;;
     wait-start) wait_start "${2:-}" ;;
     paired-search) paired_search_active && echo rgbir ;;
+    rgb-search) rgb_search ;;
     stop) stop "${2:-}" ;;
     restart) stop && start ;;
     status)
@@ -401,5 +419,5 @@ case "${1:-}" in
             exit 1
         fi
         ;;
-    *) echo "Usage: $0 {start|stop|restart|status|paired-search}"; exit 1 ;;
+    *) echo "Usage: $0 {start|stop|restart|status|paired-search|rgb-search}"; exit 1 ;;
 esac

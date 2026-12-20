@@ -55,6 +55,8 @@ void yuyvFrame(const uint8_t* bytes, size_t size, int width, int height, int str
 void nv12Frame(const uint8_t* bytes, size_t size, int width, int height, int stride, bool nv21,
               HiFaceYuvRangeV1 range, HiFaceYuvMatrixV1 matrix, CameraFrame& output,
               bool make_preview = true);
+void halfNv12Frame(const RawCameraFrame& raw, bool nv21, CameraFrame& output);
+void pairedNv12Preview(const RawCameraFrame& raw, bool nv21, CameraFrame& output);
 void rgbaFrame(const Image& image, CameraFrame& output, bool make_preview = true);
 void rotateFrameCounterClockwise(CameraFrame& frame);
 void rotateFrameClockwise(CameraFrame& frame);
@@ -66,6 +68,7 @@ void infraredFrame(const uint8_t* bytes, size_t size, int width, int height, int
 //
 // 明确选择 RGB 或红外采集处理的传感器角色，独立于设备枚举顺序。
 enum class RgbIrCameraRole { rgb, infrared };
+struct V4l2StreamConfig;
 // Owner of one V4L2 stream and its MMAP buffers, used by the capture thread. Expose owned raw/decoded
 // frames for downstream work; preview conversion and SDK analysis stay separate. Clear imaging is
 // required; face search recommends wide dynamic range above 105 dB.
@@ -88,6 +91,8 @@ public:
     void close() noexcept;
     bool read(CameraFrame& frame, int timeout_ms = 0);
     bool readAnalysis(CameraFrame& frame);
+    // Return completed buffers without waiting, converting pixels or publishing a frame.
+    void recycleAnalysisBuffers();
     // Copy one V4L2 payload into owned bytes before requeueing its MMAP buffer. This separates device
     // capture from later preview/analysis decoding; callers must use only a successfully returned frame.
     //
@@ -126,8 +131,8 @@ private:
     HiFaceYuvMatrixV1 matrix_ = HIFACE_YUV_MATRIX_BT601;
     std::vector<Buffer> buffers_;
     std::string description_;
-    void openStream(const std::string& device, int width, int height, int fps, bool prefer_mjpeg, bool infrared,
-                    int rotation = -1);
+    void openStream(const std::string& device, int width, int height, int fps,
+                    const V4l2StreamConfig& config, int rotation);
     bool waitForFrame(int timeout_ms);
     bool readFrame(CameraFrame* frame, int preview_width, int preview_height, bool analysis_only,
                    RawCameraFrame* raw = nullptr);

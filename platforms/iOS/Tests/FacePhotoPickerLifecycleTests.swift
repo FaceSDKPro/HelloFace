@@ -13,6 +13,11 @@ import Foundation
 }
 struct PhotoPickerContext { let coordinator: FacePhotoPicker.Coordinator }
 struct HiFaceRGBAImage: Sendable {}
+struct LibraryPhoto: Sendable {
+    let image: HiFaceRGBAImage
+    let filename: String
+    let suggestedName: String?
+}
 struct HiFaceError: Error {
     enum Code { case unsupportedFormat }
     let code: Code
@@ -34,18 +39,21 @@ struct PHPickerConfiguration {
 @MainActor protocol PHPickerViewControllerDelegate {}
 @MainActor final class PHPickerViewController {
     var delegate: (any PHPickerViewControllerDelegate)?
-    init(configuration: PHPickerConfiguration) {}
+    let configuration: PHPickerConfiguration
+    init(configuration: PHPickerConfiguration) { self.configuration = configuration }
 }
 struct PHPickerResult { let itemProvider: PhotoProvider }
 @MainActor final class PhotoProvider {
+    var suggestedName: String?
     let progress = Progress(totalUnitCount: 1)
+    var requested: Bool { completion != nil }
     private var completion: (@Sendable (URL?, (any Error)?) -> Void)?
     func loadFileRepresentation(forTypeIdentifier: String,
                                 completionHandler: @escaping @Sendable (URL?, (any Error)?) -> Void) -> Progress {
         completion = completionHandler
         return progress
     }
-    func complete() { completion?(nil, nil) }
+    func complete(_ url: URL? = nil) { completion?(url, nil) }
 }
 enum StaticPhotoDecoder {
     static func decode(fileURL: URL, maximumPixelSize: Int = 1_080) -> Result<HiFaceRGBAImage, HiFaceError> { .success(HiFaceRGBAImage()) }
@@ -83,6 +91,30 @@ enum StaticPhotoDecoder {
         await flush()
         precondition(delivered == 1, "Active picker failed to deliver its result")
         FacePhotoPicker.dismantleUIViewController(controller, coordinator: current)
-        print("Photo picker lifecycle: late, queued and active deliveries passed")
+        var photos: [FacePhotoPicker.Loader] = []
+        let library = FacePhotoPicker.library { photos = $0 }
+        let coordinator = library.makeCoordinator()
+        let context = PhotoPickerContext(coordinator: coordinator)
+        precondition(library.makeUIViewController(context: context).configuration.selectionLimit == 100)
+        precondition(picker.makeUIViewController(context: context).configuration.selectionLimit == 1)
+        let first = PhotoProvider(), second = PhotoProvider()
+        coordinator.picker(controller, didFinishPicking: [PHPickerResult(itemProvider: first), PHPickerResult(itemProvider: second)])
+        FacePhotoPicker.dismantleUIViewController(controller, coordinator: coordinator)
+        precondition(photos.count == 2 && !first.requested && !second.requested)
+        let control = FaceSearchImportControl()
+        let read = Task { await photos[0](control) }
+        await flush()
+        precondition(first.requested && !second.requested)
+        control.stop()
+        precondition(first.progress.isCancelled)
+        first.complete()
+        _ = await read.value
+        second.suggestedName = "张三.正面"
+        let next = Task { await photos[1](FaceSearchImportControl()) }
+        await flush()
+        second.complete(URL(fileURLWithPath: "/tmp/representation.jpeg"))
+        let loaded = await next.value
+        precondition(loaded?.filename == "representation.jpeg" && loaded?.suggestedName == "张三.正面")
+        print("Photo picker lifecycle: single, deferred selection and cancellation passed")
     }
 }

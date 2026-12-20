@@ -100,7 +100,7 @@ public:
     //
     // 相册录入要求检测结果恰有一张脸，提取失败的人脸也计数；返回独立持有的预览/特征草稿，保存仍须明确确认。
     CaptureResult captureEnrollmentImage(const Image& image);
-    void insertFeature(const std::string& id, const Feature& feature) { client_.insertFeature(id, feature); }
+    void saveFeature(const std::string& id, const Feature& feature) { client_.saveFeature(id, feature); }
     std::vector<std::pair<std::string, float>> query(const Feature& feature) { return client_.query(feature); }
     uint64_t count() const { return client_.count(); }
     HiFaceSessionHandle nativeHandle() const { return client_.nativeHandle(); }

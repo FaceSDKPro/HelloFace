@@ -1,5 +1,4 @@
 #include "lighting.h"
-#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -157,50 +156,5 @@ InfraredLighting::~InfraredLighting() = default;
 
 bool InfraredLighting::setActive(bool active) noexcept {
     return board_ && board_->setActive(active);
-}
-
-// T92P RGB status-lamp backend with explicit off cleanup and bounded retry state; do not mix these pins
-// with door/relay control.
-//
-// 显式关闭清理并有界重试的 T92P RGB 状态灯后端，不将这些引脚混用于门控/继电器。
-struct SearchStatusLighting::Board {
-    Board(const char* red, const char* green, const char* blue) : paths{red, green, blue} {}
-    ~Board() { setColor(SearchLightColor::off, true); }
-
-    bool clear() noexcept {
-        bool off = true;
-        for (const auto& path : paths) off = writeValue(path, 0) && off;
-        return off;
-    }
-
-    void setColor(SearchLightColor color, bool shutdown = false) noexcept {
-        const int value = static_cast<int>(color);
-        if (!state.shouldWrite(value, shutdown)) return;
-        // Turn the previous color off before enabling another channel.
-        const bool cleared = clear();
-        if (cleared && (color == SearchLightColor::off || writeValue(paths[value - 1], 1))) {
-            state.applied(value);
-            constexpr const char* names[] = {"off", "red", "green", "blue"};
-            std::fprintf(stderr, "[Lighting] search_status=%s\n", names[value]);
-        } else if (state.failed(value, cleared && clear())) {
-            std::fprintf(stderr, "[Lighting] search status GPIO write failed\n");
-        }
-    }
-
-    std::array<std::string, 3> paths;
-    LampState state;
-};
-
-SearchStatusLighting::SearchStatusLighting() {
-    const char* red = std::getenv("HIFACE_RGBIR_LED_RED");
-    const char* green = std::getenv("HIFACE_RGBIR_LED_GREEN");
-    const char* blue = std::getenv("HIFACE_RGBIR_LED_BLUE");
-    if (red && *red && green && *green && blue && *blue)
-        board_ = std::make_unique<Board>(red, green, blue);
-}
-SearchStatusLighting::~SearchStatusLighting() = default;
-
-void SearchStatusLighting::setColor(SearchLightColor color) noexcept {
-    if (board_) board_->setColor(color);
 }
 }

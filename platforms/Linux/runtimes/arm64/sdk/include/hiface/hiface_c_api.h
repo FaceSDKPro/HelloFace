@@ -191,16 +191,8 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_open_v1(
 /** 关闭并擦除内存特征缓存。NULL 安全；销毁前宿主必须停止对此 handle 的并发调用。 */
 HIFACE_API void HIFACE_CALL hiface_search_close_v1(HiFaceSearchDatabaseHandle database);
 /**
- * 原子批量新增；任何重复 ID（含批内重复）使整批以 ALREADY_EXISTS 回滚。
- * 新增后超过 HIFACE_SEARCH_MAX_ENTRIES 条时返回 HIFACE_STATUS_GALLERY_FULL。
- * count 为 1..HIFACE_SEARCH_MAX_BATCH_ENTRIES；entries 及成员仅借用到返回。
- * NULL tag/group 写为空串；各批独立提交。
- */
-HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_insert_v1(
-        HiFaceSearchDatabaseHandle database, const HiFaceSearchFeatureEntryV1* const* entries, uint32_t count);
-
-/**
- * 原子批量 upsert，faceID 为全库主键，同 ID 最后一次输入生效。任一失败整批回滚。
+ * 按 faceID 新增或覆盖记录，保留已有 extra。同批重复 ID 以输入顺序的最后一条为准，不比较更新时间。
+ * 校验所有输入，包括被后续记录覆盖的项。任一校验或写入失败时整批回滚。
  * 净增后超过 HIFACE_SEARCH_MAX_ENTRIES 条时返回 HIFACE_STATUS_GALLERY_FULL。
  * entries 是结构体指针数组，输入及成员仅借用到返回，count 为 1..HIFACE_SEARCH_MAX_BATCH_ENTRIES。
  * NULL tag/group 写为空串；大库分批导入、各批独立提交，全部完成后按实际 group/tag 范围 warm_up 一次。
@@ -208,6 +200,11 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_insert_v1(
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_upsert_v1(
         HiFaceSearchDatabaseHandle database, const HiFaceSearchFeatureEntryV1* const* entries,
         uint32_t count);
+/** 按 entries 顺序传入 count 个可选 extra（UTF-8，最长 1024 字节）。数组或元素为 NULL 时，
+ * 新记录存空串，覆盖已有记录时保留原值。显式空串清空。文本仅借用到调用返回。 */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_upsert_with_extra_v1(
+        HiFaceSearchDatabaseHandle database, const HiFaceSearchFeatureEntryV1* const* entries,
+        uint32_t count, const char* const* extras);
 /** 找不到返回 NOT_FOUND；失败时 *out_results 为 NULL。成功结果持有一条独立记录。 */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_get_v1(
         HiFaceSearchDatabaseHandle database, const char* face_id, HiFaceSearchResultsHandle* out_results);
@@ -218,6 +215,10 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_contains_v1(
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_update_metadata_v1(
         HiFaceSearchDatabaseHandle database, const char* face_id, const char* group,
         const char* tag, int64_t update_time_ms);
+/** 原子更新 group、tag、extra，至少一个非 NULL。NULL 保留原值，空串清空。特征不变。 */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_update_metadata_with_extra_v1(
+        HiFaceSearchDatabaseHandle database, const char* face_id, const char* group,
+        const char* tag, const char* extra, int64_t update_time_ms);
 /** 删除不存在的 ID 也是成功，*out_deleted 为 0；已有记录删除后为 1。 */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_delete_v1(
         HiFaceSearchDatabaseHandle database, const char* face_id, uint64_t* out_deleted);
@@ -279,6 +280,10 @@ HIFACE_API uint32_t HIFACE_CALL hiface_search_results_count_v1(HiFaceSearchResul
  */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_results_get_v1(
         HiFaceSearchResultsHandle results, uint32_t index, HiFaceSearchEntryV1* out_entry, float* out_score);
+/** 同时读取可选的 extra。成功时借用到结果释放，无值为空串，失败时置 NULL。可传 NULL 忽略。 */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_results_get_with_extra_v1(
+        HiFaceSearchResultsHandle results, uint32_t index, HiFaceSearchEntryV1* out_entry,
+        float* out_score, const char** out_extra);
 /** 释放结果并擦除特征；NULL 安全，销毁前须停止对此 results 的访问。 */
 HIFACE_API void HIFACE_CALL hiface_search_results_destroy_v1(HiFaceSearchResultsHandle results);
 
@@ -694,7 +699,7 @@ typedef struct HiFaceFlowConfigV1 {
     uint32_t api_version;
     HiFaceFlowModeV1 mode;
     HiFaceFlowActionV1 actions[HIFACE_MAX_FACE_FLOW_ACTIONS];
-    /* GUIDED_CAPTURE 必须为 0；其余模式允许为 0。 */
+    /* GUIDED_CAPTURE 必须为 0。1:1 只要有动作就需要 RGB 活体授权，静默检测仍由 mode 决定。 */
     uint32_t action_count;
     /* 单个动作的额度；整组总时限为它乘以动作数。 */
     int64_t action_timeout_ms;
@@ -894,10 +899,11 @@ typedef struct HiFaceSearchBatchOpaque* HiFaceSearchBatchHandle;
 typedef struct HiFaceSearchCameraConfigV1 {
     uint32_t struct_size;
     uint32_t multi_face; /* 0 = 1:N, 1 = M:N; neither mode checks head pose */
-    uint32_t need_liveness; /* only 1:N; single-frame S/M silent liveness */
+    /* 普通搜索只需特征和搜索授权。单人搜索设为 1 还需 RGB 活体授权，执行单帧静默检测。 */
+    uint32_t need_liveness;
     uint32_t max_faces; /* 1..5; single mode always selects one */
     float threshold; /* finite [0.75, 0.85], inclusive match */
-    uint32_t interval_ms; /* success only, 0..3000; default 0 */
+    uint32_t interval_ms; /* success only, clamped to 200..5000 ms, default 200 (including zero) */
     uint32_t timeout_ms; /* 1000..3000; default 3000 */
     const char* group; /* null/empty = unrestricted, otherwise exact */
     const char* tag;

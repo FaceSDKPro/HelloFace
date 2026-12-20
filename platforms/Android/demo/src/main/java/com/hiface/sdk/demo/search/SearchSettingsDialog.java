@@ -23,18 +23,8 @@ import com.hiface.sdk.search.FaceSearchSessionConfig;
  * 设置只编辑草稿，校验通过并点击“应用”后才更新运行中的搜索。
  */
 final class SearchSettingsDialog {
-    /**
-     * Start the next round immediately after a match by default; this interval affects successful rounds,
-     * not camera frame rate.
-     *
-     * 默认匹配成功后立即开始下一轮；只影响成功后的下一轮，不控制相机帧率。
-     */
-    static final int DEMO_SUCCESS_INTERVAL_MILLIS = 0;
-
     static FaceSearchSessionConfig demoDefaultConfig() {
-        return FaceSearchSessionConfig.builder()
-                .searchIntervalMillis(DEMO_SUCCESS_INTERVAL_MILLIS)
-                .build();
+        return FaceSearchSessionConfig.builder().build();
     }
 
     /**
@@ -230,9 +220,9 @@ final class SearchSettingsDialog {
     }
 
     /**
-     * Restore Demo defaults; a zero success interval starts the next round immediately after a match.
+     * Use the same defaults as a newly opened search screen.
      *
-     * 恢复 Demo 参数；成功间隔默认为 0，匹配成功后立即开始下一轮。
+     * 恢复首次进入搜索页时的 Demo 参数。
      */
     private void resetDraft() {
         FaceSearchSessionConfig defaults = demoDefaultConfig();
@@ -278,7 +268,7 @@ final class SearchSettingsDialog {
             }
             rgbThreshold.box.setError(null);
         }
-        if (!interval.integerIn(0, 3000, R.string.search_ui_error_interval)
+        if (!interval.integerIn(Integer.MIN_VALUE, Integer.MAX_VALUE, R.string.search_ui_error_interval)
                 || !timeout.integerIn(1000, 3000, R.string.search_ui_error_timeout)) {
             return null;
         }

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <iomanip>
 #include <chrono>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <mutex>
@@ -35,8 +36,13 @@ std::filesystem::path demoDataDirectory() {
     return directory / HIFACE_DEMO_TEXT(L"HiFaceDemo");
 }
 std::filesystem::path logDirectory() { return demoDataDirectory() / L"logs"; }
-void HIFACE_CALL sdkLog(HiFaceLogLevel, const char* tag, const char* message, void*) {
-    try { writeLog(std::string("[") + (tag ? tag : "SDK") + "] " + (message ? message : "")); } catch (...) {}
+void HIFACE_CALL sdkLog(HiFaceLogLevel level, const char* tag, const char* message, void*) {
+    try {
+        if (level == HIFACE_LOG_INFO && tag && std::strcmp(tag, "HelloFace") == 0 && message)
+            writeLog(message);
+        else
+            writeLog(std::string("[") + (tag ? tag : "SDK") + "] " + (message ? message : ""));
+    } catch (...) {}
 }
 void initializeLog(const char* application) {
     hiface::setLogCallback(sdkLog);

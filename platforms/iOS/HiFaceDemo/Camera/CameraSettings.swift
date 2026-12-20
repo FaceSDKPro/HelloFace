@@ -13,11 +13,21 @@ struct CameraSettingsView: View {
     private var mirrorsOverlayCoordinates = false
     @AppStorage(DemoCameraSettings.zoomRatioKey)
     private var zoomRatio = Double(CameraZoomPolicy.preferredDisplayFactor)
+    @AppStorage(DemoCameraSettings.prefersBackCameraKey)
+    private var prefersBackCamera = false
     @State private var zoomRanges = CameraZoomRanges(front: nil, back: nil)
-    @State private var zoomControlsEnabled = false
 
     var body: some View {
         Form {
+            Section {
+                Picker(DemoL10n.text("默认摄像头"), selection: $prefersBackCamera) {
+                    Text(DemoL10n.text("前置")).tag(false)
+                    Text(DemoL10n.text("后置")).tag(true)
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text(DemoL10n.text("默认摄像头"))
+            }
 
             Section {
                 ForEach(CameraAnalysisResolution.allCases) { value in
@@ -41,20 +51,13 @@ struct CameraSettingsView: View {
             }
 
             Section {
-                if zoomControlsEnabled {
+                if let range = zoomRanges.range(prefersBackCamera: prefersBackCamera) {
+                    zoomControls(range: range)
                 } else {
-                    HStack {
-                        Text(DemoL10n.text("目标倍率"))
-                        Spacer()
-                        Text("0.8×").foregroundStyle(.secondary)
-                    }
+                    Text(DemoL10n.text("无法读取镜头变焦范围")).foregroundStyle(.secondary)
                 }
             } header: {
-                Text(DemoL10n.text(zoomControlsEnabled ? "变焦倍率" : "镜头视野"))
-            } footer: {
-                if !zoomControlsEnabled {
-                    Text(DemoL10n.text("优先使用 0.8×；普通广角可能最低为 1.0×。实际倍率见相机页。"))
-                }
+                Text(DemoL10n.text("变焦倍率"))
             }
 
             Section {
@@ -69,6 +72,12 @@ struct CameraSettingsView: View {
         .tint(DemoTheme.contentAccent)
         .navigationTitle(DemoL10n.text("SDK参数设置"))
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            zoomRanges = CameraPipeline.displayZoomRanges(resolution: resolution)
+        }
+        .onChange(of: resolution) { value in
+            zoomRanges = CameraPipeline.displayZoomRanges(resolution: value)
+        }
     }
 
     @ViewBuilder

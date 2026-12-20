@@ -187,7 +187,7 @@ int galleryCommand(int argc, char** argv) {
     } else if (command == "gallery-import") {
         const auto rows = readFeatureFile(argv[3]); size_t saved = 0;
         try {
-            while (saved < rows.size()) { const auto count = std::min<size_t>(100, rows.size() - saved); saveEntries(database, rows, saved, count, true); saved += count; }
+            while (saved < rows.size()) { const auto count = std::min<size_t>(100, rows.size() - saved); saveEntries(database, rows, saved, count); saved += count; }
         } catch (...) { std::cerr << "Import stopped; previous batches saved=" << saved << '\n'; throw; }
         std::cout << "saved=" << saved << '\n';
     } else {

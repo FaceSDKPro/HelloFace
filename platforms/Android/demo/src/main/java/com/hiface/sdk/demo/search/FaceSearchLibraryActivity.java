@@ -1,5 +1,6 @@
 package com.hiface.sdk.demo.search;
 
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -10,6 +11,9 @@ import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
@@ -66,6 +70,16 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
     private boolean importCleanupPending;
     private boolean pageStarted;
     private int importSaved;
+    private final ActivityResultLauncher<PickVisualMediaRequest> photos = registerForActivityResult(
+            new ActivityResultContracts.PickMultipleVisualMedia(FaceSearchStore.LOCAL_PHOTO_LIMIT), uris -> {
+                if (uris.isEmpty() || !pageStarted || importing) return;
+                // Some document pickers do not enforce the requested limit.
+                if (uris.size() > FaceSearchStore.LOCAL_PHOTO_LIMIT) {
+                    Toast.makeText(this, R.string.search_ui_photo_limit, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                confirmPhotoImport(uris);
+            });
 
     /**
      * Create a screen-owned connection and list; start reads when the screen becomes visible.
@@ -152,17 +166,14 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
         });
     }
 
-    /**
-     * Keep one top-right menu containing refresh and both bulk-import examples.
-     *
-     * 右上角只保留一个菜单入口，集中展示刷新和两种批量导入示例。
-     */
+    /** Keep both sample imports and local photos in the same menu. */
     private void showMenu(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.inflate(R.menu.face_search_library);
         popup.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.libraryMenuRefresh) {
-                resetSearch();
+            if (item.getItemId() == R.id.libraryMenuImportPhoto) {
+                photos.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
                 return true;
             }
             if (item.getItemId() == R.id.libraryMenuImportFeatures) {
@@ -198,8 +209,30 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
                         : R.string.search_ui_import_features_message)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.search_ui_import_start,
-                        (d, which) -> startImport(images))
+                        (d, which) -> startImport(images, Collections.emptyList(), ""))
                 .create();
+        dialog.show();
+    }
+
+    private void confirmPhotoImport(List<Uri> photos) {
+        EditText folder = new EditText(this);
+        folder.setSingleLine(true);
+        folder.setHint(R.string.search_ui_photo_folder);
+        android.widget.FrameLayout fields = new android.widget.FrameLayout(this);
+        int padding = (int) (20 * getResources().getDisplayMetrics().density);
+        fields.setPadding(padding, 0, padding, 0);
+        fields.addView(folder);
+        if (dialog != null) dialog.dismiss();
+        dialog = SearchUi.dialog(this)
+                .setTitle(R.string.search_ui_import_photo)
+                .setMessage(R.string.search_ui_photo_id_rule)
+                .setView(fields)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.search_ui_import_start, (d, which) -> {
+                    if (!pageStarted || importing || store == null) return;
+                    cancelTask(); // Returning from the picker can start a list refresh.
+                    startImport(true, photos, folder.getText().toString());
+                }).create();
         dialog.show();
     }
 
@@ -209,12 +242,12 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
      *
      * 页面只选择导入类型；JSON 解析、下载、特征提取和分批写库都由 Store 串行完成。
      */
-    private void startImport(boolean images) {
-        if (store == null || loading) {
+    private void startImport(boolean images, List<Uri> local, String folder) {
+        if (store == null || (loading && local.isEmpty())) {
             return;
         }
         int requestId = ++generation;
-        int count = images ? FaceSearchStore.IMAGE_DEMO_COUNT
+        int count = !local.isEmpty() ? local.size() : images ? FaceSearchStore.IMAGE_DEMO_COUNT
                 : FaceSearchStore.FEATURE_DEMO_COUNT;
         loading = true;
         importing = true;
@@ -284,9 +317,16 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
                 return;
             }
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-            resetSearch();
+            if (summary.singlePhotoId != null) {
+                query.setText(summary.singlePhotoId);
+                lookup();
+            } else {
+                resetSearch();
+            }
         };
-        if (images) {
+        if (!local.isEmpty()) {
+            pendingTask = store.importPhotos(local, folder, ownedSdk.capture(), progress, complete);
+        } else if (images) {
             pendingTask = store.importImageDemo(ownedSdk.capture(), progress, complete);
         } else {
             pendingTask = store.importFeatureDemo(progress, complete);
@@ -637,12 +677,7 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
         emptyHint.setText(hint);
     }
 
-    /**
-     * Show empty state on an initial-read failure; preserve loaded items on an append failure and allow
-     * refresh to retry.
-     *
-     * 首批失败显示空态；追加失败保留已加载内容，用户可点击刷新重试。
-     */
+    /** Keep loaded rows on an append failure. The search action retries the current query. */
     private void showError(HiFaceError error, boolean initial) {
         loading = false;
         canLoadMore = false;

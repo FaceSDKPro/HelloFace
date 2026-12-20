@@ -19,7 +19,6 @@ struct Settings {
     bool detailed = true, mirror = false;
     bool parameters_valid = true; // Invalid saved drafts may navigate, but must not start a fallback flow. / 无效草稿允许进页，但不自动启动回退参数的流程。
     bool open_preview_on_entry = true;
-    bool import_overwrite = true;
     int rotation = 0;
     int zoom_percent = 100;
     std::wstring camera_link;
@@ -34,8 +33,9 @@ struct Settings {
 enum class Action { Apply, EnterPage, OpenCamera, CloseCamera, StartFlow, Cancel, Pause,
     LoadA, LoadB, Compare, SetImageReference, ImportReference,
     ExportFeature, ExportPreview, ImageEnroll, RefreshGallery, NextPage,
-    DeletePerson, UpdatePerson, ImportJson, ExportJson, ImportImages, ImportImageUrls, SearchPhoto, SearchPhotoAgain, ReleaseMemory, SaveEnrollment, ReplaceEnrollment,
+    DeletePerson, UpdatePerson, ImportJson, ImportImages, ImportImageUrls, SearchPhoto, SearchPhotoAgain, SaveEnrollment,
     SaveReference, SelectReference, DeleteReference, ClearComparisonA, ClearComparisonB };
+inline constexpr size_t localPhotoLimit = 100;
 inline bool isImportAction(Action action) {
     return action == Action::ImportJson || action == Action::ImportImages || action == Action::ImportImageUrls;
 }
@@ -67,7 +67,7 @@ inline bool replacesView(Action action) {
 inline bool commitsData(Action action) {
     switch (action) {
         case Action::DeletePerson: case Action::DeleteReference: case Action::UpdatePerson:
-        case Action::SaveEnrollment: case Action::ReplaceEnrollment: case Action::SaveReference: return true;
+        case Action::SaveEnrollment: case Action::SaveReference: return true;
         default: return false;
     }
 }

@@ -229,29 +229,31 @@ struct ComparisonLayout {
     }
     int slotAt(int x,int y) const { for(int i=0;i<2;++i)if(slots[i].contains(x,y))return i;return -1; }
 };
-// Fit the largest circle below the measured caption, keeping the camera center when space allows.
+// Reserve four pixels below the guide for every five above, with a cap for short frames.
 //
-// 按实际提示文字留出高度和间隔；在可见画面内尽量放大圆框，空间允许时对准画面中心。
+// 圆框上下留白按 5:4 分配，矮画面优先保留取景空间。
 struct CaptureGuideLayout {
     UiRect prompt, opening;
 
     static int captionWidth(UiRect preview, int dpi) {
-        const int margin = std::min((12 * dpi + 48) / 96, preview.width() / 4);
+        const int margin = std::min(12 * dpi / 96, preview.width() / 4);
         return preview.width() - 2 * margin;
     }
 
     CaptureGuideLayout(UiRect preview, int dpi, int text_height) {
-        const auto px = [dpi](int value) { return (value * dpi + 48) / 96; };
+        const auto px = [dpi](int value) { return value * dpi / 96; };
         const int inset = std::min({px(4), preview.width()/4, preview.height()/8});
         const int gap = std::min(px(10), preview.height()/8);
         const int available = preview.height() - 2*inset - gap;
         const int prompt_height = std::min(std::max(px(28), text_height), available - std::min(px(24), available/2));
-        const int diameter = std::min(preview.width() - 2*inset, available - prompt_height);
+        const int above = inset + prompt_height + gap;
+        const int below = std::min(above * 4 / 5, (preview.height() - above) / 3);
+        const int diameter = std::min(preview.width() - 2*inset, preview.height() - above - below);
         if (diameter < 2 || prompt_height < 1) return;
 
         const int left = preview.left + (preview.width() - diameter)/2;
-        const int top = std::max(preview.top + (preview.height() - diameter)/2,
-            preview.top + inset + prompt_height + gap);
+        const int space = preview.height() - diameter;
+        const int top = preview.top + std::max(above, space - space * 4 / 9);
         opening = {left, top, left + diameter, top + diameter};
         const int caption_width = captionWidth(preview, dpi);
         const int caption_left = preview.left + (preview.width() - caption_width)/2;
@@ -399,8 +401,8 @@ struct ToolbarLayout {
     static constexpr int control_height = 40, gap = 8;
     int left, right, x, y;
     ToolbarLayout(int start, int end, int top) : left(start), right(end), x(start), y(top) {}
-    UiRect place(int width) {
-        if (x > left && x + width > right) { x = left; y += control_height + gap; }
+    UiRect place(int width, int following = 0) {
+        if (x > left && x + width + following > right) { x = left; y += control_height + gap; }
         UiRect area{x, y, std::min(right, x + width), y + control_height}; x += width + gap; return area;
     }
 };

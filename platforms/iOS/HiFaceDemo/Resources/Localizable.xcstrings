@@ -171,53 +171,19 @@
         }
       }
     },
-    "0–3000 ms，默认 0；匹配成功后等待，不控制帧率。": {
+    "范围200-5000毫秒，默认200毫秒。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "0–3000 ms, default 0. Wait after a match; does not control FPS."
+            "value": "200–5000 ms, default 200 ms."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "0–3000 ms，默认 0；匹配成功后等待，不控制帧率。"
-          }
-        }
-      }
-    },
-    "0–3000 毫秒，默认 0；匹配成功后等待的时间。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "0–3000 ms, default 0. Wait time after a match."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "0–3000 毫秒，默认 0；匹配成功后等待的时间。"
-          }
-        }
-      }
-    },
-    "0–3000 毫秒，默认 0；匹配成功后等待，不控制帧率。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "0–3000 ms, default 0. Wait after a match; does not control FPS."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "0–3000 毫秒，默认 0；匹配成功后等待，不控制帧率。"
+            "value": "范围200-5000毫秒，默认200毫秒。"
           }
         }
       }
@@ -443,23 +409,6 @@
         }
       }
     },
-    "Face ID “{0}” 已存在，替换为本次采集？": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID “{0}” exists. Replace it with this capture?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID “{0}” 已存在，替换为本次采集？"
-          }
-        }
-      }
-    },
     "Face ID 与特征保存失败": {
       "extractionState": "manual",
       "localizations": {
@@ -507,23 +456,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Face ID 与特征已保存到 Demo"
-          }
-        }
-      }
-    },
-    "Face ID 已存在": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID already exists"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face ID 已存在"
           }
         }
       }
@@ -3061,70 +2993,104 @@
         }
       }
     },
-    "导入 1 万条内置 HF1 特征，覆盖同 Face ID 记录。": {
+    "导入网络人脸图": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import 10,000 bundled HF1 features. Replace existing Face IDs."
+            "value": "Import Online Face Photos"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导入 1 万条内置 HF1 特征，覆盖同 Face ID 记录。"
+            "value": "导入网络人脸图"
           }
         }
       }
     },
-    "导入1万条人脸特征": {
+    "导入本地人脸图": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import 10,000 Features"
+            "value": "Import Local Face Photos"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导入1万条人脸特征"
+            "value": "导入本地人脸图"
           }
         }
       }
     },
-    "导入1千张人脸图片": {
+    "本批图片的文件夹名（可选）": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import 1,000 Images"
+            "value": "Folder name for this batch (optional)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导入1千张人脸图片"
+            "value": "本批图片的文件夹名（可选）"
           }
         }
       }
     },
-    "导入内置的 1 万条 HF1 特征，覆盖同 Face ID 记录。": {
+    "Face ID 为文件夹名_文件名，去掉最后一个扩展名。无法获取文件夹名且未填写时只用文件名。相同 ID 将覆盖原记录。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import 10,000 bundled HF1 features. Replace existing Face IDs."
+            "value": "Face IDs use folder_filename without the final extension. If no folder is entered or available, only the filename is used. Matching IDs overwrite existing records."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导入内置的 1 万条 HF1 特征，覆盖同 Face ID 记录。"
+            "value": "Face ID 为文件夹名_文件名，去掉最后一个扩展名。无法获取文件夹名且未填写时只用文件名。相同 ID 将覆盖原记录。"
+          }
+        }
+      }
+    },
+    "一次最多选择 100 张图片": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select up to 100 photos at a time"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一次最多选择 100 张图片"
+          }
+        }
+      }
+    },
+    "点击查找重试，或重新进入人脸库。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Search to retry, or reopen the face library."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击查找重试，或重新进入人脸库。"
           }
         }
       }
@@ -3346,23 +3312,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已加载 · {0} · 坐标校正{1}"
-          }
-        }
-      }
-    },
-    "已取消覆盖": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overwrite cancelled"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已取消覆盖"
           }
         }
       }
@@ -3996,7 +3945,7 @@
         }
       }
     },
-    "成功后的间隔": {
+    "匹配成功后的间隔": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -4008,12 +3957,12 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "成功后的间隔"
+            "value": "匹配成功后的间隔"
           }
         }
       }
     },
-    "成功间隔 {0} ms": {
+    "匹配后间隔 {0} ms": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -4025,7 +3974,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "成功间隔 {0} ms"
+            "value": "匹配后间隔 {0} ms"
           }
         }
       }
@@ -4115,36 +4064,19 @@
         }
       }
     },
-    "批量导入人脸图片": {
+    "导入人脸特征编码": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import Images"
+            "value": "Import Face Feature Encodings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "批量导入人脸图片"
-          }
-        }
-      }
-    },
-    "批量导入人脸特征": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Features"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "批量导入人脸特征"
+            "value": "导入人脸特征编码"
           }
         }
       }
@@ -5186,23 +5118,6 @@
         }
       }
     },
-    "检查失败：{0}": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check failed: {0}"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "检查失败：{0}"
-          }
-        }
-      }
-    },
     "检测到 {0} 个人脸，搜索匹配成功 {1} 个": {
       "extractionState": "manual",
       "localizations": {
@@ -5594,23 +5509,6 @@
         }
       }
     },
-    "正在匹配人脸库": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Searching the face library"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在匹配人脸库"
-          }
-        }
-      }
-    },
     "正在启动…": {
       "extractionState": "manual",
       "localizations": {
@@ -5815,23 +5713,6 @@
         }
       }
     },
-    "正在新增搜索库记录…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adding a face library record…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在新增搜索库记录…"
-          }
-        }
-      }
-    },
     "正在查找 {0}…": {
       "extractionState": "manual",
       "localizations": {
@@ -5862,23 +5743,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在查询…"
-          }
-        }
-      }
-    },
-    "正在检查搜索库中的 faceId…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking Face ID…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在检查搜索库中的 faceId…"
           }
         }
       }
@@ -5930,23 +5794,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在生成预览，完成后确认录入"
-          }
-        }
-      }
-    },
-    "正在覆盖搜索库记录…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overwriting the face library record…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在覆盖搜索库记录…"
           }
         }
       }
@@ -7634,40 +7481,6 @@
         }
       }
     },
-    "确认覆盖": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Confirm overwrite"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "确认覆盖"
-          }
-        }
-      }
-    },
-    "确认覆盖 {0} 的人脸特征和分组？": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overwrite the face feature and group for {0}?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "确认覆盖 {0} 的人脸特征和分组？"
-          }
-        }
-      }
-    },
     "确认这张人脸照片？": {
       "extractionState": "manual",
       "localizations": {
@@ -7685,19 +7498,19 @@
         }
       }
     },
-    "离线导入内置的 1 万条 HF1 特征，更新同 Face ID 记录。": {
+    "离线导入 1 万条内置人脸特征编码，覆盖相同 Face ID 的记录。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import 10,000 bundled HF1 features offline. Update existing Face IDs."
+            "value": "Import 10,000 bundled face feature encodings offline. Records with matching Face IDs will be replaced."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "离线导入内置的 1 万条 HF1 特征，更新同 Face ID 记录。"
+            "value": "离线导入 1 万条内置人脸特征编码，覆盖相同 Face ID 的记录。"
           }
         }
       }
@@ -7719,19 +7532,19 @@
         }
       }
     },
-    "等待下一次搜索": {
+    "搜索成功": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Waiting for the next search"
+            "value": "Search successful"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "等待下一次搜索"
+            "value": "搜索成功"
           }
         }
       }
@@ -7906,53 +7719,53 @@
         }
       }
     },
-    "联网导入 1 千张图片，每张提取最大人脸，更新同 Face ID 记录。失败图片跳过；停止时保存已完成的尾批，保留已保存数据。": {
+    "联网导入 200 张图片，每张提取最大人脸，更新同 Face ID 记录。失败图片跳过；停止时保存已完成的尾批，保留已保存数据。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download 1,000 images; extract the largest face in each and update existing Face IDs. Skip failed images. Stop saves the completed tail batch and keeps saved data."
+            "value": "Download 200 images and extract the largest face in each. Matching Face IDs are updated. Failed images are skipped. Stopping saves all completed entries, including the final partial batch."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "联网导入 1 千张图片，每张提取最大人脸，更新同 Face ID 记录。失败图片跳过；停止时保存已完成的尾批，保留已保存数据。"
+            "value": "联网导入 200 张图片，每张提取最大人脸，更新同 Face ID 记录。失败图片跳过；停止时保存已完成的尾批，保留已保存数据。"
           }
         }
       }
     },
-    "联网导入 1 千张图片，覆盖同 Face ID 记录。跳过失败图片，保留已保存批次。": {
+    "联网导入 200 张图片，覆盖同 Face ID 记录。跳过失败图片，保留已保存批次。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download and import 1,000 images. Replace existing Face IDs, skip failures and keep saved batches."
+            "value": "Download 200 images. Update matching Face IDs, skip failed images and keep saved batches."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "联网导入 1 千张图片，覆盖同 Face ID 记录。跳过失败图片，保留已保存批次。"
+            "value": "联网导入 200 张图片，覆盖同 Face ID 记录。跳过失败图片，保留已保存批次。"
           }
         }
       }
     },
-    "联网导入 1 千张图片，覆盖同 Face ID 记录；已保存批次保留。": {
+    "联网导入 200 张图片，覆盖同 Face ID 记录；已保存批次保留。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download and import 1,000 images. Replace existing Face IDs; keep saved batches."
+            "value": "Download 200 images. Update matching Face IDs and keep saved batches."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "联网导入 1 千张图片，覆盖同 Face ID 记录；已保存批次保留。"
+            "value": "联网导入 200 张图片，覆盖同 Face ID 记录；已保存批次保留。"
           }
         }
       }
@@ -7970,40 +7783,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动适配镜头；低档适合近距离，中档适合日常检测与活体。实际尺寸见相机页。"
-          }
-        }
-      }
-    },
-    "覆盖": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overwrite"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "覆盖"
-          }
-        }
-      }
-    },
-    "覆盖搜索库记录？": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overwrite this face record?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "覆盖搜索库记录？"
           }
         }
       }
@@ -8276,23 +8055,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "该 Face ID 的特征不存在"
-          }
-        }
-      }
-    },
-    "该 ID 已存在": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This ID already exists"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "该 ID 已存在"
           }
         }
       }
@@ -8858,19 +8620,19 @@
         }
       }
     },
-    "请输入 0–3000 之间的整数": {
+    "请输入整数毫秒数": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter an integer between 0 and 3000"
+            "value": "Enter a whole number of milliseconds"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请输入 0–3000 之间的整数"
+            "value": "请输入整数毫秒数"
           }
         }
       }
@@ -9891,23 +9653,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "非同一人"
-          }
-        }
-      }
-    },
-    "入镜即识别": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recognition starts automatically"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "入镜即识别"
           }
         }
       }
@@ -11030,23 +10775,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "内存或存储空间不足"
-          }
-        }
-      }
-    },
-    "人脸记录已存在": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Face record already exists."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "人脸记录已存在"
           }
         }
       }

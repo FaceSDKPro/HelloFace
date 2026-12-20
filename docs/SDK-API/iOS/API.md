@@ -83,6 +83,8 @@ Apply photo orientation first. Each SDK has one active static-image job and room
 
 ### Liveness and 1:1 verification
 
+Comparing two existing face features requires only the feature and comparison grant. Camera verification also requires capture. Enabling passive liveness or requesting any action requires RGB liveness. Actions alone do not turn on passive liveness.
+
 Start `sdk.startCameraLiveness(configuration:callbacks:)` or `sdk.startCameraVerification(configuration:callbacks:)`, then keep sending camera frames. If you already have both face features, `await sdk.compare(feature:with:)` returns a similarity score from 0 to 1. It measures how close the features are.
 
 | Parameter | Range and default | Purpose |
@@ -103,23 +105,46 @@ The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Stan
 
 ### Face library and search
 
-Open an independent library with `HiFaceSDK.openSearchDatabase()`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search` to query by a face feature. `entries` / `recentEntries` returns metadata, and `featureEntries` pages through records with features. Close an explicitly opened library when finished. Call methods on the database actor with `try await` where required.
+Saving face features and searching require both the feature and search grants. Camera search works without capture. Extracting faces from a photo before searching also requires capture. To search without liveness, set `needsLiveness: false`. Passive RGB checks require RGB liveness.
 
-A library holds at most 50,000 records. A batch succeeds or rolls back as a whole; the last duplicate ID in the batch wins. `contains(faceID:)` reports existence, `entry(faceID:)` throws `.notFound` if absent, and `delete(faceID:)` reports whether a record was removed.
+Open an independent library with `HiFaceSDK.openSearchDatabase()`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search` to query by a face feature. `entries` and `recentEntries` return metadata, and `featureEntries` pages through records with features. Close an explicitly opened library when finished. Call methods on the database actor with `try await` where required.
+
+The library accepts up to 50,000 records. Saving an existing Face ID replaces its feature, timestamp, group and tag. An omitted group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits. `contains(faceID:)` reports existence, `entry(faceID:)` throws `.notFound` if absent, and `delete(faceID:)` reports whether a record was removed.
 
 `deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
 
-Pagination uses `offset` from 0 through `Int32.max` (default 0) and `limit` from 1–1,000 (default 100). `entries` and `featureEntries` sort by Face ID; `recentEntries` sorts newest first. `updateTimeMilliseconds` uses Unix milliseconds; the default 0 selects the current time and negative values are invalid. For `updateMetadata`, nil preserves and empty clears a group or tag; supply at least one. Use `await database.close()` to close the connection; closing the SDK does not close independently opened connections.
+Pagination uses `offset` from 0 through `Int32.max` (default 0) and `limit` from 1–1,000 (default 100). `entries` and `featureEntries` sort by Face ID; `recentEntries` sorts newest first. `updateTimeMilliseconds` uses Unix milliseconds; the default 0 selects the current time and negative values are invalid. Use `await database.close()` to close the connection; closing the SDK does not close independently opened connections.
 
 **Face records and filters**
 
-| Parameter | Range and default | Purpose |
+| Field | UTF-8 length and default | Purpose |
 |---|---|---|
-| Face ID | Required; 1–1024 UTF-8 bytes; no NUL; no default | Application-assigned record ID. Saving the same ID updates that record. It is not a group or tag filter. |
-| `group` | Optional; at most 1024 bytes (UTF-8); no NUL; unrestricted by default | The record's group. Queries match it exactly; `nil` or empty means any group. |
-| `tag` | Optional; at most 1024 bytes (UTF-8); no NUL; unrestricted by default | An application-defined label. Queries match it exactly; `nil` or empty means any tag. |
+| Face ID (`faceID`) | Required, 1–1024 UTF-8 bytes | A case-sensitive ID assigned by your app and unique across the library. Reusing it in another group updates the same record. |
+| `group` | Optional, at most 1024 bytes (UTF-8), empty by default | A group such as `building-A`. Queries match it exactly. Use `nil` or an empty string for any group. |
+| `tag` | Optional, at most 1024 bytes (UTF-8), empty by default | A label such as `staff`. Queries match it exactly. Use `nil` or an empty string for any tag. |
+| `extra` | Optional, at most 1024 UTF-8 bytes, empty on new records by default | Application text, such as an employee ID (`staff-001`), a nickname (`Lin`) or a JSON string. It has no effect on filtering, similarity scores or ranking. |
+
+Each field has its own **1024-byte UTF-8 limit**. Use valid UTF-8 without embedded NULs. For example, a three-byte character repeated 341 times uses 1023 bytes. A 342nd copy exceeds the limit. The SDK rejects oversized input without truncating it.
 
 When both filters are supplied, both must match. With neither filter, search the whole library.
+
+**Saving, updating and reading `extra`**
+
+To store both an employee ID and a nickname, serialize them as a JSON string such as `{"staffId":"staff-001","nickname":"Lin"}` (40 UTF-8 bytes). The 1024-byte limit applies to the entire string, including keys, quotes, punctuation and spaces. In Swift, use `extra.utf8.count` to count bytes.
+
+The SDK treats `extra` as plain text. To change just the nickname, parse the current value in your app and write back the complete updated JSON string.
+
+Use the `extra:` argument of `saveFeature` or of `FaceSearchFeatureEntry` for `saveFeatures`.
+
+Omit `extra` or pass `nil` to keep the existing value. A new record defaults to an empty string. Pass `""` to clear it. For repeated IDs in a batch, the last explicitly supplied `extra` string wins, including `""`.
+
+For `updateMetadata`, supply at least one of `group`, `tag` or `extra`. Use `nil` to keep a field and `""` to clear it. This example updates `extra` on an existing record and sets its timestamp to the current time. The feature, group and tag stay unchanged.
+
+```swift
+try await database.updateMetadata(faceID: "face-001", extra: "staff-001")
+```
+
+Read `.extra` on records from `entry(faceID:)`, `entries`, `recentEntries` and `featureEntries`. For a feature search hit, use `match.entry.extra`. Live camera results omit `extra`. Look up the matched Face ID to get the current record.
 
 **Query by an existing feature (`FaceSearchConfiguration`)**
 
@@ -137,13 +162,21 @@ Use `sdk.startCameraSearch(configuration:callbacks:)` for continuous search. It 
 | `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
 | `returnFrameJPEG` | Defaults to `false` | Set to `true` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
 | `threshold` | 0.75–0.85 inclusive, default 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
-| `searchIntervalMilliseconds` | 0–3,000 ms, default 0 | Delay before the next attempt after a match. |
+| `searchIntervalMilliseconds` | 200–5,000 ms, default 200 ms | Only a successful match delays the next search. Detection continues. Values below 200, including 0, become 200. Values above 5,000 become 5,000. |
 | `searchTimeoutMilliseconds` | 1,000–3,000 ms, default 3,000 ms | Time budget from the first selected face. |
 | `maxFacesPerFrame` | 1–5, default 3 | Face limit in multi-face mode. Single-face mode selects the largest face. |
+
+**How to recognize a new match**
+
+Only `.matchFound` starts the interval after a match. In multi-face mode, check `thresholdPassed` for each face. A match for one person does not identify everyone in the frame.
+
+For example, set `searchIntervalMilliseconds` to `5000`. Keep submitting frames after a match so detection continues. A frame marked `.successInterval` has no new lookup result. Do not use it to record another check-in or grant access again. Search resumes on the next eligible frame after the interval.
 
 `startCameraSearch` immediately returns a session; keep feeding fresh frames during preparation. `pause()` retains the camera-flow slot, so close it before capture or verification. `resume()` resumes it; `update(configuration:)` replaces settings and invalidates old results. Use `onFrame` for display and `onResult` for business decisions. Technical errors pause the session; fix the cause before `resume()`. Closed sessions cannot be reused.
 
 With liveness enabled, search asks the user to move back if the face box exceeds 70% of the oriented frame width or height. Searches without liveness retain their existing size rules.
+
+The Demo draws each box at the latest detected position. During the success interval, a green box and its score can persist for up to one second from the original score if consecutive detections are at most 300 ms apart and the boxes correspond unambiguously. Moving the box alone leaves the result card unchanged. A new decision replaces the old result. Losing the face or an ambiguous match clears the previous score. Boxes disappear after 1.2 seconds without a frame. Always use `onResult` for business decisions.
 
 Check `endReason` first. `.spoofDetected` ends the round before feature extraction and lookup. The result retains the liveness score without an identity or similarity. `frameID` identifies one camera sample. `frameJPEG` is an optional full scene from the terminal sample. Use the original frame size to map its face boxes.
 

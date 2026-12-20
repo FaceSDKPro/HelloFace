@@ -32,6 +32,6 @@ export class FaceVerificationFlow {
     recordVideo: boolean = false): FaceVerificationConfig {
     // Use the SDK default of 0.80 for the 1:1 identity check. Scores at or above it meet the similarity requirement.
     return new FaceVerificationConfig(referenceFeature,
-      FaceVerificationConfig.DEFAULT_THRESHOLD, silent, actions, 3000, 10000, false, undefined, recordVideo);
+      FaceVerificationConfig.DEFAULT_THRESHOLD, silent, actions, 3000, 10000, false, recordVideo);
   }
 }

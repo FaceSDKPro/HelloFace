@@ -49,6 +49,7 @@ struct Theme {
     HFONT body = nullptr, title = nullptr, small = nullptr, result = nullptr, parameter_title = nullptr, recognition = nullptr;
     HFONT enrollment = nullptr, guide_prompt = nullptr, small_bold = nullptr;
     HBRUSH background = nullptr, surface = nullptr, home_background = nullptr;
+    HPEN detection_box = nullptr, search_pending = nullptr, search_passed = nullptr, search_rejected = nullptr;
     UINT dpi = 96;
     Theme(); ~Theme();
     void setDpi(UINT value);

@@ -1,5 +1,6 @@
 #pragma once
 #include "camera.h"
+#include "search_power.h"
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -85,34 +86,58 @@ struct CapturedPair {
 // 用于采集健康与诊断的流/配对时效及生成、替换、过期配对数。
 struct CaptureProgress {
     int64_t last_pair_at;
-    int64_t stream_started_at = 0;
     // Produced pairs, overwritten unconsumed pairs, and pairs rejected as stale by the consumer.
     uint64_t paired = 0, replaced = 0, expired = 0;
     Stamp rgb{}, ir{};
 };
 
-// One complete pending pair exchanged by swaps, isolating inference-owned raw buffers from capture. The
-// capture thread never waits for a Core call.
+// Raw pairs can keep arriving even when decoding fails or the SDK stops completing detections.
+// Track both deadlines so a live preview cannot retain an old identity or keep the white light on.
+class SearchFreshness {
+public:
+    explicit SearchFreshness(int64_t grace_ms) : grace_ms_(grace_ms) {}
+    bool poll(int64_t now, int64_t pair_time) {
+        const bool gap = last_pair_ && now - last_pair_ >= grace_ms_;
+        const bool expired = result_time_ && now - result_time_ >= kSearchLightFreshnessMs;
+        // Treat either deadline as one interruption. In-flight work from before the
+        // interruption cannot restore a cleared match, even if raw capture stayed live.
+        if (gap || expired) last_pair_ = result_time_ = 0;
+        if (pair_time) {
+            if (!last_pair_) stream_start_ = pair_time;
+            last_pair_ = now;
+        }
+        return gap || expired;
+    }
+    bool accept(int64_t frame_time, int64_t now) {
+        if (!last_pair_ || frame_time < stream_start_ || now - last_pair_ > max_age_ms ||
+                now < frame_time || now - frame_time >= kSearchLightFreshnessMs) return false;
+        result_time_ = frame_time;
+        return true;
+    }
+private:
+    int64_t grace_ms_, last_pair_ = 0, stream_start_ = 0, result_time_ = 0;
+};
+
+// Single producer, single consumer. One slot can be read by inference while capture replaces the
+// other. Preview and inference can read the same published slot concurrently.
 //
-// 通过交换传递的一份完整待消费配对，将推理持有的原始缓冲与采集隔离，采集线程不等待 Core 调用。
+// 单生产者、单消费者。推理读取一个槽时采集只改写另一个槽。预览和推理可同时读取同一已发布帧对。
 class LatestPair {
 public:
     explicit LatestPair(int64_t start) : progress_{start} {}
     void observe(Stamp rgb, Stamp ir);
-    void publish(const Pair& stamp, RawCameraFrame& rgb, RawCameraFrame& ir, int64_t now);
+    // The producer's preview borrows this slot until its next publish.
+    const CapturedPair& publish(const Pair& stamp, RawCameraFrame& rgb, RawCameraFrame& ir, int64_t now);
     void fail(std::exception_ptr error);
-    // Wait for the next analysis deadline in monotonic milliseconds and exchange only the latest
-    // admissible owned pair. Stale pairs are discarded; capture-thread failures propagate to the
-    // consumer.
-    //
-    // 按单调毫秒分析截止时间等待，仅交换最新有效且独立持有的配对；丢弃过期配对，并向消费者传播采集线程错误。
-    bool waitTake(int64_t due, CapturedPair& output);
+    // The consumer borrows the latest admissible pair until its next successful take.
+    const CapturedPair* waitTake(int64_t due);
     CaptureProgress progress();
 private:
     std::mutex mutex_;
     std::condition_variable changed_;
     std::exception_ptr error_;
-    CapturedPair pair_;
+    CapturedPair slots_[2];
+    unsigned writable_ = 0;
     CaptureProgress progress_;
     bool ready_ = false;
 };
@@ -125,16 +150,19 @@ private:
 class Capture {
 public:
     using Preview = std::function<void(const RawCameraFrame&, const RawCameraFrame&)>;
-    using Lighting = std::function<void(bool)>;
-    Capture(Camera& rgb, Camera& ir, LatestPair& latest, Preview preview, Lighting lighting);
+    using Lighting = std::function<void(bool infrared_on, bool white_on)>;
+    // A zero pair_time means no pair this poll. Return true on an interruption to wake preview.
+    using Poll = std::function<bool(int64_t now, int64_t pair_time)>;
+    Capture(Camera& rgb, Camera& ir, LatestPair& latest, Preview preview, Lighting lighting, Poll poll = {});
     ~Capture();
-    // Preview may idle; infrared stays on for this capture worker's lifetime.
-    void setSearchState(bool idle) {
-        idle_.store(idle, std::memory_order_relaxed);
+    // The RGB policy controls white illumination. Infrared stays on throughout capture.
+    void setSearchState(const SearchPowerPolicy& power) {
+        state_.store({power.idle(), power.lightOn()}, std::memory_order_relaxed);
     }
 private:
+    struct SearchState { bool idle, white_on; };
     std::atomic<bool> stop_{false};
-    std::atomic<bool> idle_{false}; // Written by search, read by capture.
+    std::atomic<SearchState> state_{{false, false}};
     std::thread worker_;
 };
 }

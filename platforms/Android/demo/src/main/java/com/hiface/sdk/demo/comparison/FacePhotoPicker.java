@@ -169,6 +169,10 @@ public final class FacePhotoPicker implements AutoCloseable {
      * 解码方向正确的软件 Bitmap，并限制尺寸和像素格式；不做无用途的 JPEG 再编码。
      */
     @NonNull
+    public static Bitmap decode(@NonNull ContentResolver resolver, @NonNull Uri uri) throws IOException {
+        return decode(resolver, uri, DEFAULT_MAX_DIMENSION_PX);
+    }
+
     static Bitmap decode(@NonNull ContentResolver resolver, @NonNull Uri uri, int maximumDimension) throws IOException {
         Bitmap decoded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                 ? Api28Impl.decode(resolver, uri, maximumDimension)

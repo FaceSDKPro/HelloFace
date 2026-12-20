@@ -50,8 +50,6 @@ final class CameraDemoModel: ObservableObject {
     @Published var alignedFace: CGImage?
     @Published var enrollmentFaceID = ""
     @Published var enrollmentGroup = ""
-    // A duplicate search-library ID needs a second, explicit replacement confirmation.
-    @Published var confirmsSearchOverwrite = false
     @Published private(set) var isSavingCapture = false
     @Published private(set) var enrollmentCompleted = false
     @Published private(set) var phase: CameraDemoPhase = .preparing
@@ -65,13 +63,16 @@ final class CameraDemoModel: ObservableObject {
     @Published private(set) var selectedReferenceID: String?
     // Fraction of the current countdown remaining, from 1 at start to 0 at expiry.
     @Published private(set) var actionCountdownProgress: Double = 1
-    @Published private(set) var searchOverlay = FaceSearchOverlayState()
+    let searchOverlay = FaceSearchOverlayDisplay()
+    @Published private(set) var searchCard = FaceSearchOverlayState.Card()
     @Published private(set) var searchDetectedCount = 0
     @Published private(set) var searchSelectedCount = 0
     @Published private(set) var searchConfiguration = FaceSearchSessionConfiguration.default
 
     #if DEBUG
     @Published private(set) var cameraTestFrameTimestamp: Double = 0
+    // Empty frames still advance the SDK sequence without triggering a SwiftUI redraw.
+    var cameraTestSearchFrameID: UInt64? { searchDisplayState.newestFrameID }
     #endif
 
     var cameraDisplayMetrics: String { "\(cameraResolution) · \(cameraZoom)" }
@@ -101,6 +102,7 @@ final class CameraDemoModel: ObservableObject {
     private var actionCountdown = FaceActionCountdown()
     private var actionStepCount = 0
     private var searchStaleTask: Task<Void, Never>?
+    private var searchPublishTask: Task<Void, Never>?
     // Accumulate frame and terminal search callbacks here before publishing the visible overlay.
     private var searchDisplayState = FaceSearchOverlayState()
     private var searchExpirySchedule = FaceSearchOverlayExpirySchedule()
@@ -279,7 +281,6 @@ final class CameraDemoModel: ObservableObject {
         enrollmentTask?.cancel()
         enrollmentTask = nil
         isSavingCapture = false
-        confirmsSearchOverwrite = false
         cancelGuidedRequest()
         resetActionProgress()
         clearSearchDisplay()
@@ -299,6 +300,7 @@ final class CameraDemoModel: ObservableObject {
         enrollmentTask?.cancel()
         actionCountdownTask?.cancel()
         searchStaleTask?.cancel()
+        searchPublishTask?.cancel()
         pipeline.stop()
         sdk.close()
     }
@@ -358,20 +360,19 @@ final class CameraDemoModel: ObservableObject {
     /// 1:1 reference storage.
     ///
     /// 搜索录入直接保存本次采集结果，与 Android 一样不经过 1:1 参考样本中转。
-    func saveSearchCapture(replace: Bool = false) {
+    func saveSearchCapture() {
         guard started, enrollsInSearchLibrary, canSaveCapturedReference,
               !isSavingCapture, let feature = pendingReferenceFeature else { return }
         let faceID = enrollmentFaceID.trimmingCharacters(in: .whitespacesAndNewlines)
         let group = enrollmentGroup.trimmingCharacters(in: .whitespacesAndNewlines)
         enrollmentFaceID = faceID
         enrollmentGroup = group
-        confirmsSearchOverwrite = false
         isSavingCapture = true
         let photo = alignedFace
         enrollmentTask = Task { [weak self] in
             do {
                 try await Self.persistSearchCapture(
-                    faceID: faceID, feature: feature, group: group, replace: replace, photo: photo
+                    faceID: faceID, feature: feature, group: group, photo: photo
                 )
                 guard let self, !Task.isCancelled, started else { return }
                 isSavingCapture = false
@@ -384,42 +385,21 @@ final class CameraDemoModel: ObservableObject {
                 guard let self, !Task.isCancelled, started else { return }
                 isSavingCapture = false
                 enrollmentTask = nil
-                if (error as? HiFaceError)?.code == .alreadyExists {
-                    confirmsSearchOverwrite = true
-                } else {
-                    status = DemoL10n.text("保存失败")
-                    detail = DemoL10n.text("保存失败：{0}", [String(describing: DemoErrorPresentation.message(for: error))])
-                }
+                status = DemoL10n.text("保存失败")
+                detail = DemoL10n.text("保存失败：{0}", [String(describing: DemoErrorPresentation.message(for: error))])
             }
         }
     }
 
-    /// Open and query off the main thread; after cancellation, start no save but let submitted database
-    /// work finish.
-    ///
-    /// 开库和查询在非主线程执行；取消后不再发起保存，已提交的数据库操作自然结束。
+    /// Cancellation prevents new writes. An in-flight save can still finish.
     private nonisolated static func persistSearchCapture(
-        faceID: String, feature: String, group: String, replace: Bool, photo: CGImage?
+        faceID: String, feature: String, group: String, photo: CGImage?
     ) async throws {
         try Task.checkCancellation()
         let database = try HiFaceSDK.openSearchDatabase()
         do {
             try Task.checkCancellation()
-            var tag = ""
-            if replace {
-                do {
-                    tag = try await database.entry(faceID: faceID).tag
-                } catch let error as HiFaceError where error.code == .notFound {
-                    tag = ""
-                }
-            } else if try await database.contains(faceID: faceID) {
-                throw HiFaceError(code: .alreadyExists, message: "Face ID already exists")
-            }
-            try Task.checkCancellation()
-            // saveFeature replaces an existing faceID. Pass its original tag when an overwrite is confirmed.
-            //
-            // saveFeature 会覆盖同一 faceID 的记录，确认覆盖时传回原标签。
-            try await database.saveFeature(faceID: faceID, feature: feature, tag: tag, group: group)
+            try await database.saveFeature(faceID: faceID, feature: feature, group: group)
             await FacePhotoStore.save(image: photo, faceID: faceID)
             await database.close()
         } catch {
@@ -844,7 +824,7 @@ final class CameraDemoModel: ObservableObject {
     private func handle(_ result: FaceSearchResult) {
         guard started else { return }
         if searchDisplayState.complete(result, now: ProcessInfo.processInfo.systemUptime) {
-            searchOverlay = searchDisplayState
+            scheduleSearchDisplay()
         }
         scheduleSearchOverlayExpiry()
     }
@@ -856,9 +836,24 @@ final class CameraDemoModel: ObservableObject {
         //
         // 私有状态仍接收每个帧号；连续空帧不发布同一空画面以重复唤醒 SwiftUI。
         if searchDisplayState.accept(frame, now: ProcessInfo.processInfo.systemUptime) {
-            searchOverlay = searchDisplayState
+            scheduleSearchDisplay()
         }
         scheduleSearchOverlayExpiry()
+    }
+
+    // The SDK delivers frames, progress and final results together on MainActor.
+    // Publish the latest drawing once after that batch, including any rejection.
+    private func scheduleSearchDisplay() {
+        guard searchPublishTask == nil else { return }
+        searchPublishTask = Task { [weak self] in
+            guard !Task.isCancelled, let self else { return }
+            searchPublishTask = nil
+            if searchDisplayState.cardChanged(from: searchOverlay.state) {
+                let card = searchDisplayState.card(includeLiveness: searchConfiguration.needsLiveness)
+                if searchCard != card { searchCard = card }
+            }
+            searchOverlay.update(searchDisplayState)
+        }
     }
 
     private func scheduleSearchOverlayExpiry() {
@@ -876,7 +871,7 @@ final class CameraDemoModel: ObservableObject {
             searchExpirySchedule.reset()
             searchStaleTask = nil
             if searchDisplayState.expire(now: ProcessInfo.processInfo.systemUptime) {
-                searchOverlay = searchDisplayState
+                scheduleSearchDisplay()
             }
             scheduleSearchOverlayExpiry()
         }
@@ -892,8 +887,8 @@ final class CameraDemoModel: ObservableObject {
         if progress.stage == .emptyGallery, let newest = searchDisplayState.newestFrameID {
             changed = searchDisplayState.rejectScores(through: newest) || changed
         }
-        if changed { searchOverlay = searchDisplayState }
-        let guidance = FaceSearchPresentation.guidance(for: progress)
+        if changed { scheduleSearchDisplay() }
+        let guidance = FaceSearchPresentation.guidance(for: progress, multi: searchConfiguration.mode == .multipleFaces)
         if status != guidance.title { status = guidance.title }
         if detail != guidance.hint { detail = guidance.hint }
         scheduleSearchOverlayExpiry()
@@ -1047,13 +1042,16 @@ final class CameraDemoModel: ObservableObject {
     }
 
     private func clearSearchDisplay() {
+        searchPublishTask?.cancel()
+        searchPublishTask = nil
         searchStaleTask?.cancel()
         searchStaleTask = nil
         searchExpirySchedule.reset()
         searchDisplayState.clear()
-        searchOverlay = searchDisplayState
-        searchDetectedCount = 0
-        searchSelectedCount = 0
+        searchOverlay.update(searchDisplayState)
+        if searchCard.hasVisibleFaces { searchCard = .init() }
+        if searchDetectedCount != 0 { searchDetectedCount = 0 }
+        if searchSelectedCount != 0 { searchSelectedCount = 0 }
     }
 
     private func startActionCountdownIfNeeded() {

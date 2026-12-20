@@ -279,11 +279,9 @@ struct DemoCameraSettings: Sendable {
     let zoomRatio: CGFloat
     let prefersBackCamera: Bool
 
-    private static func prefersBackCamera(defaults: UserDefaults) -> Bool {
-        return false
-    }
-
     private static func zoomRatio(defaults: UserDefaults) -> CGFloat {
+        let requested = defaults.double(forKey: zoomRatioKey)
+        if requested > 0 { return CGFloat(CameraZoomPolicy.boundedDisplayFactor(requested)) }
         return CameraZoomPolicy.preferredDisplayFactor
     }
 
@@ -298,7 +296,7 @@ struct DemoCameraSettings: Sendable {
             ),
             mirrorsOverlayCoordinates: defaults.bool(forKey: mirrorCoordinatesKey),
             zoomRatio: zoomRatio(defaults: defaults),
-            prefersBackCamera: prefersBackCamera(defaults: defaults)
+            prefersBackCamera: defaults.bool(forKey: prefersBackCameraKey)
         )
     }
 }

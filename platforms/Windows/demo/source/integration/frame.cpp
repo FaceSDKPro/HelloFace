@@ -1,28 +1,8 @@
 #include "hiface/frame.hpp"
 #include <algorithm>
 #include <stdexcept>
-#include <utility>
 
 namespace hiface {
-Image CameraFrame::displayBgra(bool mirror) const {
-    auto raw = previewBgra();
-    // Default preview already has the required orientation: transfer its pixels.
-    //
-    // 默认方向无需再分配、逐像素复制；旋转和镜像仅作用于展示。
-    if (!rotation_degrees && !mirror) return {width, height, std::move(raw)};
-    const bool quarter = rotation_degrees == 90 || rotation_degrees == 270;
-    Image image{quarter ? height : width, quarter ? width : height, std::vector<uint8_t>(raw.size())};
-    for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
-        int out_x = x, out_y = y;
-        if (rotation_degrees == 90) { out_x = height - y - 1; out_y = x; }
-        else if (rotation_degrees == 180) { out_x = width - x - 1; out_y = height - y - 1; }
-        else if (rotation_degrees == 270) { out_x = y; out_y = width - x - 1; }
-        if (mirror) out_x = image.width - out_x - 1;
-        std::copy_n(raw.data() + (static_cast<size_t>(y) * width + x) * 4, 4,
-            image.rgba.data() + (static_cast<size_t>(out_y) * image.width + out_x) * 4);
-    }
-    return image;
-}
 HiFaceYuv420FrameV1 CameraFrame::view() const {
     if (width <= 0 || height <= 0 || (width & 1) || (height & 1)
         || std::max(width, height) > static_cast<int>(HIFACE_MAX_CAMERA_FRAME_LONG_SIDE)
@@ -48,30 +28,49 @@ HiFaceYuv420FrameV1 CameraFrame::view() const {
     return result;
 }
 
-std::vector<uint8_t> CameraFrame::previewBgra() const {
-    const auto frame = view();
-    std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
-    const bool video = range == HIFACE_YUV_RANGE_VIDEO;
-    const bool bt709 = matrix == HIFACE_YUV_MATRIX_BT709;
+// One NV12 chroma pair serves a 2x2 block. Write directly in display order
+// so rotation and mirroring need no second full-frame allocation or copy.
+static Image convertPreview(const HiFaceYuv420FrameV1& frame, int rotation, bool mirror) {
+    const int width = frame.width, height = frame.height;
+    const bool quarter = rotation == 90 || rotation == 270;
+    Image out{quarter ? height : width, quarter ? width : height,
+              std::vector<uint8_t>(static_cast<size_t>(width) * height * 4)};
+    // Destination pixel strides for one step right or down in the input.
+    int dx = quarter ? out.width : 1, dy = quarter ? -1 : out.width;
+    if (rotation >= 180) { dx = -dx; dy = -dy; }
+    if (mirror) { if (quarter) dy = -dy; else dx = -dx; }
+    const int origin = (dx < 0 ? (1 - width) * dx : 0) + (dy < 0 ? (1 - height) * dy : 0);
+    const bool video = frame.range == HIFACE_YUV_RANGE_VIDEO;
+    const bool bt709 = frame.matrix == HIFACE_YUV_MATRIX_BT709;
     const int y_scale = video ? 298 : 256;
     const int rv = video ? (bt709 ? 459 : 409) : (bt709 ? 403 : 359);
     const int gu = video ? (bt709 ? 55 : 100) : (bt709 ? 48 : 88);
     const int gv = video ? (bt709 ? 136 : 208) : (bt709 ? 120 : 183);
     const int bu = video ? (bt709 ? 541 : 516) : (bt709 ? 475 : 454);
     auto channel = [](int value) { return static_cast<uint8_t>(std::clamp((value + 128) >> 8, 0, 255)); };
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            const int luma = y_scale * (int(frame.y.data[y * width + x]) - (video ? 16 : 0));
-            const int uv = (y / 2) * width + (x & ~1);
-            const int u = int(frame.u.data[uv]) - 128;
-            const int v = int(frame.u.data[uv + 1]) - 128;
-            auto* out = pixels.data() + (static_cast<size_t>(y) * width + x) * 4;
-            out[0] = channel(luma + bu * u);
-            out[1] = channel(luma - gu * u - gv * v);
-            out[2] = channel(luma + rv * v);
-            out[3] = 255;
+    for (int y = 0; y < height; y += 2) {
+        const auto* uv = frame.u.data + (y / 2) * width;
+        for (int x = 0; x < width; x += 2) {
+            const int u = int(uv[x]) - 128, v = int(uv[x + 1]) - 128;
+            const int blue = bu * u, green = -gu * u - gv * v, red = rv * v;
+            for (int j = 0; j < 2; ++j) for (int i = 0; i < 2; ++i) {
+                const int luma = y_scale * (int(frame.y.data[(y + j) * width + x + i]) - (video ? 16 : 0));
+                auto* pixel = out.rgba.data() + 4 * (origin + (x + i) * dx + (y + j) * dy);
+                pixel[0] = channel(luma + blue);
+                pixel[1] = channel(luma + green);
+                pixel[2] = channel(luma + red);
+                pixel[3] = 255;
+            }
         }
     }
-    return pixels;
+    return out;
+}
+
+std::vector<uint8_t> CameraFrame::previewBgra() const {
+    return convertPreview(view(), 0, false).rgba;
+}
+
+Image CameraFrame::displayBgra(bool mirror) const {
+    return convertPreview(view(), rotation_degrees, mirror);
 }
 }

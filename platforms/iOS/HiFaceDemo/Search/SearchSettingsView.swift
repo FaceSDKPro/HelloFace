@@ -100,13 +100,13 @@ struct SearchSettingsView: View {
                             }
                             VStack(alignment: .leading, spacing: 6) {
                                 Stepper(
-                                    DemoL10n.text("成功间隔 {0} ms", [String(describing: intervalMilliseconds)]),
+                                    DemoL10n.text("匹配后间隔 {0} ms", [String(describing: intervalMilliseconds)]),
                                     value: $intervalMilliseconds,
-                                    in: 0...3_000,
-                                    step: 500
+                                    in: 200...5_000,
+                                    step: 100
                                 )
                                 .font(parameterTitleFont)
-                                Text(DemoL10n.text("0–3000 ms，默认 0；匹配成功后等待，不控制帧率。"))
+                                Text(DemoL10n.text("范围200-5000毫秒，默认200毫秒。"))
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }

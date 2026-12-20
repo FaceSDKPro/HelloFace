@@ -280,10 +280,25 @@ final class ModelResourceTests: XCTestCase {
         let configuration = try FaceSearchConfiguration(group: group, topK: 2, threshold: 0)
         let database = try HiFaceSDK.openSearchDatabase()
         do {
-            try await database.saveFeature(faceID: group + "-a", feature: first, group: group)
+            try await database.saveFeature(faceID: group + "-a", feature: second, group: group)
+            let earlier = try FaceSearchFeatureEntry(faceID: group + "-a", feature: second,
+                updateTimeMilliseconds: 90, tag: "old", group: group)
+            let last = try FaceSearchFeatureEntry(faceID: group + "-a", feature: first,
+                updateTimeMilliseconds: 10, group: group)
             try await database.saveFeatures([
-                try FaceSearchFeatureEntry(faceID: group + "-b", feature: second, group: group)
+                earlier, try FaceSearchFeatureEntry(faceID: group + "-b", feature: second, group: group), last
             ])
+            let saved = try await database.entry(faceID: group + "-a")
+            XCTAssertEqual(saved.feature, first)
+            XCTAssertEqual(saved.tag, "")
+            XCTAssertEqual(saved.updateTimeMilliseconds, 10)
+            let invalid = try FaceSearchFeatureEntry(faceID: group + "-a", feature: "invalid", group: group)
+            do {
+                try await database.saveFeatures([earlier, invalid, earlier])
+                XCTFail("An invalid intermediate record must abort the whole batch")
+            } catch let error as HiFaceError {
+                XCTAssertEqual(error.code, .invalidArgument)
+            }
             let before = try await database.search(feature: first, configuration: configuration)
             XCTAssertEqual(before.count, 2)
             XCTAssertEqual(before.first?.score, 1)
@@ -385,6 +400,46 @@ final class ModelResourceTests: XCTestCase {
 }
 
 final class CameraSwitchTests: XCTestCase {
+    #if DEBUG && !targetEnvironment(simulator)
+    @MainActor
+    func testDetectionAndSearchRecoverOnDevice() async throws {
+        for mode in [CameraDemoMode.detection, .search] {
+            let model = CameraDemoModel(mode: mode)
+            defer { model.stop() }
+            model.start()
+            try await waitForAnalysis(model, mode: mode)
+            for _ in 0..<2 {
+                model.switchCamera()
+                XCTAssertTrue(model.isSwitchingCamera)
+                try await waitForAnalysis(model, mode: mode)
+            }
+            model.suspend()
+            XCTAssertFalse(model.cameraReady)
+            XCTAssertNil(model.detection)
+            XCTAssertNil(model.cameraTestSearchFrameID)
+            model.start()
+            try await waitForAnalysis(model, mode: mode)
+        }
+    }
+
+    @MainActor
+    private func waitForAnalysis(_ model: CameraDemoModel, mode: CameraDemoMode) async throws {
+        // Require real inference callbacks after every transition, even for an empty scene.
+        var firstID: UInt64?
+        for _ in 0..<200 {
+            if !model.isSwitchingCamera && model.cameraReady && model.phase == .running {
+                if mode == .detection && model.detection != nil { return }
+                if let id = model.cameraTestSearchFrameID {
+                    if let firstID, id > firstID { return }
+                    firstID = id
+                }
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTFail("Missing live analysis for \(mode), phase \(model.phase)")
+    }
+    #endif
+
     @MainActor
     func testApplyingUnchangedSearchSettingsKeepsCurrentRound() throws {
         let model = CameraDemoModel(mode: .search)

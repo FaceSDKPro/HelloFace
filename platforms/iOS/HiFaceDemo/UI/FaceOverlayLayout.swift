@@ -57,23 +57,26 @@ enum OutlinedOverlayText {
         anchor: UnitPoint = .bottomLeading
     ) {
         guard !value.isEmpty else { return }
-        // Resolve dark and white glyphs once per label and reuse them for all offsets to avoid repeated
-        // layout.
-        //
-        // 每个标签只解析一次深色与白色字形；多个偏移复用结果，避免重复排版。
-        let outline = context.resolve(Text(value).font(font).foregroundColor(outlineColor))
-        let fill = context.resolve(Text(value).font(font).foregroundColor(.white))
+        draw(context.resolve(Text(verbatim: value).font(font)), context: &context, at: point, anchor: anchor)
+    }
+
+    // Reuse the measured glyphs for the outline and fill within this Canvas pass.
+    static func draw(
+        _ text: GraphicsContext.ResolvedText,
+        context: inout GraphicsContext,
+        at point: CGPoint,
+        anchor: UnitPoint = .bottomLeading
+    ) {
+        var label = text
+        label.shading = .color(outlineColor)
         for offset in outlineOffsets {
             context.draw(
-                outline,
+                label,
                 at: CGPoint(x: point.x + offset.width, y: point.y + offset.height),
                 anchor: anchor
             )
         }
-        context.draw(
-            fill,
-            at: point,
-            anchor: anchor
-        )
+        label.shading = .color(.white)
+        context.draw(label, at: point, anchor: anchor)
     }
 }

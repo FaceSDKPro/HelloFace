@@ -19,8 +19,10 @@ import {
 } from './FaceSearchDemoImporter';
 import { FaceSearchLibraryItem } from './FaceSearchLibraryItem';
 import { FacePhotoStore, FacePhotoThumbnail } from '../verification/FacePhotoStore';
+import { FacePhotoPicker } from '../comparison/FacePhotoPicker';
 
 const LOAD_SIZE: number = 100;
+const LOCAL_PHOTO_LIMIT: number = 100;
 const PREFETCH_REMAINING: number = 10;
 
 /**
@@ -40,6 +42,8 @@ export struct FaceSearchLibraryDemo {
   onExit: () => void = () => {};
   @State private entries: FaceSearchLibraryItem[] = [];
   @State private faceId: string = '';
+  @State private selectedPhotos: string[] = [];
+  @State private photoFolder: string = '';
   @State private stateText: string = DemoL10n.text("正在打开人脸库…");
   @State private busy: boolean = false;
   // Exact-ID results disable normal paging until the query is cleared.
@@ -96,6 +100,7 @@ export struct FaceSearchLibraryDemo {
   private stopPage(): void {
     if (!this.active) return;
     this.active = false;
+    this.selectedPhotos = [];
     ++this.lifecycleToken;
     ++this.taskToken;
     this.canLoadMore = false;
@@ -128,61 +133,91 @@ export struct FaceSearchLibraryDemo {
           Text('⋮').fontSize(27).fontWeight(FontWeight.Bold).fontColor(DemoTheme.textOnDark)
         }
           .width(42).height(42).backgroundColor(DemoTheme.surfaceOnDark)
-          .enabled(!this.busy)
+          .enabled(!this.busy && this.selectedPhotos.length === 0)
           .accessibilityText(DemoL10n.text("功能菜单"))
           .bindMenu([
-            { value: DemoL10n.text("刷新"), enabled: !this.busy, action: (): void => this.refresh() },
-            { value: $r('app.string.search_import_features'), enabled: !this.busy && this.database !== undefined,
+            { value: DemoL10n.text("导入本地人脸图"), enabled: !this.busy && this.database !== undefined,
+              action: (): void => { this.pickPhotos(); } },
+            { value: DemoL10n.text("导入人脸特征编码"), enabled: !this.busy && this.database !== undefined,
               action: (): void => this.confirmImport(false) },
-            { value: $r('app.string.search_import_images'), enabled: !this.busy && this.database !== undefined,
+            { value: DemoL10n.text("导入网络人脸图"), enabled: !this.busy && this.database !== undefined,
               action: (): void => this.confirmImport(true) }
           ])
       }
       .padding({ left: 10, right: 14, top: 4, bottom: 4 })
       .width('100%')
 
-      Row({ space: 4 }) {
-        TextInput({ text: this.faceId, placeholder: DemoL10n.text("输入 Face ID 查找") })
-          .enabled(!this.busy)
-          .layoutWeight(1).height(40).fontSize(14).fontColor(DemoTheme.textOnDark)
-          .placeholderColor(DemoTheme.textOnDarkSecondary)
-          .backgroundColor(Color.Transparent)
-          .enterKeyType(EnterKeyType.Search)
-          .onSubmit(() => this.lookup())
-          .onChange((value: string) => this.onFaceIdChange(value))
-        Button({ type: ButtonType.Circle }) {
-          Image($r('app.media.ic_search_search')).width(19).height(19)
-            .fillColor(DemoTheme.textOnDarkSecondary)
-        }
-          .enabled(!this.busy && this.database !== undefined && this.faceId.trim().length > 0)
-          .width(38).height(38).backgroundColor(Color.Transparent)
-          .accessibilityText(DemoL10n.text("查找")).onClick(() => this.lookup())
-      }
-      .height(44).padding({ left: 12, right: 4 })
-      .margin({ left: 16, right: 16, top: 4, bottom: 4 })
-      .backgroundColor(DemoTheme.searchSurface).borderRadius(9)
-      .width('100%')
-
-      Text(this.stateText)
-        .fontSize(12).fontColor(this.stateColor()).maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .height(34).padding({ left: 17, right: 17 }).width('100%')
-
-      if (this.entries.length === 0) {
-        this.EmptyState()
+      if (this.selectedPhotos.length > 0) {
+        this.PhotoImportForm()
       } else {
-        List({ space: 10 }) {
-          ForEach(this.entries, (entry: FaceSearchLibraryItem) => {
-            ListItem() { this.EntryCard(entry) }
-          }, (entry: FaceSearchLibraryItem): string => entry.faceId)
-        }
-        .layoutWeight(1).width('100%')
-        .padding({ left: 16, right: 16, bottom: 14 })
-        .edgeEffect(EdgeEffect.Spring)
-        .onScrollIndex((_start: number, end: number) => this.loadMoreIfNeeded(end))
+        this.LibraryContent()
       }
     }
     .width('100%').height('100%').backgroundColor(DemoTheme.searchBackground)
+  }
+
+  @Builder
+  private PhotoImportForm() {
+    Column({ space: 14 }) {
+      Text(DemoL10n.text("Face ID 为文件夹名_文件名，去掉最后一个扩展名。无法获取文件夹名且未填写时只用文件名。相同 ID 将覆盖原记录。"))
+        .fontSize(14).fontColor(DemoTheme.textOnDark).width('100%')
+      TextInput({ text: this.photoFolder, placeholder: DemoL10n.text("本批图片的文件夹名（可选）") })
+        .onChange((value: string) => { this.photoFolder = value; })
+      Row({ space: 12 }) {
+        Button(DemoL10n.text("取消")).layoutWeight(1).onClick(() => { this.selectedPhotos = []; })
+        Button(DemoL10n.text("开始导入")).layoutWeight(1).onClick(() => {
+          const photos = this.selectedPhotos;
+          this.selectedPhotos = [];
+          if (photos.length > 0) this.startImport(false, photos, this.photoFolder);
+        })
+      }
+      .width('100%')
+    }
+    .padding(16).width('100%')
+  }
+
+  @Builder
+  private LibraryContent() {
+    Row({ space: 4 }) {
+      TextInput({ text: this.faceId, placeholder: DemoL10n.text("输入 Face ID 查找") })
+        .enabled(!this.busy)
+        .layoutWeight(1).height(40).fontSize(14).fontColor(DemoTheme.textOnDark)
+        .placeholderColor(DemoTheme.textOnDarkSecondary)
+        .backgroundColor(Color.Transparent)
+        .enterKeyType(EnterKeyType.Search)
+        .onSubmit(() => this.lookup())
+        .onChange((value: string) => this.onFaceIdChange(value))
+      Button({ type: ButtonType.Circle }) {
+        Image($r('app.media.ic_search_search')).width(19).height(19)
+          .fillColor(DemoTheme.textOnDarkSecondary)
+      }
+        .enabled(!this.busy)
+        .width(38).height(38).backgroundColor(Color.Transparent)
+        .accessibilityText(DemoL10n.text("查找")).onClick(() => this.lookup())
+    }
+    .height(44).padding({ left: 12, right: 4 })
+    .margin({ left: 16, right: 16, top: 4, bottom: 4 })
+    .backgroundColor(DemoTheme.searchSurface).borderRadius(9)
+    .width('100%')
+
+    Text(this.stateText)
+      .fontSize(12).fontColor(this.stateColor()).maxLines(2)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .height(34).padding({ left: 17, right: 17 }).width('100%')
+
+    if (this.entries.length === 0) {
+      this.EmptyState()
+    } else {
+      List({ space: 10 }) {
+        ForEach(this.entries, (entry: FaceSearchLibraryItem) => {
+          ListItem() { this.EntryCard(entry) }
+        }, (entry: FaceSearchLibraryItem): string => entry.faceId)
+      }
+      .layoutWeight(1).width('100%')
+      .padding({ left: 16, right: 16, bottom: 14 })
+      .edgeEffect(EdgeEffect.Spring)
+      .onScrollIndex((_start: number, end: number) => this.loadMoreIfNeeded(end))
+    }
   }
 
   @Builder
@@ -191,7 +226,7 @@ export struct FaceSearchLibraryDemo {
       Text(this.failed ? DemoL10n.text("操作失败") :
         this.lookupMode ? DemoL10n.text("未找到该 Face ID") : DemoL10n.text("当前范围内暂无已录入人脸"))
         .fontSize(17).fontWeight(FontWeight.Bold).fontColor(DemoTheme.textOnDark)
-      Text(this.failed ? DemoL10n.text("请重试，或在右上角菜单刷新。") :
+      Text(this.failed ? DemoL10n.text("点击查找重试，或重新进入人脸库。") :
         this.lookupMode ? DemoL10n.text("请检查 Face ID，或清空输入返回全部记录。") :
           DemoL10n.text("从右上角菜单导入演示数据。"))
         .fontSize(12).lineHeight(18).fontColor(DemoTheme.textOnDarkSecondary)
@@ -333,7 +368,8 @@ export struct FaceSearchLibraryDemo {
   private async lookup(): Promise<void> {
     const database: FaceSearchDatabase | undefined = this.database;
     const query: string = this.faceId.trim();
-    if (database === undefined || this.busy) return;
+    if (this.busy || !this.active) return;
+    if (database === undefined) { this.openAndLoad(this.lifecycleToken); return; }
     if (query.length === 0) {
       this.loadFirstPage();
       return;
@@ -373,22 +409,34 @@ export struct FaceSearchLibraryDemo {
     if (value.trim().length === 0 && this.lookupMode && !this.busy) this.loadFirstPage();
   }
 
-  private refresh(): void {
-    if (this.busy || !this.active) return;
-    this.lookupMode = false;
-    this.faceId = '';
-    if (this.database === undefined) this.openAndLoad(this.lifecycleToken);
-    else this.loadFirstPage();
+  private async pickPhotos(): Promise<void> {
+    if (!this.active || this.busy || this.database === undefined) return;
+    const token = ++this.taskToken;
+    this.busy = true;
+    try {
+      const photos = await FacePhotoPicker.selectUris(LOCAL_PHOTO_LIMIT);
+      if (!this.isTaskActive(token) || photos.length === 0) return;
+      if (photos.length > LOCAL_PHOTO_LIMIT) {
+        this.showToast(DemoL10n.text("一次最多选择 100 张图片"));
+        return;
+      }
+      this.photoFolder = '';
+      this.selectedPhotos = photos;
+    } catch (_) {
+      if (this.isTaskActive(token)) this.showToast(DemoL10n.text("图片读取失败，请重新选择"));
+    } finally {
+      if (this.isTaskActive(token)) this.busy = false;
+    }
   }
 
   private confirmImport(images: boolean): void {
     if (this.busy || this.database === undefined) return;
     const lifecycle: number = this.lifecycleToken;
     this.getUIContext().showAlertDialog({
-      title: images ? DemoL10n.text("批量导入人脸图片") : DemoL10n.text("批量导入人脸特征"),
+      title: images ? DemoL10n.text("导入网络人脸图") : DemoL10n.text("导入人脸特征编码"),
       message: images ?
-        DemoL10n.text("联网导入 1 千张图片，覆盖同 Face ID 记录；已保存批次保留。") :
-        DemoL10n.text("导入 1 万条内置 HF1 特征，覆盖同 Face ID 记录。"),
+        DemoL10n.text("联网导入 200 张图片，覆盖同 Face ID 记录；已保存批次保留。") :
+        DemoL10n.text("离线导入 1 万条内置人脸特征编码，覆盖相同 Face ID 的记录。"),
       primaryButton: { value: DemoL10n.text("开始导入"), action: (): void => {
         if (lifecycle === this.lifecycleToken) this.startImport(images);
       } },
@@ -403,11 +451,11 @@ export struct FaceSearchLibraryDemo {
    *
    * 当前页面仅持有一份导入 Promise，重复启动复用它；成功计数/错误处理归属发起生命周期，结束时仅释放匹配的导入任务。
    */
-  private startImport(images: boolean): Promise<void> {
+  private startImport(images: boolean, photos: string[] = [], folder: string = ''): Promise<void> {
     if (this.importTask !== undefined) return this.importTask;
     if (!this.active || this.database === undefined || this.busy) return Promise.resolve();
     const token: number = this.lifecycleToken;
-    const operation = this.runImport(images, this.database).catch(async (error: Error): Promise<void> => {
+    const operation = this.runImport(images, this.database, photos, folder).catch(async (error: Error): Promise<void> => {
       this.importer = undefined;
       if (!this.active || token !== this.lifecycleToken) return;
       this.busy = false;
@@ -429,7 +477,7 @@ export struct FaceSearchLibraryDemo {
     return operation;
   }
 
-  private async runImport(images: boolean, database: FaceSearchDatabase): Promise<void> {
+  private async runImport(images: boolean, database: FaceSearchDatabase, photos: string[], folder: string): Promise<void> {
     const token: number = ++this.taskToken;
     this.busy = true;
     this.failed = false;
@@ -438,7 +486,7 @@ export struct FaceSearchLibraryDemo {
     this.stoppingImport = false;
     this.exitAfterImport = false;
     this.importResultMessage = undefined;
-    const total: number = images ? 1000 : 10000;
+    const total: number = photos.length || (images ? 200 : 10000);
     this.stateText = DemoL10n.text("已处理 0 / {0}，已保存 0 条", [String(total)]);
     const context: common.UIAbilityContext =
       this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -450,7 +498,8 @@ export struct FaceSearchLibraryDemo {
       if (this.isTaskActive(token)) this.stateText =
         DemoL10n.text("已处理 {0} / {1}，已保存 {2} 条", [String(value.processed), String(value.total), String(value.imported)]);
     };
-    const result: HiFaceResult<FaceSearchImportSummary> = images ?
+    const result: HiFaceResult<FaceSearchImportSummary> = photos.length > 0 ?
+      await importer.importPhotos(photos, folder, progress) : images ?
       await importer.importImages(progress) : await importer.importFeatures(progress);
     // 旧任务返回时不能清空新页面导入器。
     if (this.importer === importer) this.importer = undefined;
@@ -466,6 +515,11 @@ export struct FaceSearchLibraryDemo {
       return;
     }
     this.showToast(message);
+    if (summary.singlePhotoId) {
+      this.faceId = summary.singlePhotoId;
+      this.lookup();
+      return;
+    }
     this.lookupMode = false;
     this.faceId = '';
     this.loadFirstPage();
@@ -488,6 +542,7 @@ export struct FaceSearchLibraryDemo {
   }
 
   private requestExit(): void {
+    if (this.selectedPhotos?.length) { this.selectedPhotos = []; return; }
     if (this.importer === undefined) { this.onExit(); return; }
     if (this.exitDialogShowing) return;
     if (this.stoppingImport) {

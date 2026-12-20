@@ -82,19 +82,11 @@ case "${1:-status}" in
             [ "$(cat "$ir_gpio/active_low")" = 0 ]
             chmod 0644 "$ir_gpio/value"
             chown hiface:root "$ir_gpio/value"
-            for gpio in 200 202 203; do
-                pin=/sys/class/gpio/gpio$gpio
-                [ "$(cat "$pin/active_low")" = 0 ]
-                chmod 0644 "$pin/value"
-                chown hiface:root "$pin/value"
-            done
         fi
         # Stdout carries only the settings for the unprivileged Demo.
         printf '%s\n' "HIFACE_LIGHT_PWM_PATH=$light_pwm" "HIFACE_LIGHT_CAMERA_DEVICE=$rgb_camera"
         if [ "${2:-}" = rgbir ]; then
             printf '%s\n' "HIFACE_IR_LIGHT_GPIO_VALUE=$ir_gpio/value" "HIFACE_IR_LIGHT_CAMERA_DEVICE=$ir_camera"
-            printf '%s\n' 'HIFACE_RGBIR_LED_RED=/sys/class/gpio/gpio200/value' \
-                'HIFACE_RGBIR_LED_GREEN=/sys/class/gpio/gpio202/value' 'HIFACE_RGBIR_LED_BLUE=/sys/class/gpio/gpio203/value'
         fi
         ;;
     off)

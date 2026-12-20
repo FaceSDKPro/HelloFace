@@ -20,12 +20,4 @@ struct InfraredLighting::Board {};
 InfraredLighting::InfraredLighting(const std::string&) {}
 InfraredLighting::~InfraredLighting() = default;
 bool InfraredLighting::setActive(bool) noexcept { return false; }
-
-// Complete desktop placeholder type for the optional board search-status lamps.
-//
-// 可选板级搜索状态灯在桌面端使用的完整占位类型。
-struct SearchStatusLighting::Board {};
-SearchStatusLighting::SearchStatusLighting() = default;
-SearchStatusLighting::~SearchStatusLighting() = default;
-void SearchStatusLighting::setColor(SearchLightColor) noexcept {}
 }

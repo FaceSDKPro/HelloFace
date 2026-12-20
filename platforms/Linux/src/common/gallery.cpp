@@ -83,7 +83,7 @@ public:
         }
         throw DemoError{"Unterminated JSON string"};
     }
-    std::string nullableString() {
+    std::optional<std::string> nullableString() {
         space();
         if (input_.compare(cursor_, 4, "null") == 0) { cursor_ += 4; return {}; }
         return string();
@@ -170,11 +170,12 @@ std::vector<GalleryEntry> readResults(HiFaceSearchResultsHandle results) {
     std::vector<GalleryEntry> entries;
     for (uint32_t i = 0; ; ++i) {
         HiFaceSearchEntryV1 row{}; row.struct_size = sizeof(row); float score = 0;
-        const auto status = hiface_search_results_get_v1(results, i, &row, &score);
+        const char* extra = nullptr;
+        const auto status = hiface_search_results_get_with_extra_v1(results, i, &row, &score, &extra);
         if (status == HIFACE_STATUS_NOT_FOUND) break;
         check(status, "read gallery entry");
         entries.push_back({row.face_id, row.feature_text ? std::string(row.feature_text, row.feature_text_length) : "",
-            row.group ? row.group : "", row.tag ? row.tag : "", row.update_time_ms, score});
+            row.group ? row.group : "", row.tag ? row.tag : "", row.update_time_ms, score, {}, std::string(extra)});
     }
     return entries;
 }
@@ -190,19 +191,23 @@ GalleryEntry getEntry(Database& db, const std::string& id) {
     SearchResults owned(raw, hiface_search_results_destroy_v1);
     return readResults(raw).at(0);
 }
-void saveEntries(Database& db, const std::vector<GalleryEntry>& rows, size_t offset, size_t count, bool overwrite) {
+void saveEntries(Database& db, const std::vector<GalleryEntry>& rows, size_t offset, size_t count) {
     require(count && count <= HIFACE_SEARCH_MAX_BATCH_ENTRIES && offset <= rows.size() && count <= rows.size() - offset, "Invalid import batch");
+    std::vector<const char*> extras; extras.reserve(count);
     std::vector<HiFaceSearchFeatureEntryV1> entries; entries.reserve(count);
     for (size_t i = offset; i < offset + count; ++i) {
         const auto& row = rows[i];
+        require(row.id.find('\0') == std::string::npos && row.group.find('\0') == std::string::npos
+            && row.tag.find('\0') == std::string::npos && (!row.extra || row.extra->find('\0') == std::string::npos), "Invalid gallery metadata");
+        extras.push_back(row.extra ? row.extra->c_str() : nullptr);
         entries.push_back({sizeof(HiFaceSearchFeatureEntryV1), row.id.c_str(), row.tag.c_str(), row.group.c_str(), row.feature.c_str(),
             static_cast<uint32_t>(row.feature.size()), row.updated, HIFACE_FEATURE_SPACE_ID});
     }
     std::vector<const HiFaceSearchFeatureEntryV1*> pointers;
     for (const auto& row : entries) pointers.push_back(&row);
-    check((overwrite ? hiface_search_upsert_v1 : hiface_search_insert_v1)(db.handle, pointers.data(), pointers.size()), "save gallery batch");
+    check(hiface_search_upsert_with_extra_v1(db.handle, pointers.data(), pointers.size(), extras.data()), "save gallery batch");
 }
-void saveEntry(Database& db, const GalleryEntry& row, bool overwrite) { saveEntries(db, {row}, 0, 1, overwrite); }
+void saveEntry(Database& db, const GalleryEntry& row) { saveEntries(db, {row}, 0, 1); }
 
 std::vector<GalleryEntry> readFeatureFile(const std::string& path) {
     const auto contents = readInputFile(path.c_str(), "feature JSON");
@@ -221,13 +226,15 @@ std::vector<GalleryEntry> readFeatureFile(const std::string& path) {
                 json.object([&](const std::string& name) {
                     if (name == "faceId") row.id = json.string();
                     else if (name == "feature") row.feature = json.string();
-                    else if (name == "group") row.group = json.nullableString();
-                    else if (name == "tag") row.tag = json.nullableString();
+                    else if (name == "group") row.group = json.nullableString().value_or("");
+                    else if (name == "extra") row.extra = json.nullableString();
+                    else if (name == "tag") row.tag = json.nullableString().value_or("");
                     else if (name == "updateTimeMillis") row.updated = json.integer();
                     else json.skip();
                 });
                 require(!row.id.empty() && row.id.size() <= HIFACE_SEARCH_MAX_TEXT_BYTES && row.id.find('\0') == std::string::npos
                     && row.group.size() <= HIFACE_SEARCH_MAX_TEXT_BYTES && row.tag.size() <= HIFACE_SEARCH_MAX_TEXT_BYTES
+                    && (!row.extra || row.extra->size() <= HIFACE_SEARCH_MAX_TEXT_BYTES)
                     && row.feature.size() == HIFACE_FEATURE_TEXT_LENGTH && row.updated >= 0, "Invalid feature JSON entry");
                 entries.push_back(std::move(row));
             });
@@ -251,6 +258,7 @@ void exportFeatureFile(Database& db, const std::string& path, const std::string&
             if (total++) body << ",\n";
             body << "    {\"faceId\":" << jsonQuote(row.id) << ",\"feature\":" << jsonQuote(row.feature)
                 << ",\"group\":" << jsonQuote(row.group) << ",\"tag\":" << jsonQuote(row.tag)
+                << ",\"extra\":" << jsonQuote(row.extra.value_or(""))
                 << ",\"updateTimeMillis\":" << row.updated << '}';
         }
         offset += rows.size(); if (rows.size() < 500) break;

@@ -50,7 +50,6 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.Observer;
 import com.google.common.util.concurrent.ListenableFuture;
-import com.hiface.sdk.demo.BuildConfig;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.ui.GuidedPreviewLayout;
 import com.hiface.sdk.frame.Yuv420Frame;
@@ -505,6 +504,7 @@ public final class CameraPreviewFragment extends Fragment {
         CameraState.StateError error = state.getError();
         if (state.getType() == CameraState.Type.OPEN && error == null) {
             current.opened = true;
+            applyZoom(current);
         }
         if (error == null || error.getCode() == CameraState.ERROR_CAMERA_IN_USE
                 || error.getCode() == CameraState.ERROR_MAX_CAMERAS_IN_USE) {
@@ -522,6 +522,43 @@ public final class CameraPreviewFragment extends Fragment {
         current.post(() -> handleFailure(current, retry));
     }
 
+    @Nullable
+    static ZoomState zoomState(@Nullable CameraInfo info) {
+        if (info == null) return null;
+        int facing = lensFacing(info);
+        if (facing != CameraSelector.LENS_FACING_FRONT && facing != CameraSelector.LENS_FACING_BACK) {
+            return null;
+        }
+        ZoomState zoom = info.getZoomState().getValue();
+        return zoom != null && CameraSettings.validZoomRange(zoom.getMinZoomRatio(), zoom.getMaxZoomRatio())
+                ? zoom : null;
+    }
+
+    private void applyZoom(Binding current) {
+        ZoomState zoom = zoomState(current.camera.getCameraInfo());
+        if (zoom == null) return;
+        float requested = CameraSettings.zoomRatio();
+        float ratio = CameraSettings.boundedZoom(requested, zoom.getMinZoomRatio(), zoom.getMaxZoomRatio());
+        Log.d(TAG, "Camera zoom requested=" + requested + "; target=" + ratio);
+        if (ratio == zoom.getZoomRatio()) {
+            return;
+        }
+        // Use the bound camera's control so the preview and the analysis frames share the same zoom.
+        ListenableFuture<Void> request = current.camera.getCameraControl().setZoomRatio(ratio);
+        request.addListener(() -> {
+            if (binding != current || !started) {
+                return;
+            }
+            try {
+                request.get();
+                Log.i(TAG, "Camera zoom applied; ratio=" + ratio);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException error) {
+                Log.w(TAG, "Camera zoom request did not complete", error.getCause());
+            }
+        }, ContextCompat.getMainExecutor(requireContext()));
+    }
 
     private static boolean isResolutionError(CameraState.StateError error) {
         return error != null && (error.getCode() == CameraState.ERROR_STREAM_CONFIG
@@ -564,7 +601,8 @@ public final class CameraPreviewFragment extends Fragment {
 
     @Nullable
     static CameraInfo chooseCamera(List<CameraInfo> cameras) {
-        int preferred = CameraSelector.LENS_FACING_FRONT;
+        int preferred = CameraSettings.prefersBackCamera()
+                ? CameraSelector.LENS_FACING_BACK : CameraSelector.LENS_FACING_FRONT;
         CameraInfo camera = findCamera(cameras, preferred);
         if (camera == null) {
             int alternate = preferred == CameraSelector.LENS_FACING_FRONT

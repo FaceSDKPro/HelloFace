@@ -13,8 +13,7 @@ void usage() {
         "  hiface_cli capture IMAGE FEATURE.hf1 [PREVIEW.png]\n"
         "  hiface_cli compare IMAGE_A IMAGE_B\n"
         "  hiface_cli compare-features FEATURE_A.hf1 FEATURE_B.hf1\n"
-        "  hiface_cli enroll DATABASE PERSON_ID IMAGE\n"
-        "  hiface_cli upsert DATABASE PERSON_ID IMAGE [GROUP TAG]\n"
+        "  hiface_cli enroll DATABASE PERSON_ID IMAGE [GROUP TAG]\n"
         "  hiface_cli search DATABASE IMAGE [GROUP TAG]\n"
         "  hiface_cli count DATABASE [GROUP TAG]\n"
         "  hiface_cli list DATABASE [GROUP TAG]\n"
@@ -25,7 +24,7 @@ void usage() {
         "  hiface_cli export-json DATABASE DATASET.json [GROUP TAG]\n"
         "  image-search DATABASE IMAGE  (up to 10 faces, Top-1 / 0.80, no liveness)\n"
         "Images: JPEG/PNG/BMP/TIFF via Windows WIC. HF1 uses the shared Core codec.\n"
-        "enroll rejects duplicate IDs; upsert/import-json overwrite by Face ID.\n";
+        "enroll and import-json replace matching Face IDs. The last input wins.\n";
 }
 }
 int wmain(int argc, wchar_t** argv) {
@@ -94,9 +93,9 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (!((command == L"detect" && (argc == 3 || (argc == 4 && std::wstring(argv[3]) == L"--detailed")))
             || (command == L"capture" && (argc == 4 || argc == 5)) || (command == L"compare" && argc == 4)
-            || (command == L"enroll" && argc == 5) || (command == L"upsert" && (argc == 5 || argc == 7))
+            || (command == L"enroll" && (argc == 5 || argc == 7))
             || (command == L"search" && (argc == 4 || argc == 6)))) { usage(); return 2; }
-        const bool gallery_command = command == L"enroll" || command == L"upsert" || command == L"search";
+        const bool gallery_command = command == L"enroll" || command == L"search";
         DemoService sdk(gallery_command ? std::filesystem::path(argv[2]) : std::filesystem::path(L":memory:"));
         sdk.useSearch(false);
         if (command == L"detect") {
@@ -129,7 +128,7 @@ int wmain(int argc, wchar_t** argv) {
                 Gallery gallery(argv[2]);
                 const auto library = FacePhotoStore::libraryForDatabase(argv[2]);
                 const auto id = utf8(argv[3]);
-                gallery.save({{id, argc == 7 ? utf8(argv[5]) : "", argc == 7 ? utf8(argv[6]) : "", encodeFeature(feature), 0}}, command == L"upsert");
+                gallery.save({{id, argc == 7 ? utf8(argv[5]) : "", argc == 7 ? utf8(argv[6]) : "", encodeFeature(feature), 0}});
                 if (library) FacePhotoStore::remove(id, *library);
                 std::cout << "enrolled=" << id << " gallery=" << gallery.count() << '\n';
             }

@@ -17,14 +17,6 @@
       "value": "Capture camera frames for on-device face analysis."
     },
     {
-      "name": "search_import_features",
-      "value": "Import 10,000 Features"
-    },
-    {
-      "name": "search_import_images",
-      "value": "Import 1,000 Images"
-    },
-    {
       "name": "demo_147a97d224b0",
       "value": "Low · {0} × {1}"
     },
@@ -65,16 +57,8 @@
       "value": "0.75–0.85. Higher values require a closer match."
     },
     {
-      "name": "demo_c7b8865d54b9",
-      "value": "0–3000 ms, default 0. Wait after a match; does not control FPS."
-    },
-    {
-      "name": "demo_77fd2a70b71d",
-      "value": "0–3000 ms, default 0. Wait time after a match."
-    },
-    {
-      "name": "demo_630560291d37",
-      "value": "0–3000 ms, default 0. Wait after a match; does not control FPS."
+      "name": "demo_6604a1132321",
+      "value": "200–5000 ms, default 200 ms."
     },
     {
       "name": "demo_3dd59e6d18b6",
@@ -129,10 +113,6 @@
       "value": "Face ID"
     },
     {
-      "name": "demo_36082d31ac5a",
-      "value": "Face ID “{0}” exists. Replace it with this capture?"
-    },
-    {
       "name": "demo_6dd1d3afec05",
       "value": "Unable to save the Face ID and feature"
     },
@@ -143,10 +123,6 @@
     {
       "name": "demo_1ac4df78590a",
       "value": "Face ID and feature saved in the Demo"
-    },
-    {
-      "name": "demo_3f85ac882046",
-      "value": "Face ID already exists"
     },
     {
       "name": "demo_5c04a6f0e7b3",
@@ -745,20 +721,28 @@
       "value": "Live detection is running"
     },
     {
-      "name": "demo_e105ecdf5b50",
-      "value": "Import 10,000 bundled HF1 features. Replace existing Face IDs."
+      "name": "demo_f322f6a65b0d",
+      "value": "Import Online Face Photos"
     },
     {
-      "name": "demo_f5a636d3f4fe",
-      "value": "Import 10,000 Features"
+      "name": "demo_4b822b0e0443",
+      "value": "Import Local Face Photos"
     },
     {
-      "name": "demo_93c1002c4c3c",
-      "value": "Import 1,000 Images"
+      "name": "demo_f18498e1c035",
+      "value": "Folder name for this batch (optional)"
     },
     {
-      "name": "demo_5d549419fa57",
-      "value": "Import 10,000 bundled HF1 features. Replace existing Face IDs."
+      "name": "demo_54cfc36dc9d2",
+      "value": "Face IDs use folder_filename without the final extension. If no folder is entered or available, only the filename is used. Matching IDs overwrite existing records."
+    },
+    {
+      "name": "demo_d20081086c5d",
+      "value": "Select up to 100 photos at a time"
+    },
+    {
+      "name": "demo_b5a5a3414192",
+      "value": "Tap Search to retry, or reopen the face library."
     },
     {
       "name": "demo_d613fefae300",
@@ -811,10 +795,6 @@
     {
       "name": "demo_8c2808528338",
       "value": "Loaded · {0} · Mirror correction {1}"
-    },
-    {
-      "name": "demo_caeed4cdc7de",
-      "value": "Overwrite cancelled"
     },
     {
       "name": "demo_56fb72a36eda",
@@ -965,11 +945,11 @@
       "value": "Restore defaults"
     },
     {
-      "name": "demo_7ba45d8ff666",
+      "name": "demo_d0927c812431",
       "value": "Interval after a match"
     },
     {
-      "name": "demo_29a80829f157",
+      "name": "demo_5fa1fa747885",
       "value": "Match interval {0} ms"
     },
     {
@@ -993,12 +973,8 @@
       "value": "Batch Import"
     },
     {
-      "name": "demo_d607a66a3dbb",
-      "value": "Import Images"
-    },
-    {
-      "name": "demo_aa4e5afaed94",
-      "value": "Import Features"
+      "name": "demo_a3d71ca9768c",
+      "value": "Import Face Feature Encodings"
     },
     {
       "name": "demo_e82f73f09dfa",
@@ -1245,10 +1221,6 @@
       "value": "Enable if overlays are mirrored relative to the preview. Recognition is unchanged."
     },
     {
-      "name": "demo_6e2fc1ff6c5c",
-      "value": "Check failed: {0}"
-    },
-    {
       "name": "demo_06df81234774",
       "value": "Detected {0} faces, matched {1}"
     },
@@ -1341,10 +1313,6 @@
       "value": "Loading more…"
     },
     {
-      "name": "demo_4b22bd7ab475",
-      "value": "Searching the face library"
-    },
-    {
       "name": "demo_43f3dc12a607",
       "value": "Starting…"
     },
@@ -1393,20 +1361,12 @@
       "value": "Searching"
     },
     {
-      "name": "demo_229a6480ac16",
-      "value": "Adding a face library record…"
-    },
-    {
       "name": "demo_b86d4ba5f304",
       "value": "Finding {0}…"
     },
     {
       "name": "demo_8bbb38569df1",
       "value": "Looking up…"
-    },
-    {
-      "name": "demo_7eaf894907ae",
-      "value": "Checking Face ID…"
     },
     {
       "name": "demo_177fcca1ab8a",
@@ -1419,10 +1379,6 @@
     {
       "name": "demo_744f68e32f03",
       "value": "Preparing preview. Confirm enrollment when ready."
-    },
-    {
-      "name": "demo_f5536cc82284",
-      "value": "Overwriting the face library record…"
     },
     {
       "name": "demo_f9374e14ec68",
@@ -1821,28 +1777,20 @@
       "value": "Confirm Enrollment"
     },
     {
-      "name": "demo_d788c6261163",
-      "value": "Confirm overwrite"
-    },
-    {
-      "name": "demo_c0f5c23fc133",
-      "value": "Overwrite the face feature and group for {0}?"
-    },
-    {
       "name": "demo_848c0ff5c1a0",
       "value": "Use this face photo?"
     },
     {
-      "name": "demo_cf365f844a6c",
-      "value": "Import 10,000 bundled HF1 features offline. Update existing Face IDs."
+      "name": "demo_2556a7f7630b",
+      "value": "Import 10,000 bundled face feature encodings offline. Records with matching Face IDs will be replaced."
     },
     {
       "name": "demo_9cb4f4bddc67",
       "value": "Offline | Private | Fast"
     },
     {
-      "name": "demo_c1e79c106b1f",
-      "value": "Waiting for the next search"
+      "name": "demo_8a755a10d221",
+      "value": "Search successful"
     },
     {
       "name": "demo_e6ae87dff6d6",
@@ -1885,28 +1833,20 @@
       "value": "Confidence %.1f%%"
     },
     {
-      "name": "demo_61b3c566c5da",
-      "value": "Download 1,000 images; extract the largest face in each and update existing Face IDs. Skip failed images. Stop saves the completed tail batch and keeps saved data."
+      "name": "demo_7b02595f73a8",
+      "value": "Download 200 images and extract the largest face in each. Matching Face IDs are updated. Failed images are skipped. Stopping saves all completed entries, including the final partial batch."
     },
     {
-      "name": "demo_57782c6b829a",
-      "value": "Download and import 1,000 images. Replace existing Face IDs, skip failures and keep saved batches."
+      "name": "demo_68c265f70007",
+      "value": "Download 200 images. Update matching Face IDs, skip failed images and keep saved batches."
     },
     {
-      "name": "demo_be2bd874af40",
-      "value": "Download and import 1,000 images. Replace existing Face IDs; keep saved batches."
+      "name": "demo_57b810435df3",
+      "value": "Download 200 images. Update matching Face IDs and keep saved batches."
     },
     {
       "name": "demo_6a1215198c3b",
       "value": "Adapts to the lens. Low suits nearby faces; medium suits daily detection and liveness. Actual size appears on the camera page."
-    },
-    {
-      "name": "demo_4ce4c98eb27e",
-      "value": "Overwrite"
-    },
-    {
-      "name": "demo_86938b578cad",
-      "value": "Overwrite this face record?"
     },
     {
       "name": "demo_087669f2ca47",
@@ -1971,10 +1911,6 @@
     {
       "name": "demo_83562a5ab678",
       "value": "No feature exists for this Face ID"
-    },
-    {
-      "name": "demo_1d97d232d504",
-      "value": "This ID already exists"
     },
     {
       "name": "demo_a1765df14aa3",
@@ -2109,8 +2045,8 @@
       "value": "Enter a value between 0.75 and 0.85"
     },
     {
-      "name": "demo_c8c131de25ab",
-      "value": "Enter an integer between 0 and 3000"
+      "name": "demo_99461068123a",
+      "value": "Enter a whole number of milliseconds"
     },
     {
       "name": "demo_cb8865f30008",
@@ -2351,10 +2287,6 @@
     {
       "name": "demo_e61fd71a19f7",
       "value": "Different people"
-    },
-    {
-      "name": "demo_13bfdde174b9",
-      "value": "Recognition starts automatically"
     },
     {
       "name": "demo_c9856fa210d5",
@@ -2619,10 +2551,6 @@
     {
       "name": "demo_6c615b4052e9",
       "value": "Insufficient memory or storage."
-    },
-    {
-      "name": "demo_0085c3087dd7",
-      "value": "Face record already exists."
     },
     {
       "name": "demo_4219eb3231b8",

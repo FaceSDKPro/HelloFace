@@ -13,12 +13,12 @@ import {
   RgbaImage
 } from 'hiface';
 import { FacePhotoPicker } from '../comparison/FacePhotoPicker';
-import { FacePhotoStore } from '../verification/FacePhotoStore';
+import { FacePhoto, FacePhotoStore } from '../verification/FacePhotoStore';
 
 const FEATURE_ASSET: string = 'face_search/features_10000.json';
-const IMAGE_ASSET: string = 'face_search/images_1000.json';
+const IMAGE_ASSET: string = 'face_search/images_200.json';
 const FEATURE_COUNT: number = 10000;
-const IMAGE_COUNT: number = 1000;
+const IMAGE_COUNT: number = 200;
 const FEATURE_BATCH_SIZE: number = 1000;
 // Image extraction retains fewer pending features before committing each batch.
 const IMAGE_BATCH_SIZE: number = 100;
@@ -51,6 +51,7 @@ interface FeatureJsonEntry {
   feature: string;
   group: string;
   tag: string;
+  extra?: string;
   updateTimeMillis: number;
 }
 
@@ -64,6 +65,7 @@ interface ImageJsonEntry {
   imageUrl: string;
   group: string;
   tag: string;
+  extra?: string;
   updateTimeMillis: number;
 }
 
@@ -118,7 +120,10 @@ export class FaceSearchImportSummary {
   readonly failed: number;
   readonly stopped: boolean;
 
-  constructor(imported: number, failed: number, stopped: boolean = false) {
+  readonly singlePhotoId: string;
+
+  constructor(imported: number, failed: number, stopped: boolean = false, singlePhotoId: string = '') {
+    this.singlePhotoId = singlePhotoId;
     this.imported = imported;
     this.failed = failed;
     this.stopped = stopped;
@@ -136,7 +141,7 @@ export class FaceSearchImportSummary {
  * 避免同时创建 10000 个 ArkTS 对象；
  * 图片最多并发预取 5 张，按下载完成顺序逐张解码和提取特征，每 100 条写库；
  * 内存中始终只保留一张解码图，预取队列限制了压缩图片的占用。
- * images_1000.json 仅为演示清单，接入业务时替换为已获授权的人脸测试图片 URL，并使用 CDN 加速。
+ * images_200.json 仅为演示清单，接入业务时替换为已获授权的人脸测试图片 URL，并使用 CDN 加速。
  */
 export class FaceSearchDemoImporter {
   private readonly context: common.UIAbilityContext;
@@ -198,7 +203,7 @@ export class FaceSearchDemoImporter {
         if (this.stopRequested) break;
         const value: FeatureJsonEntry = JSON.parse(encoded) as FeatureJsonEntry;
         batch.push(new FaceSearchFeatureEntry(value.faceId, value.feature, value.updateTimeMillis,
-          value.tag ?? '', value.group ?? ''));
+          value.tag ?? '', value.group ?? '', FaceFeatureFormat.FEATURE_SPACE_ID, value.extra ?? undefined));
         processed += 1;
         if (batch.length === FEATURE_BATCH_SIZE) {
           const saved: HiFaceResult<boolean> = await this.database.saveFeatures(batch);
@@ -226,6 +231,62 @@ export class FaceSearchDemoImporter {
     } catch (error) {
       return this.invalid(`Invalid bundled feature JSON: ${error}`);
     }
+  }
+
+  // Resolve and save only one authorized URI at a time, including its portrait.
+  private async savePhoto(uri: string, id: string): Promise<HiFaceResult<boolean>> {
+    const image = await FacePhotoPicker.decodeUri(uri).catch((): undefined => undefined);
+    if (image === undefined || this.stopRequested) return HiFaceResult.success(false);
+    const result = await this.sdk.capture().fromRgba(image);
+    if (result.isFailure()) {
+      const error = result.requireError();
+      if (error.code === HiFaceErrorCode.IMAGE_NO_FACE || error.code === HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) {
+        return HiFaceResult.success(false);
+      }
+      return HiFaceResult.fromError<boolean>(error);
+    }
+    if (this.stopRequested) return HiFaceResult.success(false);
+    const face = result.requireValue();
+    const write = await this.database.saveFeature(id, face.feature);
+    if (write.isSuccess()) {
+      const photo = face.alignedRgba === undefined ? undefined :
+        new FacePhoto(face.alignedRgba, face.alignedSide, face.alignedSide);
+      await FacePhotoStore.save(this.context, id, photo);
+    }
+    return write;
+  }
+
+  private async photoId(uri: string, folder: string): Promise<string> {
+    const name = await FacePhotoPicker.displayName(this.context, uri).catch((): string => '');
+    const dot = name.lastIndexOf('.');
+    const stem = (dot > 0 ? name.substring(0, dot) : name).trim();
+    const prefix = folder.trim();
+    const id = prefix.length === 0 ? stem : prefix + '_' + stem;
+    if (!stem || /[\/\\\0\r\n]/.test(id) || util.TextEncoder.create('utf-8').encodeInto(id).length > 1024) return '';
+    return id;
+  }
+
+  async importPhotos(photos: string[], folder: string, progress: (value: FaceSearchImportProgress) => void):
+    Promise<HiFaceResult<FaceSearchImportSummary>> {
+    let saved = 0;
+    let processed = 0;
+    let singlePhotoId = '';
+    for (const uri of photos) {
+      if (this.stopRequested) break;
+      const id = await this.photoId(uri, folder);
+      if (this.stopRequested) break;
+      if (id.length > 0) {
+        const write = await this.savePhoto(uri, id);
+        if (write.isFailure()) return this.failure(write.requireError());
+        if (write.requireValue()) {
+          saved++;
+          if (photos.length === 1) singlePhotoId = id;
+        } else if (this.stopRequested) break;
+      }
+      processed++;
+      progress(new FaceSearchImportProgress(processed, photos.length, saved, processed - saved));
+    }
+    return HiFaceResult.success(new FaceSearchImportSummary(saved, processed - saved, processed < photos.length, singlePhotoId));
   }
 
   async importImages(progress: (value: FaceSearchImportProgress) => void):
@@ -284,7 +345,7 @@ export class FaceSearchDemoImporter {
           if (feature.isSuccess()) {
             const value: ImageJsonEntry = downloaded.entry;
             batch.push(new FaceSearchFeatureEntry(value.faceId, feature.requireValue(), value.updateTimeMillis,
-              value.tag ?? '', value.group ?? ''));
+              value.tag ?? '', value.group ?? '', FaceFeatureFormat.FEATURE_SPACE_ID, value.extra ?? undefined));
           } else {
             failed += 1;
           }

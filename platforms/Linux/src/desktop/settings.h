@@ -32,7 +32,7 @@ struct DemoSettings {
     std::vector<HiFaceFlowActionV1> actions{HIFACE_ACTION_BLINK, HIFACE_ACTION_NOD_HEAD};
     std::vector<HiFaceFlowActionV1> verification_actions{HIFACE_ACTION_BLINK, HIFACE_ACTION_NOD_HEAD};
     bool search_multi = false, search_liveness = true;
-    uint32_t search_faces = 3, search_interval = 0, search_timeout = 3000;
+    uint32_t search_faces = 3, search_interval = 200, search_timeout = 3000;
     float search_threshold = .8f;
     float rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
     bool return_frame_jpeg = false;

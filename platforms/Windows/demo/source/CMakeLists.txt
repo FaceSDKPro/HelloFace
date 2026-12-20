@@ -118,7 +118,7 @@ if(HiFace_RUNTIME_DIR)
     add_custom_target(hiface_windows_example_assets
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${hiface_example_bin}"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${hiface_runtime_dlls} "${hiface_example_bin}" VERBATIM)
-    foreach(sample features_10000.json images_1000.json)
+    foreach(sample features_10000.json images_200.json)
         add_custom_command(TARGET hiface_windows_example_assets POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${hiface_example_bin}/data"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../data/${sample}" "${hiface_example_bin}/data/${sample}" VERBATIM)
@@ -140,5 +140,5 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         FILES_MATCHING PATTERN "*.hpp")
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/cpp/CMakeLists.txt" DESTINATION source/integration COMPONENT Demo)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../android/demo/src/main/assets/face_search/features_10000.json"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../android/demo/src/main/assets/face_search/images_1000.json" DESTINATION data COMPONENT Demo)
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../android/demo/src/main/assets/face_search/images_200.json" DESTINATION data COMPONENT Demo)
 endif()

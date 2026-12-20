@@ -1,3 +1,5 @@
+import { common } from '@kit.AbilityKit';
+import { dataSharePredicates } from '@kit.ArkData';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -20,36 +22,55 @@ export class FacePhotoPicker {
    * 选择一张获授权照片并在边长限制内解码为归正 RGBA；取消在开文件前返回 undefined，返回像素前关闭图像源/描述符，UI 不复用临时选图 URI。
    */
   static async select(maximumSide: number = 1080): Promise<RgbaImage | undefined> {
+    const uris = await FacePhotoPicker.selectUris(1);
+    return uris.length ? await FacePhotoPicker.decodeUri(uris[0], maximumSide) : undefined;
+  }
+
+  static async selectUris(limit: number): Promise<string[]> {
+    const options = new photoAccessHelper.PhotoSelectOptions();
+    options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
+    options.maxSelectNumber = limit;
+    const selected = await new photoAccessHelper.PhotoViewPicker().select(options);
+    return selected.photoUris;
+  }
+
+  // The picker grants access to this asset only. Its URI path is not the original folder.
+  static async displayName(context: common.UIAbilityContext, uri: string): Promise<string> {
+    const helper = photoAccessHelper.getPhotoAccessHelper(context);
     try {
-      const options = new photoAccessHelper.PhotoSelectOptions();
-      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
-      options.maxSelectNumber = 1;
-      const selected: photoAccessHelper.PhotoSelectResult =
-        await new photoAccessHelper.PhotoViewPicker().select(options);
-      if (selected.photoUris.length === 0) {
-        return undefined;
-      }
-      const uri: string = selected.photoUris[0];
-      // PhotoViewPicker returns an authorized URI; createImageSource(string) accepts only app-sandbox paths.
-      //
-      // PhotoViewPicker 返回授权 URI；createImageSource(string) 只接受应用沙盒路径。
-      const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
-      let source: image.ImageSource | undefined = undefined;
+      const predicates = new dataSharePredicates.DataSharePredicates();
+      predicates.equalTo(photoAccessHelper.PhotoKeys.URI, uri);
+      const assets = await helper.getAssets({
+        fetchColumns: [photoAccessHelper.PhotoKeys.DISPLAY_NAME], predicates: predicates
+      });
       try {
-        source = image.createImageSource(file.fd);
-        if (source === undefined) throw new Error('Unable to create image source');
-        // Do not pass temporary PhotoViewPicker URIs to ArkUI for decoding again. RGBA pixels are already
-        // copied into app memory; use only that copy after dismissal to avoid access racing permission
-        // revocation.
-        //
-        // 不把 PhotoViewPicker 的临时授权 URI 交给 ArkUI 再次解码。RGBA 数据已经完全
-        // 复制到应用内存，选择器关闭后只使用这份数据，避免图库授权回收时的并发访问。
-        return await FacePhotoPicker.decodeSource(source, maximumSide);
+        return (await assets.getFirstObject()).displayName;
       } finally {
-        try { await source?.release(); } finally { await fileIo.close(file); }
+        assets.close();
       }
-    } catch (error) {
-      throw new Error(`Unable to select or decode photo: ${error}`);
+    } finally {
+      await helper.release();
+    }
+  }
+
+  static async decodeUri(uri: string, maximumSide: number = 1080): Promise<RgbaImage> {
+    // PhotoViewPicker returns an authorized URI; createImageSource(string) accepts only app-sandbox paths.
+    //
+    // PhotoViewPicker 返回授权 URI；createImageSource(string) 只接受应用沙盒路径。
+    const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+    let source: image.ImageSource | undefined = undefined;
+    try {
+      source = image.createImageSource(file.fd);
+      if (source === undefined) throw new Error('Unable to create image source');
+      // Do not pass temporary PhotoViewPicker URIs to ArkUI for decoding again. RGBA pixels are already
+      // copied into app memory; use only that copy after dismissal to avoid access racing permission
+      // revocation.
+      //
+      // 不把 PhotoViewPicker 的临时授权 URI 交给 ArkUI 再次解码。RGBA 数据已经完全
+      // 复制到应用内存，选择器关闭后只使用这份数据，避免图库授权回收时的并发访问。
+      return await FacePhotoPicker.decodeSource(source, maximumSide);
+    } finally {
+      try { await source?.release(); } finally { await fileIo.close(file); }
     }
   }
 
