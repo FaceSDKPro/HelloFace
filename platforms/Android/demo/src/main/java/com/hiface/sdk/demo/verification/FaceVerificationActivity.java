@@ -54,11 +54,16 @@ public final class FaceVerificationActivity extends BaseFaceFlowActivity {
             completeError(getString(R.string.verification_feature_missing));
             return 0;
         }
-        // Use the SDK default of 0.80 for the 1:1 identity check. Scores at or above it meet the similarity requirement.
+        // Identity requires 0.80. When passive liveness is enabled, its RGB score must also reach
+        // 0.90 (default, adjustable from 0.80 to 0.99 inclusive). The threshold leaves the switch unchanged.
+        //
+        // 1:1 相似度须达到 0.80。开启静默活体后，RGB 活体分数也须达到阈值。
+        // 活体阈值默认 0.90，可设为 0.80–0.99，含边界。设置阈值不会开启静默活体。
         config = FaceVerificationConfig.builder().referenceFeature(feature)
                 .threshold(FaceVerificationConfig.DEFAULT_THRESHOLD)
                 .actions(FaceFlowContract.actions(getIntent()))
                 .enableSilentLiveness(getIntent().getBooleanExtra(FaceFlowContract.SILENT, true))
+                .rgbLivenessThreshold(0.90f)
                 .recordVideo(getIntent().getBooleanExtra(FaceFlowContract.RECORD_VIDEO, false))
                 // resultEncryption (Beta) uses public test values in this Demo.
                 // In production, request a fresh session ID and key from the backend for each verification.

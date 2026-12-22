@@ -163,7 +163,23 @@ final class CameraLifecycleUITests: XCTestCase {
     func testSearchResumes() { checkBackgroundResume(page: "人脸搜索识别") }
 
     @MainActor
-    private func checkBackgroundResume(page: String) {
+    func testDetectionReopensWithoutBlockingHome() {
+        let (app, entry, frame) = openCameraPage("实时人脸检测")
+        for _ in 0..<5 {
+            let previous = timestamp(frame)
+            // Include the pop because teardown can stall the home screen before it receives the next tap.
+            let start = ProcessInfo.processInfo.systemUptime
+            app.buttons["返回"].firstMatch.tap()
+            XCTAssertTrue(entry.waitForExistence(timeout: 3))
+            entry.tap()
+            XCTAssertTrue(frame.waitForExistence(timeout: 3))
+            XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 5)
+            waitForFrames(frame, after: previous)
+        }
+    }
+
+    @MainActor
+    private func openCameraPage(_ page: String) -> (app: XCUIApplication, entry: XCUIElement, frame: XCUIElement) {
         let app = XCUIApplication()
         app.launchArguments = ["--camera-lifecycle-test", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
@@ -183,6 +199,12 @@ final class CameraLifecycleUITests: XCTestCase {
         XCTAssertTrue(frame.waitForExistence(timeout: 10))
         waitForFrames(frame, after: 0)
         waitForRunningFlow(app)
+        return (app, entry, frame)
+    }
+
+    @MainActor
+    private func checkBackgroundResume(page: String) {
+        let (app, _, frame) = openCameraPage(page)
         let cameraSwitch = app.buttons["切换摄像头"].firstMatch
         for _ in 0..<2 {
             XCTAssertTrue(cameraSwitch.waitForExistence(timeout: 5))

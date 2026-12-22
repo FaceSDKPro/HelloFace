@@ -1,5 +1,5 @@
 {
-  "version": "0.8.50",
+  "version": "0.8.52",
   "status": "stable-candidate",
   "architecture": "x64",
   "compute": "CPU",
@@ -12,7 +12,7 @@
   "sampleData": "none",
   "packageRole": "sdk",
   "layering": "Binary C ABI SDK with built-in encrypted resources; integration adapter belongs to Demo",
-  "candidateId": "0.8.50-candidate.1b4310f3640d.28cdc90a",
+  "candidateId": "0.8.52-candidate.abe1bb8afad8.28cdc90a",
   "releaseChannel": "stable",
   "proprietaryCoffSymbols": "removed",
   "authenticode": "unsigned"

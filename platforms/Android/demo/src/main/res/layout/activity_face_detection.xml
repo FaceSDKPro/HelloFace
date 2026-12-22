@@ -11,7 +11,7 @@
         android:id="@+id/detectionViewfinder"
         style="@style/Widget.HiFace.CameraViewfinder"
         app:layout_constraintTop_toBottomOf="@id/backButton"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/detectionActions"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintDimensionRatio="@string/camera_viewfinder_ratio">
@@ -28,11 +28,39 @@
             android:layout_height="match_parent" />
     </com.hiface.sdk.demo.camera.CameraViewfinder>
 
+    <FrameLayout
+        android:id="@+id/detectionActions"
+        android:layout_width="0dp"
+        android:layout_height="88dp"
+        android:layout_marginBottom="12dp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent">
+        <ImageButton
+            android:id="@+id/detectionShutter"
+            android:layout_width="68dp"
+            android:layout_height="68dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_detection_shutter"
+            android:contentDescription="@string/detection_shutter"
+            android:enabled="false" />
+        <ImageView
+            android:id="@+id/detectionPhoto"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="start|center_vertical"
+            android:layout_marginStart="20dp"
+            android:contentDescription="@string/cd_captured_face"
+            android:scaleType="centerCrop" />
+    </FrameLayout>
+
     <ImageButton
         android:id="@+id/backButton"
-        style="@style/Widget.HiFace.NavigationButton.OnDark"
+        style="@style/Widget.HiFace.NavigationButton.OnLight"
+        android:padding="14dp"
+        app:tint="@android:color/white"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="6dp"
         android:contentDescription="@string/cd_back"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
@@ -40,7 +68,7 @@
     <ImageButton
         android:id="@+id/switchCameraButton"
         style="@style/Widget.HiFace.CameraSwitchButton.OnLight"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="6dp"
         android:layout_marginEnd="12dp"
         android:contentDescription="@string/switch_camera"
         app:tint="@android:color/white"

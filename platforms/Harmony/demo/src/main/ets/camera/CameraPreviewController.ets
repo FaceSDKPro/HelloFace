@@ -275,9 +275,7 @@ export class CameraPreviewController {
       if (!this.canContinueStartup(token)) {
         return;
       }
-      if (this.settings.zoomRatio > 0) {
-        this.applyZoom(session);
-      }
+      this.applyZoom(session);
       this.applyFrameRates();
       // PreviewOutput 必须先加入并提交 Session。部分真机会在提交前返回
       // "GetPreviewRotation ... session is nullptr"（7400201）。

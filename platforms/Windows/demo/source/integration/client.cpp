@@ -119,13 +119,18 @@ HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* referen
         throw std::runtime_error("Guided capture does not accept actions");
     if (options.frontal_hold_ms && *options.frontal_hold_ms < 0)
         throw std::runtime_error("Frontal hold must be non-negative");
+    if (!(options.rgb_liveness_threshold >= HIFACE_SEARCH_RGB_LIVENESS_MIN
+          && options.rgb_liveness_threshold <= HIFACE_SEARCH_RGB_LIVENESS_MAX))
+        throw std::invalid_argument("RGB liveness threshold must be between 0.80 and 0.99");
     HiFaceFlowConfigV1 config{};
     config.struct_size = sizeof(config); config.api_version = HIFACE_C_API_VERSION_V1;
-    config.mode = options.kind == FlowKind::Capture ? HIFACE_FLOW_GUIDED_CAPTURE
+    config.mode = options.kind == FlowKind::Capture
+        ? (options.include_feature ? HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE : HIFACE_FLOW_GUIDED_CAPTURE)
         : options.kind == FlowKind::Liveness ? HIFACE_FLOW_ACTION_LIVENESS
         : options.silent_liveness ? HIFACE_FLOW_FACE_AUTHENTICATION : HIFACE_FLOW_FACE_VERIFICATION;
     config.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
     config.verification_threshold = options.threshold;
+    config.rgb_liveness_threshold = options.rgb_liveness_threshold;
     config.frontal_hold_ms = options.frontal_hold_ms.value_or(options.kind == FlowKind::Capture
         ? HIFACE_CAPTURE_FRONTAL_HOLD_MS : HIFACE_FLOW_DEFAULT_FRONTAL_HOLD_MS);
     config.multiple_faces_allowed = options.allow_multiple ? 1 : 0;
@@ -239,7 +244,8 @@ void Client::beginFlow(const FlowOptions& options) {
     ClearFeature clear{reference};
     if (options.kind == FlowKind::Verification) reference = decodeFeature(options.reference);
     const auto config = flowConfig(options, options.kind == FlowKind::Verification ? &reference : nullptr);
-    load(HIFACE_MODEL_FEATURE);
+    if (options.kind == FlowKind::Verification || config.mode == HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE)
+        load(HIFACE_MODEL_FEATURE);
     load(HIFACE_MODEL_LANDMARKS);
     if (options.kind == FlowKind::Liveness || (options.kind == FlowKind::Verification && options.silent_liveness)) {
         load(HIFACE_MODEL_SILENT_LIVENESS_S); load(HIFACE_MODEL_SILENT_LIVENESS_M);
@@ -317,7 +323,8 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
         completed.preview.rgba.data(), completed.preview.rgba.size(), &media);
     const auto mode = flow_mode_;
     // JPEG 是五端统一的照片结果；仅旧活体/验证显示路径还需 RGBA，录入不重复保留整帧。
-    if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE && (!current || current()))
+    if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE
+            && mode != HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE && (!current || current()))
         status = copyFlowFrame(session_, completed.frame);
     if (status != HIFACE_STATUS_OK) {
         try { stopFlow(); startSearch(); } catch (...) {}
@@ -340,7 +347,9 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
         completed.feature = encodeFeature(feature);
     }
     const bool compared = completed.metadata.outcome == HIFACE_FLOW_OUTCOME_PASSED || completed.metadata.outcome == HIFACE_FLOW_OUTCOME_NOT_MATCHED;
-    if ((mode == HIFACE_FLOW_GUIDED_CAPTURE && (!(flags & HIFACE_FLOW_RESULT_HAS_FEATURE) || !(flags & HIFACE_FLOW_RESULT_HAS_PREVIEW)))
+    if (((mode == HIFACE_FLOW_GUIDED_CAPTURE || mode == HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE)
+            && (!(flags & HIFACE_FLOW_RESULT_HAS_PREVIEW)
+                || bool(flags & HIFACE_FLOW_RESULT_HAS_FEATURE) != (mode == HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE)))
         || ((mode == HIFACE_FLOW_FACE_VERIFICATION || mode == HIFACE_FLOW_FACE_AUTHENTICATION) && compared && !(flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY))
         || ((mode == HIFACE_FLOW_ACTION_LIVENESS || mode == HIFACE_FLOW_FACE_AUTHENTICATION) && compared && !(flags & HIFACE_FLOW_RESULT_HAS_LIVENESS)))
         throw std::runtime_error("Core flow result is missing required data");
@@ -421,16 +430,21 @@ FrameUpdate Client::detectDetailed(const Image& image, uint32_t max_faces, bool 
     copyFaces(update, result);
     return update;
 }
-CaptureResult Client::captureWithPreview(const Image& image) {
+CaptureResult Client::capture(const Image& image, bool include_feature) {
     validateImage(image);
-    load(HIFACE_MODEL_FEATURE);
     CaptureResult result;
+    if (include_feature) {
+        load(HIFACE_MODEL_FEATURE);
+        result.feature.emplace();
+    }
     result.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, std::vector<uint8_t>(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
     check(hiface_session_capture_rgba_v1(session_, image.rgba.data(), image.rgba.size(), image.width,
-        image.height, result.feature.data(), result.feature.size(), result.preview.rgba.data(), result.preview.rgba.size()), "capture image");
-    result.text = encodeFeature(result.feature); return result;
+        image.height, include_feature ? result.feature->data() : nullptr, include_feature ? result.feature->size() : 0,
+        result.preview.rgba.data(), result.preview.rgba.size()), "capture image");
+    if (result.feature) result.text = encodeFeature(*result.feature);
+    return result;
 }
-Feature Client::capture(const Image& image) {
+Feature Client::extractFeature(const Image& image) {
     validateImage(image);
     load(HIFACE_MODEL_FEATURE);
     Feature feature{};
@@ -438,14 +452,15 @@ Feature Client::capture(const Image& image) {
         image.height, feature.data(), feature.size(), nullptr, 0), "capture image");
     return feature;
 }
-std::vector<ImageFaceCapture> Client::captureFaces(const Image& image, uint32_t maximum, bool previews) {
+std::vector<ImageFaceCapture> Client::captureFaces(const Image& image, uint32_t maximum, bool previews, bool include_feature) {
     validateImage(image);
     if (maximum < 1 || maximum > HIFACE_MAX_FACES)
         throw std::invalid_argument("Image capture supports 1-10 faces");
-    load(HIFACE_MODEL_FEATURE);
+    if (!previews && !include_feature) throw std::invalid_argument("Request a preview or a feature");
+    if (include_feature) load(HIFACE_MODEL_FEATURE);
     std::vector<HiFaceFaceV1> faces(maximum);
     std::vector<HiFaceStatus> statuses(maximum);
-    std::vector<float> features(maximum * HIFACE_FACE_FEATURE_DIMENSION);
+    std::vector<float> features(include_feature ? maximum * HIFACE_FACE_FEATURE_DIMENSION : 0);
     // Feature buffers are temporary; the returned successful captures own copies.
     //
     // 特征缓冲仅临时使用；成功返回的采集结果持有独立副本。
@@ -459,7 +474,7 @@ std::vector<ImageFaceCapture> Client::captureFaces(const Image& image, uint32_t 
     std::vector<uint8_t> pixels(previews ? maximum * size_t{HIFACE_ALIGNED_PREVIEW_RGBA_BYTES} : 0);
     uint32_t count = 0;
     check(hiface_session_capture_faces_rgba_v1(session_, image.rgba.data(), image.rgba.size(), image.width, image.height,
-        faces.data(), statuses.data(), features.data(), maximum, &count,
+        faces.data(), statuses.data(), include_feature ? features.data() : nullptr, maximum, &count,
         previews ? pixels.data() : nullptr, pixels.size()), "capture image faces");
     if (count > maximum) throw std::runtime_error("Invalid image capture count");
     std::vector<ImageFaceCapture> result;
@@ -468,8 +483,11 @@ std::vector<ImageFaceCapture> Client::captureFaces(const Image& image, uint32_t 
         ImageFaceCapture face; face.face = faces[i]; face.face.mesh = nullptr; face.status = statuses[i];
         if (face.status == HIFACE_STATUS_OK) {
             CaptureResult captured;
-            std::copy_n(features.data() + i * HIFACE_FACE_FEATURE_DIMENSION, captured.feature.size(), captured.feature.begin());
-            captured.text = encodeFeature(captured.feature);
+            if (include_feature) {
+                auto& output = captured.feature.emplace();
+                std::copy_n(features.data() + i * HIFACE_FACE_FEATURE_DIMENSION, output.size(), output.begin());
+                captured.text = encodeFeature(output);
+            }
             if (previews) {
                 const auto first = pixels.begin() + i * HIFACE_ALIGNED_PREVIEW_RGBA_BYTES;
                 captured.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE,

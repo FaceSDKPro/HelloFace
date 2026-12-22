@@ -210,7 +210,7 @@ enum CameraResolutionPolicy {
 ///
 /// 将用户可见倍率转换为设备倍率并限制在支持范围内，区分显示倍率和设备倍率。
 enum CameraZoomPolicy {
-    static let preferredDisplayFactor: CGFloat = 0.8
+    static let preferredDisplayFactor: CGFloat = 1.0
     static let displayLimits = 0.5...2.0
 
     static func boundedDisplayFactor(_ requested: Double) -> Double {

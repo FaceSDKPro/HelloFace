@@ -69,6 +69,8 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // Start/stop invalidates session callbacks. A pause or lens change also invalidates earlier frames.
     private var lifecycleGeneration = 0
     private var frameGeneration = 0
+    typealias PhotoHandler = @MainActor @Sendable (HiFaceRGBAImage?) -> Void
+    private var pendingPhoto: PhotoHandler?
     // At most one main-actor delivery is queued. It takes the newest result under controlLock.
     private var pendingDetection: PendingDetection?
     private var detectionDeliveryScheduled = false
@@ -242,6 +244,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         sessionQueue.async { [captureSession] in
             if captureSession.isRunning { captureSession.stopRunning() }
         }
+    }
+
+    func afterSessionUpdates(_ action: @escaping @MainActor @Sendable () -> Void) {
+        sessionQueue.async { DispatchQueue.main.async { action() } }
     }
 
     /// Pause analysis but retain preview while showing capture, liveness, or verification outcomes.
@@ -613,11 +619,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private static func preferredDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        // iOS 18 can convert virtual ultrawide internal zoomFactor to system-display 0.8x. Older systems and
-        // front cameras use ordinary wide cameras with a safe minimum of 1.0x.
+        // On iOS 18, use the virtual rear camera's display multiplier so both cameras default to 1.0×.
+        // Retain the wider zoom range for manual adjustment.
         //
-        // iOS 18 可把虚拟超广角镜头的内部 zoomFactor 换算成系统 UI 使用的 0.8x。
-        // 较早系统或前摄使用普通广角，最低安全值为 1.0x。
+        // iOS 18 按后置虚拟相机的显示系数换算，前后摄像头均默认显示 1.0×，保留手动广角变焦。
         if position == .back {
             if #available(iOS 18.0, *) {
                 for type in [AVCaptureDevice.DeviceType.builtInTripleCamera, .builtInDualWideCamera] {
@@ -685,13 +690,14 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
         #endif
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
-              let (generation, previewMirrored) = withControlLock({ () -> (Int, Bool)? in
+              let (generation, previewMirrored, photoHandler) = withControlLock({ () -> (Int, Bool, PhotoHandler?)? in
             guard wantsRunning, analysisEnabled, !inputTransitioning, !sessionUnavailable,
                   pendingOrientationChange == nil else { return nil }
             if !analysisCadence.accepts(timestamp: timestamp, interval: applicationFrameIntervalSeconds) {
                 return nil
             }
-            return (frameGeneration, position == .front)
+            defer { pendingPhoto = nil }
+            return (frameGeneration, position == .front, pendingPhoto)
         }) else { return }
         do {
             // AVFoundation already rotated the NV12 pixels, so pass .degrees0. isMirrored describes
@@ -704,6 +710,16 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
                 isMirrored: previewMirrored
             )
             guard acceptFrame(width: frame.width, height: frame.height, generation: generation) else { return }
+            // Copy the next analysis frame while its pixel buffer is valid, without checking pose again.
+            //
+            // 按下快门后，在下一帧的像素缓冲区仍有效时取图，不再复核角度。
+            if let photoHandler {
+                let image = try? frame.toDetectionPhoto()
+                Task { @MainActor [weak self] in
+                    guard self?.isCurrentFrame(generation) == true else { return }
+                    photoHandler(image)
+                }
+            }
             // processFrame reads the buffer synchronously. Detection uses its return value.
             // Active camera flows consume the same submission and deliver results through their callbacks.
             //
@@ -787,8 +803,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }
         if let fallback {
             Task { @MainActor [weak self] in
-                guard let self,
-                      withControlLock({ wantsRunning && frameGeneration == generation }) else { return }
+                guard let self, isCurrentFrame(generation) else { return }
                 onAnalysisResolutionChanged?(width, height, fallback)
             }
         }
@@ -797,8 +812,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     private func reportFrameError(_ message: String, generation: Int) {
         Task { @MainActor [weak self] in
-            guard let self,
-                  withControlLock({ wantsRunning && frameGeneration == generation }) else { return }
+            guard let self, isCurrentFrame(generation) else { return }
             onError?(message, false)
         }
     }
@@ -963,13 +977,22 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     // MARK: - Synchronization
     // 同步。
 
+    private func isCurrentFrame(_ generation: Int) -> Bool {
+        withControlLock { wantsRunning && frameGeneration == generation }
+    }
+
     /// Call only while holding controlLock. Advance the frame generation and drop pending detection data;
     /// an already queued main-actor task can safely consume a newer matching result instead.
     ///
     /// 仅在持有 controlLock 时调用；推进帧代次并丢弃待交付检测，已排入主 actor 的任务仍可安全取得更新且匹配代次的结果。
     private func invalidatePendingFrames() {
         frameGeneration += 1
+        pendingPhoto = nil
         pendingDetection = nil
+    }
+
+    func requestPhoto(_ handler: @escaping PhotoHandler) {
+        withControlLock { pendingPhoto = handler }
     }
 
     private func withControlLock<T>(_ body: () -> T) -> T {

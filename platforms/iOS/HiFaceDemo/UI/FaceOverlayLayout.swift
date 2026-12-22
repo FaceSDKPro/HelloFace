@@ -25,6 +25,17 @@ enum FaceOverlayLayout {
     static func expandedFaceRect(_ rect: CGRect) -> CGRect {
         rect.insetBy(dx: -rect.width * horizontalExpansion, dy: 0)
     }
+
+    static func detectionConfidenceLabel(_ confidence: Float) -> String {
+        String(format: "%.0f%%", (confidence * 100).rounded())
+    }
+
+    static func detectionPoseLabel(pitch: Float, yaw: Float, roll: Float) -> String {
+        guard let p = Int(exactly: pitch.rounded()),
+              let y = Int(exactly: yaw.rounded()),
+              let r = Int(exactly: roll.rounded()) else { return "" }
+        return "  P \(p)°  Y \(y)°  R \(r)°"
+    }
 }
 
 /// SwiftUI Canvas has no text-stroke mode; draw nearby dark-gray glyphs around central white text to

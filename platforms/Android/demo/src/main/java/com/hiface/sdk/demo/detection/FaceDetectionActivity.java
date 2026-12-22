@@ -1,8 +1,11 @@
 package com.hiface.sdk.demo.detection;
 
+import android.graphics.Bitmap;
 import android.os.Bundle;
-import androidx.annotation.NonNull;
+import android.view.View;
+import android.widget.ImageView;
 import androidx.annotation.Nullable;
+import androidx.lifecycle.MutableLiveData;
 import com.hiface.sdk.HiFaceSdk;
 import com.hiface.sdk.common.HiFaceResult;
 import com.hiface.sdk.demo.R;
@@ -10,143 +13,99 @@ import com.hiface.sdk.demo.camera.CameraBrightnessActivity;
 import com.hiface.sdk.demo.camera.CameraPreviewFragment;
 import com.hiface.sdk.demo.ui.DemoErrorUi;
 import com.hiface.sdk.demo.ui.DemoWindowInsets;
+import com.hiface.sdk.detection.DetectedFace;
 import com.hiface.sdk.detection.FaceDetectionConfig;
 import com.hiface.sdk.detection.FaceDetectionResult;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Display face boxes, five landmarks, selected contours, and head-pose angles in real time.
+ * Live detection keeps only the latest photo in memory for the thumbnail. The preview stays live.
+ * Face occlusion detection is in beta testing.
  *
- * 实时展示人脸框、五点、局部轮廓和头姿角度。
+ * 实时检测页只在内存中保留最近一张照片供缩略图显示，拍照后继续预览，不写入相册。
+ * 人脸遮挡检测Beta验证中。
  */
 public final class FaceDetectionActivity extends CameraBrightnessActivity {
     private CameraPreviewFragment cameraPreview;
-    private FaceDetectionOverlayView detectionOverlay;
-    // Guard the latest result and its single pending draw across the analysis and main threads.
-    private final Object overlayUpdateLock = new Object();
-    @Nullable
-    private FaceDetectionResult pendingOverlayFrame;
-    private boolean overlayUpdatePosted;
-    private boolean overlayActive;
-    private final Runnable overlayUpdater = this::applyLatestOverlayFrame;
-    private final AtomicBoolean licenseFailurePosted = new AtomicBoolean(); // One error prompt per screen.
+    private FaceDetectionOverlayView overlay;
+    private View shutter;
+    private ImageView photo;
+    private final AtomicBoolean takePhoto = new AtomicBoolean();
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_face_detection);
         DemoWindowInsets.applyToContent(this);
-
-        cameraPreview = CameraPreviewFragment.require(
-                getSupportFragmentManager(), R.id.cameraPreview);
+        cameraPreview = CameraPreviewFragment.require(getSupportFragmentManager(), R.id.cameraPreview);
         cameraPreview.enableOverlayPreview();
-        detectionOverlay = findViewById(R.id.detectionOverlay);
+        overlay = findViewById(R.id.detectionOverlay);
+        photo = findViewById(R.id.detectionPhoto);
+        shutter = findViewById(R.id.detectionShutter);
+        shutter.setOnClickListener(view -> takePhoto.set(true));
         findViewById(R.id.backButton).setOnClickListener(view -> finish());
-        findViewById(R.id.switchCameraButton).setOnClickListener(view -> cameraPreview.switchCamera());
-        // Bind this screen's SDK to its lifecycle; destruction stops detection and releases resources.
-        //
-        // 页面直接创建 SDK 并绑定生命周期；页面销毁时自动停止检测和释放资源。
+        findViewById(R.id.switchCameraButton).setOnClickListener(view -> {
+            if (cameraPreview.switchCamera()) clearDetection();
+        });
+
         HiFaceSdk sdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
-
-        FaceDetectionConfig detectionConfig = FaceDetectionConfig.builder()
-                .maxFaces(
-                        10) // 本页面需要展示多人；上限越高，低配设备开销越大 / This screen displays multiple faces; higher limits cost more
-                // on low-end devices.
-                .detailedLandmarks(
-                        true) // 本页面需要展示 468 点轮廓与头姿 / This screen displays the 468-point contours and head pose.
-                .build();
-
+        // Detailed landmarks provide both the contours and the head pose used by the shutter.
+        FaceDetectionConfig config = FaceDetectionConfig.builder()
+                .maxFaces(10).detailedLandmarks(true).build();
+        // postValue keeps only the latest result while the UI thread is busy.
+        MutableLiveData<HiFaceResult<FaceDetectionResult>> results = new MutableLiveData<>();
+        results.observe(this, this::showDetection);
         cameraPreview.setFrameListener(frame -> {
-            HiFaceResult<FaceDetectionResult> result = sdk.processFrame(frame, detectionConfig);
-            if (result.isFailure()) {
-                if (DemoErrorUi.isAccessError(result.requireError())
-                        && licenseFailurePosted.compareAndSet(false, true)) {
-                    // Stop analysis and clear stale overlays when the SDK reports an access error.
-                    //
-                    // 收到授权错误时停止分析并清除旧框。
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) {
-                            return;
-                        }
-                        cameraPreview.pauseAnalysis();
-                        clearOverlayUpdates();
-                        detectionOverlay.setContentDescription(DemoErrorUi.messageFor(this, result.requireError()));
-                    });
-                }
-                return;
+            // A tap copies the next frame before CameraX releases it, without checking pose again.
+            //
+            // 按下快门后取下一帧，不再复核角度。须在 CameraX 释放该帧前完成转换。
+            if (takePhoto.getAndSet(false)) {
+                Bitmap image = frame.toBitmap();
+                runOnUiThread(() -> {
+                    if (cameraPreview.isCameraReady()) photo.setImageBitmap(image);
+                });
             }
-            FaceDetectionResult frameResult = result.requireValue();
-            queueOverlayUpdate(frameResult);
+            results.postValue(sdk.processFrame(frame, config));
         });
     }
 
-    /**
-     * Retain only the latest undrawn result on the main thread and render on the next vsync to avoid
-     * Runnable buildup. FaceDetectionResult is immutable; camera YUV buffers never escape the analysis
-     * callback.
-     *
-     * 主线程只保留尚未绘制的最新结果，并按下一次 vsync 更新，避免推理快于绘制时积压 Runnable。
-     * {@link FaceDetectionResult} 是不可变快照；相机的 YUV Buffer 不会跨出分析回调。
-     */
-    private void queueOverlayUpdate(@NonNull FaceDetectionResult frameResult) {
-        synchronized (overlayUpdateLock) {
-            if (!overlayActive) {
-                return;
-            }
-            pendingOverlayFrame = frameResult;
-            if (!overlayUpdatePosted) {
-                overlayUpdatePosted = true;
-                // Posting and cancellation share a lock so no old Activity refresh can be posted after onStop clears
-                // the queue.
-                //
-                // 投递和取消共用锁，不能在 onStop 清空后才补投旧 Activity 的刷新。
-                detectionOverlay.postOnAnimation(overlayUpdater);
-            }
-        }
+    //
+    static boolean isFrontal(@Nullable DetectedFace.HeadPose pose) {
+        return pose != null && Math.abs(pose.getPitch()) < 20
+                && Math.abs(pose.getYaw()) < 20 && Math.abs(pose.getRoll()) < 20;
     }
 
-    private void applyLatestOverlayFrame() {
-        FaceDetectionResult frameResult;
-        synchronized (overlayUpdateLock) {
-            frameResult = overlayActive ? pendingOverlayFrame : null;
-            pendingOverlayFrame = null;
-            overlayUpdatePosted = false;
-        }
-        if (frameResult == null || isFinishing() || isDestroyed()) {
+    private void showDetection(HiFaceResult<FaceDetectionResult> result) {
+        if (!cameraPreview.isCameraReady()) return;
+        if (result.isFailure()) {
+            if (DemoErrorUi.isAccessError(result.requireError())) {
+                cameraPreview.pauseAnalysis();
+                clearDetection();
+                overlay.setContentDescription(DemoErrorUi.messageFor(this, result.requireError()));
+            }
             return;
         }
-        // Empty results still clear the previous boxes and need no coordinate transform.
-        detectionOverlay.updateFaces(frameResult, frameResult.getFaces().isEmpty() ? null
-                : cameraPreview.analysisToPreview(frameResult.getImageWidth(), frameResult.getImageHeight()));
+        FaceDetectionResult detection = result.requireValue();
+        // The primary face comes first. Pitch, yaw and roll must each be strictly between -20° and 20°.
+        //
+        // 多人时只看第一张脸（主脸）。俯仰、偏航、翻滚角的绝对值都小于 20° 才启用快门。
+        boolean hasFace = !detection.getFaces().isEmpty();
+        shutter.setEnabled(hasFace && isFrontal(detection.getFaces().get(0).getHeadPose()));
+        // The result's frame dimensions map detection coordinates onto the preview.
+        overlay.updateFaces(detection, hasFace
+                ? cameraPreview.analysisToPreview(detection.getImageWidth(), detection.getImageHeight()) : null);
     }
 
-    private void clearOverlayUpdates() {
-        synchronized (overlayUpdateLock) {
-            overlayActive = false;
-            detectionOverlay.removeCallbacks(overlayUpdater);
-            pendingOverlayFrame = null;
-            overlayUpdatePosted = false;
-        }
-        detectionOverlay.clear();
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        synchronized (overlayUpdateLock) {
-            overlayActive = true;
-        }
+    private void clearDetection() {
+        takePhoto.set(false);
+        shutter.setEnabled(false);
+        overlay.clear();
     }
 
     @Override
     protected void onStop() {
-        clearOverlayUpdates();
+        clearDetection();
+        photo.setImageDrawable(null);
         super.onStop();
-    }
-
-    @Override
-    protected void onDestroy() {
-        clearOverlayUpdates();
-        super.onDestroy();
     }
 }

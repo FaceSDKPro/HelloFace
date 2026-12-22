@@ -11,6 +11,12 @@ export class FaceLivenessFlow {
   static readonly LIVENESS_ACTION_COUNT: number = 3;
 
   static config(actions: ReadonlyArray<FaceAction>, recordVideo: boolean = false): FaceLivenessConfig {
-    return new FaceLivenessConfig(actions, 3000, 10000, false, recordVideo);
+    // Standalone liveness always checks RGB after any selected actions. The last argument
+    // sets the passive threshold for this run (0.80–0.99 inclusive, default 0.90).
+    //
+    // 独立活体始终执行 RGB 静默检测，有动作时先完成动作。最后一个参数设置本轮的
+    // 静默活体阈值，默认 0.90，范围 0.80–0.99，含边界。
+    const rgbLivenessThreshold: number = 0.90;
+    return new FaceLivenessConfig(actions, 3000, 10000, false, recordVideo, rgbLivenessThreshold);
   }
 }

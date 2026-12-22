@@ -127,7 +127,7 @@ enum Control {
     ImportImages, PickSearchImage, SearchImageAgain, GoGallery, SearchGuide, SaveEnrollment, People, Status = kStatusControl, Metrics, Primary,
     SearchResults, SearchCaption, CopySearch, Back = kBackControl, Parameters = kParametersControl, HomePrevious = kHomePreviousControl, HomeNext = kHomeNextControl,
     QueryId = 920, LookupPerson, ClearQuery, GalleryMenu, ResetSearch, CancelSettings, ImportSynthetic, SaveReference, ReferenceChoice, ShowFlowResult,
-    DetectionBoxes, CameraZoom, CameraZoomLabel, CameraZoomReset, DefaultDevice, DefaultDeviceLabel, ImportImageUrls,
+    DetectionBoxes, CameraZoom, CameraZoomLabel, CameraZoomReset, DefaultDevice, DefaultDeviceLabel, ImportImageUrls, DetectionShutter,
     GalleryAdd = 970, GalleryCopy, ImportHeading, ImportDetails, ImportBar, ImportAction,
     ComparisonClearA = 980, ComparisonClearB, ComparisonSummary, ComparisonNote, ComparisonThresholdHint, ParameterErrorHint, IntervalHint,
     RecognitionVerifyVideo = 4898, RecognitionLiveVideo,
@@ -159,8 +159,10 @@ WindowSize fittedWindow(HWND window,int width,int height,bool responsive=false){
 // UI-thread owner of controls, drafts, dialogs, and rendered snapshots. App is the asynchronous worker
 // boundary: submit value commands and render current snapshots instead of invoking SDK/database work from
 // window events.
+// Face occlusion detection is in beta testing.
 //
 // UI 线程持有控件、草稿、弹窗及展示快照；App 是异步工作线程边界，窗口事件提交值命令并读取当前快照，不直接执行 SDK/数据库任务。
+// 人脸遮挡检测Beta验证中。
 struct Ui {
     // Per-page editable form values retained independently of the last settings snapshot accepted by the
     // worker.
@@ -264,6 +266,9 @@ struct Ui {
     bool system_window_transition=false;
     int content_offset=0,header_left=24,header_right=24,guide_subtitle_left=0;
     int card_top = 160, main_left = 24, parameter_width = 296;
+    bool isCurrent(const Snapshot& state) const {
+        return state.settings.page == page && state.view_generation == app.generation;
+    }
     // Last member dies first: stop/join even on exceptions before releasing UI state.
     //
     // 最后声明、最先析构：异常退出也先停止工作线程，再释放主题与页面状态。
@@ -482,6 +487,12 @@ Settings readSettings(Ui& ui) {
     settings.flow.allow_multiple = ui.page == Page::Verification && checked(window, Multiple);
     if (ui.page == Page::Verification) settings.flow.threshold = threshold(window, ui.page);
     if (ui.page == Page::Verification || ui.page == Page::Liveness) {
+        // Standalone liveness always runs the passive RGB check. For 1:1, silent_liveness controls it.
+        // Its threshold (0.80–0.99 inclusive, default 0.90) is independent of identity and search settings.
+        //
+        // 独立活体始终执行 RGB 静默检测，1:1 由 silent_liveness 控制。
+        // 活体阈值默认 0.90，范围 0.80–0.99，含边界，与身份相似度和搜索页阈值分别设置。
+        settings.flow.rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
         settings.flow.recordVideo = checked(window, ui.page == Page::Verification ? RecognitionVerifyVideo : RecognitionLiveVideo);
         const int preset = selection(window, Actions);
         if (preset == 1) {
@@ -948,7 +959,7 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
         positionControl(control,px(x+offset),px(y),px(std::max(1,w)),px(std::max(1,h)));};
     const bool menu=menuPage(ui.page),home=ui.page==Page::Home,gallery=ui.page==Page::Gallery,comparison=ui.page==Page::Comparison,settings=ui.page==Page::CameraSettings;
     const bool recognition = ui.page == Page::Recognition, guided = isFaceFlowPage(ui.page);
-    const bool capture=isCapturePage(ui.page);
+    const bool capture=isCapturePage(ui.page), detection=ui.page==Page::Detection;
     const bool metrics_footer=showsMetrics(ui.page), stacked_footer=metrics_footer && width<1000;
     const int body_height=height-(stacked_footer?56:metrics_footer?20:0);
     ui.flow_layout.reset();ui.gallery_layout.reset();
@@ -983,7 +994,8 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
     for (const int id : {Primary, Cancel, Parameters, ReferenceChoice, GoGallery, Actions, CustomActions})
         font(id, ui.theme.body);
     if (!home) {
-        move(Back,ui.header_left,ui.guide_subtitle_left?4:live_camera?10:18,40,40);
+        if (detection) move(Back,ui.header_left,14,32,32);
+        else move(Back,ui.header_left,ui.guide_subtitle_left?4:live_camera?10:18,40,40);
         showControl(Back);
     }
     if(pane)visible_controls.insert(ui.pane);
@@ -1041,7 +1053,7 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
     setText(window,Tag+kLabelOffset,ui.page==Page::Search?uiText(L"搜索范围标签（留空为全部）"):uiText(L"人员标签"));
     setText(window,Threshold+kLabelOffset,ui.page==Page::Search?uiText(L"相似度阈值（0.75–0.85）"):uiText(L"相似度阈值（0–1）"));
     setText(window,GoGallery,ui.page==Page::Verification?uiText(L"先采集基准"):uiText(L"人脸库"));
-    if (!comparison) setText(window,PickA,ui.page==Page::Detection?uiText(L"选择图片并检测"):ui.page==Page::Enrollment?uiText(L"选择待录入图片"):uiText(L"选择基准图片"));
+    if (!comparison) setText(window,PickA,detection?uiText(L"选择图片并检测"):ui.page==Page::Enrollment?uiText(L"选择待录入图片"):uiText(L"选择基准图片"));
     ToolbarLayout toolbar(live_camera?24:32,width-24,0);
     const int parameter_width=hasFeatureParameters(ui.page)
         ? 24+std::max({metrics.measure(uiText(L"收起参数")).cx,metrics.measure(uiText(L"参数设置")).cx,
@@ -1107,8 +1119,9 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
         placeTool(Cancel,{cancel_left,pair.top,toolbar.right,pair.bottom});
     }
     const int toolbar_height=ui.page==Page::Search?search_toolbar.height:guided?flow_toolbar.height:toolbar.y+ToolbarLayout::control_height;
-    const CameraPageLayout live_layout(metrics_footer?body_height-42:height-16,toolbar_height);
-    const int toolbar_top=preview_first?live_layout.toolbar_top:live_camera?CameraPageLayout::preview_top:86;
+    const int header = ui.guide_subtitle_left ? CameraPageLayout::single_line_header_height : CameraPageLayout::header_height;
+    const CameraPageLayout live_layout(metrics_footer ? body_height - 42 : height - 16, toolbar_height, detection, header);
+    const int toolbar_top = preview_first ? live_layout.toolbar_top : live_camera ? header : 86;
     for (const auto& [id,area] : toolbar_controls) {
         // The combo height includes its drop-down. Center the closed control in the row.
         RECT box{};
@@ -1116,14 +1129,17 @@ void arrange(Ui& ui, std::unordered_set<HWND>& visible_controls) {
         const int inset = isCombo(id) ? (area.height()-MulDiv(box.bottom-box.top,96,ui.theme.dpi))/2 : id==CameraZoom ? 9 : 0;
         move(id,area.left,toolbar_top+area.top+inset,area.width(),isCombo(id)?280:area.height());
     }
-    const int preview_top=ui.guide_subtitle_left?CameraPageLayout::single_line_header_height:CameraPageLayout::preview_top;
-    ui.card_top=preview_first?preview_top:toolbar_top+toolbar_height+16;
+    ui.card_top = preview_first ? live_layout.preview_top : toolbar_top + toolbar_height + 16;
     const int left=pane?ui.main_left+ui.parameter_width+16:ui.main_left;
-    const int bottom=preview_first?live_layout.preview_bottom:body_height-94;
+    const int bottom = preview_first ? live_layout.preview_bottom : body_height - 94;
     const bool wide_footer = capture && ui.capture_preview && width<1050;
     const int pane_bottom=preview_first?bottom:body_height-(wide_footer?94:ui.parameters_only?24:48);
     ui.parameters=rect(ui.main_left,ui.card_top,ui.parameter_width,std::max(1,pane_bottom-ui.card_top));
     ui.canvas=rect(left,ui.card_top,std::max(1,width-left-24),std::max(1,bottom-ui.card_top));
+    if (detection) {
+        move(DetectionShutter, (left+width-24)/2-34, bottom-80, 68, 68);
+        showControl(DetectionShutter);
+    }
     const int form_top=ui.card_top+(ui.page==Page::Search&&pane?94:44);
     const bool reserve_actions=wide_footer || (hasFeatureParameters(ui.page)&&pane);
     const int form_bottom=preview_first?pane_bottom-64:body_height-(ui.parameters_only?124:reserve_actions?104:56);
@@ -1513,8 +1529,16 @@ void invalidateCameraPreview(Ui& ui) {
 
 void update(Ui& ui, bool worker_notification = false) {
     const auto state = ui.app.current(); const auto window = ui.app.window;
-    const bool frame_only=worker_notification && ui.rendered_controls_revision == state->controls_revision &&
-        usesCamera(ui.page) && state->settings.page == ui.page && state->view_generation == ui.app.generation;
+    const bool current_camera = usesCamera(ui.page) && ui.isCurrent(*state);
+    if (ui.page == Page::Detection) {
+        // The primary face comes first. Pitch, yaw and roll must each be strictly between -20° and 20°.
+        //
+        // 多人时只看第一张脸（主脸）。俯仰、偏航、翻滚角的绝对值都小于 20° 才启用快门。
+        const bool enabled = current_camera && state->camera_open && !ui.app.cameraSuspended() && !state->busy &&
+            !state->update.details.empty() && isFrontal(state->update.details.front().face);
+        EnableWindow(child(window, DetectionShutter), enabled);
+    }
+    const bool frame_only = worker_notification && current_camera && ui.rendered_controls_revision == state->controls_revision;
     if ((ui.page==Page::Search || ui.search_snapshot) && updateSearchPreview(ui,state,frame_only)) return;
     if (frame_only) {
         updatePresentation(ui,*state,true);
@@ -1545,7 +1569,7 @@ void update(Ui& ui, bool worker_notification = false) {
             ui.parameter_notice = widen(state->update.message);
         }
     }
-    const bool current_view = state->view_generation == ui.app.generation && state->settings.page == ui.page;
+    const bool current_view = ui.isCurrent(*state);
     if (current_view && ui.page==Page::Recognition) {
         if (ui.reference_photo_view!=state->view_generation) layout(ui);
         if (ui.recognition_photos!=state->reference_photos) {
@@ -1620,7 +1644,7 @@ void update(Ui& ui, bool worker_notification = false) {
     EnableWindow(child(window, RefreshDevices), !state->fatal);
     EnableWindow(child(window, DefaultDevice), ready && (have_camera || !ui.default_camera_link.empty()));
     EnableWindow(child(window, Resolution), ready);
-    const bool can_navigate = (!state->busy && !ui.pending_command) || ui.page == Page::ImageSearch;
+    const bool can_navigate = canNavigate(ui.page, state->busy || ui.pending_command, state->importing);
     for (int i = 0; i < kFeatureCount; ++i) EnableWindow(child(window, HomeBase + i), can_navigate && !state->fatal);
     if (ui.page == Page::Home && ui.home_focus && can_navigate && !state->fatal) {
         const auto focus = GetFocus();
@@ -2004,7 +2028,7 @@ void paint(Ui& ui, HDC supplied = nullptr) {
         return;
     }
     const auto state = ui.page==Page::Search && ui.search_snapshot ? ui.search_snapshot : ui.app.current();
-    const bool current_view = state->settings.page == ui.page && state->view_generation == ui.app.generation;
+    const bool current_view = ui.isCurrent(*state);
     if (ui.page == Page::Comparison) {
         paintComparison(ui,dc,*state,current_view);
         return;
@@ -2060,8 +2084,16 @@ void paint(Ui& ui, HDC supplied = nullptr) {
     if (!RectVisible(dc, &area)) return;
     const bool review_photo = current_view && ui.capture_preview && state->captured;
     const bool live_frame = live_view && current_view && state->preview;
-    const bool light_stage = ui.page==Page::Gallery || review_photo || live_frame;
+    const bool light_stage = ui.page==Page::Gallery || review_photo || (live_frame && ui.page!=Page::Detection);
     card(dc, area, light_stage?colors::surface:colors::canvas, colors::line, px(14));
+    if (ui.page == Page::Detection) {
+        // Draw the latest in-memory photo beside the shutter while the live preview continues.
+        if (current_view && state->detection_photo) {
+            const int x=area.left+px(20), y=area.bottom-px(74);
+            drawBgra(dc, *state->detection_photo, {x,y,x+px(56),y+px(56)});
+        }
+        area.bottom -= px(92);
+    }
     if (review_photo) {
         const auto square = cameraViewfinder({area.left,area.top,area.right,area.bottom}, px(10), 1, 1);
         drawBgra(dc, state->captured->display, {square.left,square.top,square.right,square.bottom});
@@ -2082,7 +2114,7 @@ void paint(Ui& ui, HDC supplied = nullptr) {
         label(dc, caption, title, ui.theme.body, colors::ink);
     }
 
-    if (state->settings.page == ui.page && ui.page != Page::Gallery && ui.page != Page::ImageSearch) {
+    if (current_view && ui.page != Page::Gallery && ui.page != Page::ImageSearch) {
         InflateRect(&area, -px(2), -px(2));
         const auto saved = SaveDC(dc); IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
         SelectObject(dc, ui.theme.body); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, colors::text_on_dark);
@@ -2173,7 +2205,7 @@ void paint(Ui& ui, HDC supplied = nullptr) {
                     if (i < state->update.details.size()) label_face = state->update.details[i].face;
                     paintPreviewLabel(dc,ui.theme,area,left,top,widen(detectionLabel(label_face)));
                 }
-                if (detection && i < state->update.details.size()) {
+                if (detection && state->settings.detailed && i < state->update.details.size()) {
                     const auto& detail = state->update.details[i];
                     const auto contours=detectionContours(detail.mesh);
                     for(int pass=0;pass<2;++pass){
@@ -2408,6 +2440,7 @@ void create(Ui& ui) {
         button(ui,id,L"");
         SetWindowSubclass(child(window,id),referenceTileProcedure,1,reinterpret_cast<DWORD_PTR>(&ui));
     }
+    button(ui, DetectionShutter, uiText(L"拍照"));
     button(ui, Back, uiText(L"返回")); button(ui, Parameters, uiText(L"参数设置"));
     const auto tooltip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,
         CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,window,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -2613,6 +2646,7 @@ void showFaceFlowResult(Ui& ui, DemoFlowOutcome outcome, RecognitionResultText r
 void action(Ui& ui, int id, int notification) try {
     const auto window = ui.app.window;
     if (ui.creating) return;
+    if (id == DetectionShutter && notification == BN_CLICKED) { ui.app.requestPhoto(); return; }
     // Edit repaint/focus and combo dropdown notifications do not represent user commands.
     if (notification != BN_CLICKED && notification != CBN_SELCHANGE && notification != EN_CHANGE) return;
     if (notification == EN_CHANGE && id != QueryId && !(id >= PersonId && id <= MaxFaces) &&
@@ -3588,6 +3622,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wparam, LPARA
             }
             case WM_DRAWITEM: {
                 const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lparam);
+                if (item.CtlID == DetectionShutter) { ui->theme.button(item,ButtonStyle::Shutter); return TRUE; }
                 if (item.CtlID == Back) { ui->theme.button(item,ButtonStyle::Back); return TRUE; }
                 if(item.CtlID>=RecognitionReferenceBase&&item.CtlID<RecognitionReferenceBase+24){
                     const int index=ui->recognition_offset+int(item.CtlID)-RecognitionReferenceBase;

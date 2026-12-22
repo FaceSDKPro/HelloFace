@@ -33,13 +33,18 @@ struct FlowOptions {
     bool recordVideo = false;
     // 未指定时沿用当前模式的 Core 默认值；显式值须为非负毫秒数。
     std::optional<int64_t> frontal_hold_ms;
+    /// 仅用于 FlowKind::Capture。true 从采集的照片中提取人脸特征编码，通过 FlowResult::feature 返回。
+    /// 默认为 false，此时仍返回对齐图，FlowResult::feature 为空字符串。
+    bool include_feature = false;
+    /// 独立活体和启用静默活体的 1:1 使用，范围 0.80–0.99，等于阈值即通过活体检测。
+    float rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
 };
 struct DetailedFace {
     HiFaceFaceV1 face{}; // mesh pointer always null; owned points are below / mesh 指针始终为空，独占的关键点保存在下方。
     std::vector<HiFaceMeshPointV1> mesh;
 };
 struct CaptureResult {
-    Feature feature{};
+    std::optional<Feature> feature;
     Image preview;
     std::string text;
     // 静态入口没有相机结束帧，JPEG 为空且宽高为 0。
@@ -114,14 +119,17 @@ public:
     FrameUpdate process(const CameraFrame& frame, const std::function<bool()>& is_current = {});
     std::vector<HiFaceFaceV1> detect(const Image& image);
     FrameUpdate detectDetailed(const Image& image, uint32_t max_faces, bool detailed);
-    Feature capture(const Image& image);
-    CaptureResult captureWithPreview(const Image& image);
-    // Detect once, largest first, without liveness. Per-face errors do not
-    // suppress other faces. No faces returns an empty vector successfully.
-    //
-    // 单次检测，最大脸优先，不执行活体；单张脸失败不影响其他脸，无脸时成功返回空向量。
+    Feature extractFeature(const Image& image);
+    /// 采集照片中最大的人脸，返回包含对齐图的 CaptureResult。
+    /// @param include_feature 为 true 时提取人脸特征，编码保存在 CaptureResult::text，浮点特征保存在 feature。
+    /// 默认为 false，此时 text 为空字符串，feature 为 std::nullopt。
+    CaptureResult capture(const Image& image, bool include_feature = false);
+    /// 单次检测，最大脸优先，不执行活体。单张脸失败不影响其他脸，无脸时返回空向量。
+    /// @param previews 是否返回对齐图。previews 和 include_feature 至少一个为 true。
+    /// @param include_feature 为 true 时逐脸提取人脸特征编码，写入各自的 CaptureResult::text。
+    /// 默认为 false，此时只返回对齐图，text 为空字符串，feature 为 std::nullopt。
     std::vector<ImageFaceCapture> captureFaces(const Image& image,
-        uint32_t maximum = HIFACE_MAX_FACES, bool previews = true);
+        uint32_t maximum = HIFACE_MAX_FACES, bool previews = true, bool include_feature = false);
     void saveFeature(const std::string& id, const Feature& feature);
     std::vector<std::pair<std::string, float>> query(const Feature& feature);
     // Borrowed handle; do not destroy it or use it concurrently with this Client.

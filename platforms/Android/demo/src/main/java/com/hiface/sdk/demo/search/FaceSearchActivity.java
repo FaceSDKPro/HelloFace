@@ -173,6 +173,9 @@ public final class FaceSearchActivity extends AppCompatActivity {
             return;
         }
         settingsDialog = SearchSettingsDialog.show(this, config, next -> {
+            if (SearchUi.shouldRetryWithoutLiveness(lastSearchError, config, next)) {
+                lastSearchError = null;
+            }
             config = next;
             faceSearchSession.setConfig(next);
             statusUi.renderConfig(config);

@@ -17,6 +17,13 @@ enum FaceSearchPresentation {
         }
     }
 
+    // Only an explicit change to search without liveness warrants a new access check.
+    static func shouldRetryWithoutLiveness(
+        _ error: HiFaceError?, from current: FaceSearchSessionConfiguration, to next: FaceSearchSessionConfiguration
+    ) -> Bool {
+        error?.code == .licenseUnavailable && current.needsLiveness && !next.needsLiveness
+    }
+
     static func options(for configuration: FaceSearchSessionConfiguration) -> String {
         if configuration.mode == .multipleFaces { return DemoL10n.text("M:N · 不检测姿态与活体") }
         return "1:N · " + (configuration.needsLiveness ? DemoL10n.text("活体已开启") : DemoL10n.text("活体未开启"))

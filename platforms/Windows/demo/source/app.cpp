@@ -95,6 +95,8 @@ void App::run() {
         auto clear_camera_view = [&] {
             state.camera_open = state.flow_active = false;
             state.preview.reset();
+            state.detection_photo.reset();
+            take_photo_ = false;
             state.preview_at_ms = state.analysis_at_ms = -1;
             state.capture_fps = state.analysis_fps = state.inference_ms = 0;
         };
@@ -186,20 +188,23 @@ void App::run() {
         // the offline photo search. Reapplying search parameters preserves an explicit pause.
         //
         // 切页清理临时采集；从图库返回时恢复图片搜索；搜索页应用参数保留主动暂停状态。
-        auto apply = [&](const Settings& settings) {
-            const bool keep_paused = state.settings.page == Page::Search && settings.page == Page::Search && state.paused;
+        auto apply = [&](const Settings& settings, Action action = Action::Apply) {
+            // A quick return can replace the queued Home command and revisit the same page.
+            const bool new_page = action == Action::EnterPage || state.settings.page != settings.page;
+            const bool keep_paused = !new_page && settings.page == Page::Search && state.paused;
             const bool returning_to_photo = state.settings.page == Page::Gallery && settings.page == Page::ImageSearch;
             if (state.settings.page == Page::ImageSearch && settings.page == Page::Gallery)
                 suspended_photo = SuspendedPhoto{search_source, state.search_photo, state.image_search, state.search_file, state.search_generation};
-            else if (state.settings.page != settings.page && !returning_to_photo) suspended_photo.reset();
+            else if (new_page && !returning_to_photo) suspended_photo.reset();
             std::exception_ptr setup_failure;
             if (sdk) try {
                 sdk->cancelFlow();
                 if (settings.parameters_valid) {
                     // Camera search requires the identity score to meet the configured threshold (0.80 by default).
                     if (settings.page == Page::Search) sdk->configureSearch(settings.search);
+                    // Live detection needs head pose even when the user hides the contours.
                     if (usesCamera(settings.page) && settings.page != Page::CameraSettings)
-                        sdk->configureDetection(settings.detection_max, settings.detailed && settings.page == Page::Detection);
+                        sdk->configureDetection(settings.detection_max, settings.page == Page::Detection);
                 }
                 sdk->useSearch(settings.parameters_valid && settings.page == Page::Search);
                 sdk->pauseSearch(keep_paused);
@@ -211,8 +216,8 @@ void App::run() {
                 setup_failure = std::current_exception();
                 camera.reset(); sdk.reset();
             }
-            if (!usesCamera(settings.page) || state.settings.page != settings.page) camera.reset();
-            if (state.settings.page != settings.page) {
+            if (new_page || !usesCamera(settings.page)) camera.reset();
+            if (new_page) {
                 state.reference_photos.reset();
                 clear_enrollment(); clear_reference();
                 comparison_features = {}; state.comparison_photos = {}; state.comparison_similarity.reset();
@@ -419,7 +424,7 @@ void App::run() {
                         flow_generation = task.generation;
                         auto options = task.settings.flow;
                         options.reference = reference;
-                        // For 1:1 verification, the score must meet the configured threshold (0.80 by default).
+                        // Use the SDK outcome. For 1:1 with passive liveness, both the RGB and identity scores must pass.
                         ensure().startFlow(options);
                         state.flow_active = true;
                         state.update.message = uiText(u8"流程已开始，请正对摄像头");
@@ -461,6 +466,7 @@ void App::run() {
                             state.captured.reset();
                         }
                         camera.reset(); clear_camera_view(); state.update = {};
+                        if (!current()) return;
                         camera = std::make_unique<Camera>(task.settings.camera_index, link,
                             task.settings.width, task.settings.height, task.settings.page == Page::Search ? SearchPreviewPower::active_preview_fps : 30);
                         if (!current()) { camera.reset(); return; }
@@ -484,7 +490,8 @@ void App::run() {
                             // open_camera reapplies after lazy SDK creation to configure the new session.
                             //
                             // 先清理旧页面；相机/SDK 初始化失败也留在目标页，SDK 新建后再配置会话。
-                            apply(task.settings); state.update = {};
+                            apply(task.settings, Action::EnterPage);
+                            if (!current()) break;
                             if (page == Page::Reference || page == Page::Verification) (void)reference_store();
                             if (!task.settings.parameters_valid)
                                 state.update.message = uiText(u8"请修正尚未应用的参数，再打开摄像头开始");
@@ -833,6 +840,16 @@ void App::run() {
                 if (!preview_due && !analysis_due) continue;
                 const auto captured_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     captured_at.time_since_epoch()).count();
+                // Consume the UI request once. Copy the next frame without checking its pose again.
+                //
+                // 按下快门后，工作线程只取下一帧，不再复核角度。照片仅供页面预览，不写入文件。
+                if (state.settings.page == Page::Detection && take_photo_.exchange(false)) {
+                    try { state.detection_photo = bgraImage(frame.toRgba()); }
+                    catch (const std::exception&) {
+                        notice = uiText(u8"人脸抓拍失败，请重试");
+                        notice_until = last_frame + std::chrono::seconds(3);
+                    }
+                }
                 if (preview_due) {
                     state.preview = std::make_shared<Image>(frame.displayBgra(state.settings.mirror));
                     state.preview_at_ms = captured_ms;

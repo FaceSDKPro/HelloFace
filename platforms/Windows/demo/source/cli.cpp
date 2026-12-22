@@ -10,6 +10,7 @@ void usage() {
     std::cout << "HiFace Windows x64 / CPU\n"
         "  hiface_cli self-test\n"
         "  hiface_cli detect IMAGE [--detailed]\n"
+        "  hiface_cli preview IMAGE PREVIEW.png\n"
         "  hiface_cli capture IMAGE FEATURE.hf1 [PREVIEW.png]\n"
         "  hiface_cli compare IMAGE_A IMAGE_B\n"
         "  hiface_cli compare-features FEATURE_A.hf1 FEATURE_B.hf1\n"
@@ -92,6 +93,7 @@ int wmain(int argc, wchar_t** argv) {
             return 0;
         }
         if (!((command == L"detect" && (argc == 3 || (argc == 4 && std::wstring(argv[3]) == L"--detailed")))
+            || (command == L"preview" && argc == 4)
             || (command == L"capture" && (argc == 4 || argc == 5)) || (command == L"compare" && argc == 4)
             || (command == L"enroll" && (argc == 5 || argc == 7))
             || (command == L"search" && (argc == 4 || argc == 6)))) { usage(); return 2; }
@@ -103,6 +105,8 @@ int wmain(int argc, wchar_t** argv) {
             std::cout << "faces=" << result.faces.size() << '\n';
             for (const auto& detail : result.details) std::cout << "box=" << detail.face.x << ',' << detail.face.y << ',' << detail.face.width << ',' << detail.face.height
                 << " confidence=" << detail.face.confidence << " mesh=" << detail.mesh.size() << " poseValid=" << detail.face.pose_valid << " metricsValid=" << detail.face.metrics_valid << '\n';
+        } else if (command == L"preview") {
+            writeImage(argv[3], sdk.capturePreview(readImage(argv[2])));
         } else if (command == L"capture") {
             const auto result = sdk.captureWithPreview(readImage(argv[2]));
             writeFeatureFile(argv[3], result.text);

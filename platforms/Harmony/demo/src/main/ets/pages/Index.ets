@@ -602,7 +602,7 @@ struct Index {
             .enabled(!this.sdkInitializing).onClick(() => this.initializeSdk())
         }
         this.FeatureCard($r('app.media.ic_api_camera_small'), DemoL10n.text("实时人脸检测"),
-          DemoL10n.text("查看人脸框、关键点、轮廓和头姿"), (): void => this.navigate(DemoPage.DETECTION))
+          DemoL10n.text("实时检测人脸多个关键点、轮廓和头部姿态，人脸遮挡检测Beta中"), (): void => this.navigate(DemoPage.DETECTION))
         this.FeatureCard($r('app.media.ic_home_verify'), DemoL10n.text("人脸识别"),
           DemoL10n.text("通过相机进行 1:1 人脸识别与活体检测"), (): void => this.navigate(DemoPage.RECOGNITION))
         this.FeatureCard($r('app.media.ic_search_search'), DemoL10n.text("人脸搜索识别"),

@@ -1,4 +1,4 @@
-# HiFace Windows · 0.8.50
+# HiFace Windows · 0.8.52
 
 English | [简体中文](README.zh-CN.md)
 
@@ -7,9 +7,15 @@ Windows 10/11 x64, Intel/AMD CPU. Please keep the SDK version up to date.
 - [SDK API](sdk/README.md): public C API, DLLs, CMake and C/C++ examples.
 - [Demo](demo/README.md): executable, application source and AI-generated sample data.
 
-In camera settings, choose the default camera, resolution, mirroring, rotation and digital zoom from 1× to 2×. A centered crop keeps the preview and recognition frames aligned. Set the match threshold, liveness and post-match interval separately on the Face Search page.
+In camera settings, choose the default camera, resolution, mirroring, rotation and digital zoom from 1× to 2×. All cameras default to 1.0× with no digital crop. Higher values use the same centered crop for preview and recognition. Set the match threshold, liveness and post-match interval separately on the Face Search page.
 
 During the interval, the Demo shows “Search successful” without a countdown. The box turns gray when the previous score expires. When the face leaves the frame, the Demo clears the identity and score and asks the user to face the camera. Liveness rejection, multiple faces in single-face mode and camera errors take priority.
+
+## Passive liveness in Face Recognition
+
+In `demo/source/main.cpp`, `readSettings()` sets `FlowOptions.rgb_liveness_threshold` to the SDK default of 0.90. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always checks RGB. For 1:1, `silent_liveness` enables the check. The SDK drops the highest and lowest of seven scores. The other five must average at least the configured threshold. The identity threshold (default 0.80) and 1:N search settings are independent.
+
+For 1:1 with passive liveness and no actions, the three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 
 ## Run the Demo
 

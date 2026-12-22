@@ -64,14 +64,25 @@ struct ContentView: View {
 
 `isMirrored` 只描述预览，不会镜像识别输入或结果；应用自行转换画框坐标。`includesDetailedLandmarks` 开启后，`mesh` 和 `headPose` 仍需分别判空；角度单位为度。
 
+检测结果中的 `imageWidth` 和 `imageHeight` 表示旋转后、未镜像的整帧像素宽高，旋转 90° 或 270° 时宽高互换。结果不保存图片。开启 `includesDetailedLandmarks` 后可读取 `headPose`。在复用像素缓冲区前按需调用 `try frame.toRGBAImage()` 或 `try frame.toJPEG(quality: 95)`。输出为独立的原分辨率整帧图片，JPEG 质量为 1–100。
+
+实时检测拍照时，在复用像素缓冲区前调用 `try frame.toDetectionPhoto()`。SDK 将整帧等比缩小到横屏最大 640×480、竖屏最大 480×640，不裁剪、不放大。例如 1280×720 的输入生成 640×360 的照片。检测坐标仍以原分辨率整帧为准。
+
 ### 人脸录入与照片采集
 
 | 接口 | 返回结果 |
 |---|---|
 | `await sdk.extractFeature(from: image)` | 提取最大人脸的特征，无人脸返回 `.imageNoFace`，人脸宽或高不足 100 像素返回 `.imageFaceTooSmall`。 |
-| `await sdk.capture(image)` | 返回 `feature` 和可选对齐预览 `alignedFace`。应用确认录入后再保存特征。 |
-| `await sdk.captureFaces(image)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
-| `sdk.startCameraCapture(callbacks:)` | 引导用户采集人脸，通过回调交付结果。 |
+| `await sdk.capture(image, includeFeature: false)` | 返回最大人脸的对齐图 `alignedFace`。只取图时 `feature` 为 `nil`。 |
+| `await sdk.captureFaces(image, includeFeature: false)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
+| `sdk.startCameraCapture(includeFeature: true, callbacks: callbacks)` | 引导用户采集人脸，通过回调交付结果。 |
+
+`includeFeature` 控制是否从照片中提取人脸特征编码。`capture` 和使用 `FaceCaptureCallbacks` 的 `startCameraCapture` 成功时均返回包含对齐图的 `FaceCaptureResult`。
+
+- `true` 提取人脸特征编码，通过 `FaceCaptureResult.feature` 读取。
+- `false`（默认）不提取编码，`feature` 为 `nil`，`alignedFace` 仍提供对齐图。
+
+使用通用回调 `FaceFlowCallbacks` 时，从 `FaceFlowResult.feature` 读取编码。
 
 相机录入回调的 `FaceCaptureResult` 同时提供 `frameJPEG`、`frameWidth` 和 `frameHeight`。
 JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等比缩小且宽高均不超过 720。
@@ -83,7 +94,7 @@ JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等�
 
 ### 活体与 1:1 验证
 
-已有两份人脸特征时，静态比对只需“特征与比对”授权。相机 1:1 还需“人脸采集”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。只配置动作时不会执行静默检测。
+静态比对和相机 1:1 均需要“特征与比对”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。独立活体会在所选动作完成后执行静默检测。1:1 验证由静默活体开关决定是否执行此步骤。
 
 分别使用 `sdk.startCameraLiveness(configuration:callbacks:)` 和 `sdk.startCameraVerification(configuration:callbacks:)` 启动流程，再持续送入相机帧。已有两份特征时，`await sdk.compare(feature:with:)` 返回 0–1 的相似度。相似度仅反映特征接近程度。
 
@@ -91,6 +102,7 @@ JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等�
 |---|---|---|
 | `referenceFeature` | 1:1 验证必填 | 传入已录入的人脸特征。 |
 | `threshold` | 建议 0.75–0.85，默认 0.80 | 1:1 相似度门槛。低于门槛时，完成比对的流程返回身份不匹配。 |
+| `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
 | `actions` | 0–4 步，默认空 | 活体接口空动作时执行静默活体。 |
 | `requiresSilentLiveness` | 布尔值，1:1 验证默认关闭 | 开启后还要求静默活体通过。 |
 | `allowsMultipleFaces` | 布尔值，默认关闭 | 控制流程是否允许画面中出现多人。 |
@@ -101,11 +113,22 @@ JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等�
 
 相似度建议范围为 0.75–0.85，默认配置值为 0.80；1:1 验证和按特征查库的 API 实际允许 0–1，相机连续搜索仅允许 0.75–0.85。
 
-RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和组合验证的 RGB 门槛固定为 0.90，相机搜索可单独设置。IR 门槛须显式传入，没有隐式默认值。活体和验证的 `onResult` 会交付通过或拒绝的结果，先读 `outcome`。只有本轮执行了对应步骤才会返回相似度或活体分数。独立近红外活体使用 `await sdk.evaluateInfraredLiveness(_:realThreshold:)`，传入真实 GRAY8 红外帧、图中人脸框和按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
+独立活体和 1:1 验证分别设置 RGB 静默活体阈值。7 帧去掉最高分和最低分后，其余 5 帧的平均分达到阈值即通过活体检测。1:1 的身份相似度阈值、相机搜索阈值及红外阈值独立设置。
+
+以下示例将两种流程的活体阈值都设为 0.92，保持 1:1 相似度阈值为 0.80。省略 `rgbLivenessThreshold` 时使用默认值 0.90。
+
+```swift
+let live = try FaceLivenessConfiguration(rgbLivenessThreshold: 0.92)
+let combined = try FaceVerificationConfiguration(
+    referenceFeature: referenceFeature, threshold: 0.80,
+    requiresSilentLiveness: true, rgbLivenessThreshold: 0.92)
+```
+
+活体和验证的 `onResult` 会交付通过或拒绝的结果，先读 `outcome`。只有本轮执行了对应步骤才会返回相似度或活体分数。独立近红外活体使用 `await sdk.evaluateInfraredLiveness(_:realThreshold:)`，传入真实 GRAY8 红外帧、图中人脸框和按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
 
 ### 人脸库与搜索
 
-入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。相机搜索无需采集授权，从图片采集人脸再搜索时还需采集授权。若无需活体，请设置 `needsLiveness: false`。开启 RGB 静默检测还需 RGB 活体授权。
+入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。图片搜索与相机搜索的要求相同。若无需活体，请设置 `needsLiveness: false`。开启 RGB 静默检测还需 RGB 活体授权。
 
 用 `HiFaceSDK.openSearchDatabase()` 打开独立人脸库。通过 `saveFeature` 或 `saveFeatures` 按 Face ID 新增或更新，单批可保存 1–1,000 条。用 `search` 按特征查库。`entries` / `recentEntries` 返回元数据，`featureEntries` 分页读取含特征的记录。由调用方关闭显式打开的人脸库。人脸库由 actor 管理，按需使用 `try await` 调用。
 

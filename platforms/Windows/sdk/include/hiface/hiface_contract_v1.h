@@ -149,7 +149,7 @@ enum {
     HIFACE_ERROR_DEVICE_CLOCK_INVALID = 1608
 };
 
-/* HiFaceLicenseInfoV1.feature_mask 的六项有效能力位；SEARCH 同时包含搜索与人脸库新增/更新。 */
+/* HiFaceLicenseInfoV1.feature_mask 的六项有效能力位。DETECT 和 CAPTURE 永久可用，SEARCH 同时包含搜索与人脸库新增/更新。 */
 typedef int32_t HiFaceLicenseFeatureV1;
 enum {
     HIFACE_LICENSE_FEATURE_DETECT = 1,
@@ -311,7 +311,8 @@ enum {
     HIFACE_FLOW_GUIDED_CAPTURE = 0,
     HIFACE_FLOW_ACTION_LIVENESS = 1,
     HIFACE_FLOW_FACE_VERIFICATION = 2,
-    HIFACE_FLOW_FACE_AUTHENTICATION = 3
+    HIFACE_FLOW_FACE_AUTHENTICATION = 3,
+    HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE = 4
 };
 
 /**

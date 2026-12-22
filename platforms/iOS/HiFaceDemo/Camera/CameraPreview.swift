@@ -44,15 +44,17 @@ final class CameraPreviewView: UIView {
 /// 将既有采集会话连接到预览层并应用显示镜像的 SwiftUI 桥接；不提交 SDK 分析帧。
 @MainActor
 struct CameraPreview: UIViewRepresentable {
-    private let session: AVCaptureSession
+    private let pipeline: CameraPipeline
     private let mirrored: Bool
     private let orientation: AVCaptureVideoOrientation
 
     init(_ model: CameraDemoModel) {
-        session = model.pipeline.captureSession
+        pipeline = model.pipeline
         mirrored = model.previewMirrored
         orientation = model.videoOrientation
     }
+
+    func makeCoordinator() -> CameraPipeline { pipeline }
 
     func makeUIView(context: Context) -> CameraPreviewView {
         let view = CameraPreviewView()
@@ -70,7 +72,7 @@ struct CameraPreview: UIViewRepresentable {
             view.accessibilityIdentifier = "camera.preview"
         }
         #endif
-        view.attach(session)
+        view.attach(pipeline.captureSession)
         view.previewLayer.videoGravity = .resizeAspect
         return view
     }
@@ -79,11 +81,13 @@ struct CameraPreview: UIViewRepresentable {
         view.update(orientation: orientation, mirrored: mirrored)
     }
 
-    static func dismantleUIView(_ view: CameraPreviewView, coordinator: ()) {
-        // Detach this preview; the screen model owns stopping the shared capture session.
+    static func dismantleUIView(_ view: CameraPreviewView, coordinator: CameraPipeline) {
+        // Detaching during stopRunning() can block the main thread after the home screen appears.
         //
-        // 这里只解除预览绑定；共享采集会话由页面模型负责停止。
-        view.previewLayer.session = nil
+        // 等相机队列完成停机后再解绑预览，避免首页已显示却无法响应点击。
+        coordinator.afterSessionUpdates {
+            view.previewLayer.session = nil
+        }
     }
 
     /// The overlay takes the exact bounds of the aspect-fitted preview.

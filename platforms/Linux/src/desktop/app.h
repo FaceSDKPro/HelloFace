@@ -34,7 +34,7 @@ inline bool writesData(const Command& command) {
 struct ViewState {
     std::shared_ptr<const SearchFrameImage> search_frame_image;
     bool ready = false, importing = false, connected = false, busy = false, failed = false;
-    bool can_cancel = false;
+    bool can_cancel = false, changing_page = false;
     // Includes queued and executing writes so navigation/read completion cannot release close protection.
     bool writes_pending = false;
     bool camera_stalled = false, search_idle = false;
@@ -85,6 +85,7 @@ struct ViewState {
     std::string rgbir_settings_error;
     std::shared_ptr<CameraFrame> frame;
     std::shared_ptr<Image> image_first, image_second, aligned_preview;
+    std::shared_ptr<const Image> detection_photo;
     std::vector<Box> boxes;
     // Live overlays are immutable and shared across preview-only snapshots.
     //
@@ -94,6 +95,10 @@ struct ViewState {
     int64_t overlay_frame_ms = 0, search_score_until_ms = 0;
     uint64_t overlay_capture_generation = 0;
     int overlay_preview_width = 0, overlay_preview_height = 0;
+    // A new selection can replace pending navigation while the camera closes.
+    bool canOpenFeature() const {
+        return ready && !importing && !writes_pending && (!busy || changing_page);
+    }
     const std::vector<Box>& liveBoxes() const { return camera_boxes ? *camera_boxes : boxes; }
     // A slow analysis can outlive a score while the preview and its geometry are still fresh.
     bool expireSearchScore(int64_t now) {
@@ -198,6 +203,7 @@ private:
     void requestStop();
     // Read outside the mutex by capture and SDK work; written under mutex_ for the condition variables.
     std::atomic<bool> stopping_{false};
+    std::atomic<bool> take_photo_{false};
     // Latest offline photo-search request; a new photo makes older search results obsolete.
     std::atomic<uint64_t> photo_generation_{0};
     // Navigation lifetime checked before the workflow publishes page-specific results.

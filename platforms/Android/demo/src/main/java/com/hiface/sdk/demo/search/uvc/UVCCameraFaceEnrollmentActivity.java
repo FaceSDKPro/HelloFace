@@ -267,7 +267,11 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
         overlay.resetCountdown();
         show(R.string.uvc_enroll_opening, false);
         try {
-            captureRequest = sdk.capture().startCameraCapture(captureListener(epoch));
+            // With includeFeature=true, FaceCaptureResult.getFeature() returns the face feature code from the photo.
+            //
+            // true 表示从采集的照片中提取人脸特征编码，通过 FaceCaptureResult.getFeature() 返回。
+            // false 仍返回对齐图，getFeature() 为 null。
+            captureRequest = sdk.capture().startCameraCapture(true, captureListener(epoch));
             Surface surface = surfaces.open(preview);
             manager = new UvcCameraManager(this, cameraListener(epoch));
             actualConfig = settings.streamConfig();

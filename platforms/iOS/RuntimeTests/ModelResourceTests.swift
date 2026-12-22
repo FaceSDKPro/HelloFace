@@ -11,6 +11,14 @@ import XCTest
 ///
 /// 在真实 Demo App 内针对二进制 SDK 运行，无需相机即可验证模型资源与 HF1 存储。
 final class ModelResourceTests: XCTestCase {
+    func testDetectionShutterUsesStrictPoseLimit() {
+        XCTAssertTrue(CameraDemoModel.isFrontal(HeadPose(pitch: -19.9, yaw: 19.9, roll: 0)))
+        XCTAssertFalse(CameraDemoModel.isFrontal(nil))
+        XCTAssertFalse(CameraDemoModel.isFrontal(HeadPose(pitch: -20, yaw: 0, roll: 0)))
+        XCTAssertFalse(CameraDemoModel.isFrontal(HeadPose(pitch: 0, yaw: 20, roll: 0)))
+        XCTAssertFalse(CameraDemoModel.isFrontal(HeadPose(pitch: 0, yaw: 0, roll: -21)))
+    }
+
     func testRecordingCleanupKeepsBoundaryAndSkipsUnrelatedFiles() throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -261,7 +269,7 @@ final class ModelResourceTests: XCTestCase {
         let sdk = HiFaceSDK()
         defer { sdk.close() }
         let image = try HiFaceRGBAImage(rgba: Data(repeating: 128, count: 332 * 332 * 4), width: 332, height: 332)
-        let faces = try await sdk.captureFaces(image).get()
+        let faces = try await sdk.captureFaces(image, includeFeature: true).get()
         XCTAssertTrue(faces.isEmpty, "An empty detection is successful; it must not manufacture a capture")
     }
 

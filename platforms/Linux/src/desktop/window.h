@@ -113,7 +113,8 @@ public:
     // through drawing. Painting performs no SDK inference.
     //
     // 在窗口线程构建并消费 UI 场景，绘制完成前保留传入快照/图像持有者，不在绘制中执行 SDK 推理。
-    void paint(const ViewState& state);
+    void paint(const ViewState& state, bool preview_due = true);
+    void waitForInput(int timeout_ms);
     void smokePage(unsigned page);
 private:
     struct Impl;

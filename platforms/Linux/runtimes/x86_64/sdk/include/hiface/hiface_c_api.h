@@ -295,6 +295,7 @@ typedef struct HiFacePlaneV1 {
     int32_t pixel_stride;
 } HiFacePlaneV1;
 
+/** 输入平面由调用方持有，送帧和按需取图期间均须保持有效且内容不变。 */
 typedef struct HiFaceYuv420FrameV1 {
     uint32_t struct_size;
     HiFacePlaneV1 y;
@@ -315,6 +316,27 @@ typedef struct HiFaceYuv420FrameV1 {
     HiFaceYuvRangeV1 range;
     HiFaceYuvMatrixV1 matrix;
 } HiFaceYuv420FrameV1;
+
+/**
+ * 在调用线程同步转换当前输入帧，保留原分辨率，按 rotation_degrees 顺时针旋转且不镜像。
+ * 无需创建会话。输出为调用方独占的紧排 RGBA8888，容量至少 width * height * 4 字节。
+ * out_width 和 out_height 必填。传 NULL、0 查询尺寸或容量不足时返回 RESOURCE_EXHAUSTED
+ * 并回填旋转后宽高。其他错误将宽高置零。仅成功时可读取输出像素。
+ */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_yuv420_to_rgba_v1(
+        const HiFaceYuv420FrameV1* frame, uint8_t* out_rgba, size_t capacity,
+        uint32_t* out_width, uint32_t* out_height);
+
+/** 回调期间借用 JPEG。如需保留须在回调内复制。返回非零表示成功，禁止跨 C 边界抛异常。 */
+typedef int32_t (HIFACE_CALL *HiFaceFrameJpegSinkV1)(
+        const uint8_t* jpeg, size_t size, uint32_t width, uint32_t height, void* context);
+
+/**
+ * 同步编码当前输入帧，方向和尺寸同 hiface_yuv420_to_rgba_v1。quality 为 1..100。
+ * 仅编码成功时在调用线程回调一次。回调返回零时返回 RESOURCE_EXHAUSTED。不写文件或缓存图片。
+ */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_yuv420_to_jpeg_v1(
+        const HiFaceYuv420FrameV1* frame, int32_t quality, HiFaceFrameJpegSinkV1 sink, void* context);
 
 #if UINTPTR_MAX == UINT64_MAX
 #  define HIFACE_YUV420_FRAME_V1_MIN_SIZE 100u
@@ -381,8 +403,8 @@ typedef struct HiFaceConfigV1 {
      */
     HiFaceComputeMode compute_mode;
     /**
-     * 非 0 表示需要特征后端：用于 extract_feature、capture_face 的特征/预览
-     * 输出以及 align_preview。预览对齐只复用该后端的对齐能力，不运行特征模型。
+     * 非 0 表示需要特征后端，用于提取特征、身份验证和搜索。
+     * 仅采集图像、预览对齐与独立活体可设为 0。
      */
     uint32_t enable_feature;
     /* 非 0 表示需要 468 点、EAR/MAR 与头姿。 */
@@ -534,7 +556,9 @@ typedef struct HiFaceFrameResultV1 {
     HiFaceFaceV1* faces;
     uint32_t capacity;
     uint32_t count;
+    /** 人脸框和关键点所在的整帧坐标系宽度（像素），已旋转、未镜像。 */
     int32_t image_width;
+    /** 人脸框和关键点所在的整帧坐标系高度（像素），已旋转、未镜像。 */
     int32_t image_height;
     /**
      * 本帧序号，每次成功处理递增，从 1 开始；失败时为 0。
@@ -627,12 +651,15 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_extract_feature_v1(
         size_t out_feature_count);
 
 /**
- * 从静态 RGBA8888 图片选择面积最大的人脸并提取特征，可选生成对齐预览。
+ * 从静态 RGBA8888 图片选择面积最大的人脸，按需生成对齐预览或提取特征。
  * 无人脸返回 IMAGE_NO_FACE；最大脸宽或高小于 HIFACE_FEATURE_MIN_FACE_SIZE_PIXELS
  * 返回 IMAGE_FACE_TOO_SMALL，恰好达到阈值可通过。尺寸按输入像素计算，不放大小脸。
- * 多人脸不报错，不执行活体或头姿门禁。需已加载检测和特征模型。
+ * 多人脸不报错，不执行活体或头姿门禁。需加载检测模型。仅请求特征时才需要特征模型。
  * width/height 必须是 2..HIFACE_MAX_IMAGE_DIMENSION 内的整数，方向由调用方处理。
- * out_feature_count 必须为 HIFACE_FACE_FEATURE_DIMENSION。
+ * 只取对齐图时传 out_feature=NULL、out_feature_count=0。
+ * 如需提取照片中的人脸特征，传入可容纳 HIFACE_FACE_FEATURE_DIMENSION 个 float 的 out_feature
+ * 缓冲，out_feature_count 设为该常量。成功后调用 hiface_feature_encode_text_v1 生成人脸特征编码。
+ * 至少请求一种输出。
  * 只需特征时传 out_preview_rgba=NULL、out_preview_size=0，不生成预览；否则缓冲至少
  * HIFACE_ALIGNED_PREVIEW_RGBA_BYTES 字节。有效输出缓冲在失败时清零。
  * 检测和提取在同一 Session 锁内完成，不改变相机跨帧状态。
@@ -650,6 +677,8 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_capture_rgba_v1(
  * capacity*HIFACE_FACE_FEATURE_DIMENSION elements respectively. Each face has its
  * own status: small faces (<100px in either dimension) remain in the output with
  * IMAGE_FACE_TOO_SMALL and zero feature/preview; other faces are still processed.
+ * Pass NULL for out_features to get aligned images only. Otherwise, use hiface_feature_encode_text_v1
+ * on each successful face's float array to obtain its face feature code. Request at least one output.
  * Optional previews are consecutive HIFACE_ALIGNED_PREVIEW_RGBA_BYTES blocks;
  * pass NULL/0 to omit. All buffers are caller-owned. No pose/liveness checks.
  * Dimensions and orientation follow capture_rgba. Does not change camera history.
@@ -662,8 +691,7 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_capture_faces_rgba_v1(
         uint8_t* out_previews_rgba, size_t out_previews_size);
 
 /**
- * 生成 333x333 RGBA 对齐预览，不运行特征模型，但依赖特征后端的对齐能力。
- * session 必须启用 enable_feature，否则返回 INVALID_STATE。输入固定 RGBA8888。
+ * 生成 333x333 RGBA 对齐预览，无需特征模型或高级授权。输入固定 RGBA8888。
  * face_bounds 是 4 个 float：左上角 x、y 与宽、高。
  * out_size 必须至少为 333*333*4；out_side 可为 NULL，非 NULL 时回填边长。
  * width/height 必须在 1..HIFACE_MAX_IMAGE_DIMENSION 内，不要求偶数。
@@ -688,7 +716,11 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_align_preview_v1(
  * ----------------------------------------------------------------------- */
 
 /**
- * 一次流程的配置。
+ * mode 为 HIFACE_FLOW_GUIDED_CAPTURE 时返回对齐图，不提取人脸特征。
+ * HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE 还会从采集的照片中提取人脸特征。
+ * 复制结果时，若 flags 包含 HIFACE_FLOW_RESULT_HAS_FEATURE，可调用 hiface_feature_encode_text_v1
+ * 将 out_feature 中的浮点特征转为人脸特征编码。
+ * 独立 RGB 活体无需特征模型，1:1 验证需要参考特征。
  *
  * 全部时限取值 <= 0 表示该项停用，不是「立即失败」。引导采集把这些值及
  * final_capture_timeout_ms 置 0，得到「永不超时、只汇报状态」的行为。动作活体、动态验证和复合认证的
@@ -699,15 +731,16 @@ typedef struct HiFaceFlowConfigV1 {
     uint32_t api_version;
     HiFaceFlowModeV1 mode;
     HiFaceFlowActionV1 actions[HIFACE_MAX_FACE_FLOW_ACTIONS];
-    /* GUIDED_CAPTURE 必须为 0。1:1 只要有动作就需要 RGB 活体授权，静默检测仍由 mode 决定。 */
+    /* 两种引导采集的动作数必须为 0。1:1 只要有动作就需要 RGB 活体授权，静默检测仍由 mode 决定。 */
     uint32_t action_count;
     /* 单个动作的额度；整组总时限为它乘以动作数。 */
     int64_t action_timeout_ms;
     int64_t face_acquisition_timeout_ms;
     int64_t face_lost_timeout_ms;
     uint32_t multiple_faces_allowed;
-    /* 固定后续 int64_t 在所有 32 位 ABI 上的偏移；必须为 0。 */
-    uint32_t reserved0;
+    /* 独立活体和启用静默活体的 1:1 共用。0 取默认 0.90，否则须在 [0.80, 0.99] 内。
+     * 七帧去极值均分达到该值即通过活体检测。设置阈值不改变 mode。 */
+    float rgb_liveness_threshold;
     int64_t multiple_faces_timeout_ms;
     int64_t final_capture_timeout_ms;
     int64_t frontal_hold_ms;

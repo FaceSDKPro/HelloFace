@@ -154,13 +154,14 @@ final class SearchLibraryModel: ObservableObject {
         for load in photos {
             if control.isStopped { break }
             if let photo = await load(control), !control.isStopped, let id = photo.faceID(folder: folder) {
-                let result = await sdk.capture(photo.image)
+                let result = await sdk.capture(photo.image, includeFeature: true)
                 if control.isStopped { break }
                 switch result {
                 case .failure(let error):
                     if error.code != .imageNoFace && error.code != .imageFaceTooSmall { throw error }
                 case .success(let face):
-                    try await database.saveFeature(faceID: id, feature: face.feature)
+                    guard let feature = face.feature else { throw HiFaceError(code: .internalError, message: "Missing face feature") }
+                    try await database.saveFeature(faceID: id, feature: feature)
                     saved += 1
                     if photos.count == 1 { singleID = id }
                     await FacePhotoStore.save(image: face.alignedFace?.makeCGImage(), faceID: id)

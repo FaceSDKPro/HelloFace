@@ -31,7 +31,7 @@ public final class FaceDetectionOverlayView extends View {
     private static final float MESH_CONTOUR_WIDTH_DP = 1.5f;
     private static final float MESH_HALO_WIDTH_DP = 3.0f;
     private static final float LANDMARK_RADIUS_DP = 2.2f;
-    private static final int FACE_DETECTION_COLOR = Color.rgb(156, 39, 176);
+    private static final int FACE_DETECTION_COLOR = 0xFF9C27B0;
 
     private final Matrix matrix = new Matrix();
     private final RectF faceRect = new RectF();
@@ -275,19 +275,22 @@ public final class FaceDetectionOverlayView extends View {
     }
 
     private void drawFaceLabel(@NonNull Canvas canvas, @NonNull DetectedFace face) {
-        faceLabelBuilder.setLength(0);
-        faceLabelBuilder.append(Math.round(face.getConfidence() * 100.0f))
-                .append('%');
-        DetectedFace.HeadPose pose = face.getHeadPose();
-        if (pose != null) {
-            faceLabelBuilder.append(",  P:  ").append(roundAngle(pose.getPitch()))
-                    .append(",  Y:  ").append(roundAngle(pose.getYaw()))
-                    .append(",  R:  ").append(roundAngle(pose.getRoll()));
-        }
         float baseline = Math.max(
                 labelFillPaint.getTextSize() + dp(6.0f),
                 faceRect.top - dp(6.0f));
-        drawLabel(canvas, faceLabelBuilder.toString(), faceRect.left, baseline);
+        String label = detectionLabel(faceLabelBuilder, face.getConfidence(), face.getHeadPose());
+        drawLabel(canvas, label, faceRect.left, baseline);
+    }
+
+    static String detectionLabel(@NonNull StringBuilder text, float confidence, @Nullable DetectedFace.HeadPose pose) {
+        text.setLength(0);
+        text.append(Math.round(confidence * 100.0f)).append('%');
+        if (pose != null) {
+            text.append(",  P:  ").append(roundAngle(pose.getPitch()))
+                    .append(",  Y:  ").append(roundAngle(pose.getYaw()))
+                    .append(",  R:  ").append(roundAngle(pose.getRoll()));
+        }
+        return text.toString();
     }
 
     /**
@@ -329,8 +332,8 @@ public final class FaceDetectionOverlayView extends View {
         }
     }
 
-    private static float roundAngle(float angle) {
-        return Math.round(angle * 10.0f) / 10.0f;
+    private static int roundAngle(float angle) {
+        return angle < 0 ? -Math.round(-angle) : Math.round(angle);
     }
 
     private void drawLabel(Canvas canvas, String label, float left, float baseline) {

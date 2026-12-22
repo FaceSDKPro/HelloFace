@@ -5,7 +5,7 @@
 
 See the [SDK API](../SDK.md) for integration requirements and API details.
 
-Open **SDK Settings** on the home screen to choose the default front or rear camera, analysis resolution, overlay mirroring and zoom. Changes are saved automatically and take effect when you reopen a camera page. Mirroring corrects overlay coordinates only. To check the available zoom range, tap the range control and grant camera access. Reset zoom to use the device default.
+Open **SDK Settings** on the home screen to choose the default front or rear camera, analysis resolution, overlay mirroring and zoom. Changes are saved automatically and take effect when you reopen a camera page. Mirroring corrects overlay coordinates only. To check the available zoom range, tap the range control and grant camera access. Both cameras default to 1.0×. Reset zoom to return to 1.0× or the nearest value supported by the current lens.
 
 `CameraSettingsDemo` displays the options, `CameraDemoSettingsStore` stores them and `CameraPreviewController` applies them when the camera opens. Set the match threshold, liveness and post-match interval separately on the Face Search page.
 
@@ -16,6 +16,14 @@ In **Face Recognition**, **Action liveness** defaults to **Blink** and **Nod** f
 Camera verification and standalone liveness use system text-to-speech for face-position and action prompts. The Demo supplies English (`en-US`) and Chinese (`zh-CN`) prompts, and playback depends on a matching voice on the device. Repeated prompt text leaves playback uninterrupted. A new prompt replaces it. The camera guidance stays visible throughout.
 
 The Demo returns as soon as a camera flow completes and lets an already-playing prompt continue for up to two seconds. Canceling the camera flow stops speech immediately. Speech is limited to camera guidance. Results are shown on screen.
+
+## Passive liveness in Face Recognition
+
+In [FaceLivenessFlow](src/main/ets/liveness/FaceLivenessFlow.ets) and [FaceVerificationFlow](src/main/ets/verification/FaceVerificationFlow.ets), `rgbLivenessThreshold` is the final constructor argument after `recordVideo`. Both examples pass 0.90. The 1:1 switch is `silentLivenessEnabled`.
+
+The Demo uses the SDK default of 0.90. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
+
+To try 1:1 with passive liveness alone, turn off action liveness and keep passive liveness on. The three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 
 ## 1:1 reference enrollment
 

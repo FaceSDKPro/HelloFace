@@ -59,9 +59,21 @@ void runSelfTest() {
         }
         HiFaceFaceV1 face{}; face.confidence=.91f;
         require(detectionLabel(face)=="91%","Detection without a valid pose must not invent zero angles");
-        face.pose_valid=1;face.pitch=12.2f;face.yaw=-23.1f;face.roll=4.7f;
+        require(!isFrontal(face), "A missing pose disables the shutter");
+        face.pose_valid=1; face.confidence=.985f; face.pitch=19.9f; face.yaw=-12.5f; face.roll=-.2f;
+        require(detectionLabel(face)=="99%, P: 20, Y: -13, R: 0" && isFrontal(face),
+                "Rounded overlay values must not change the shutter decision");
+        face.confidence=.91f; face.pitch=12.2f; face.yaw=-23.1f; face.roll=4.7f;
         require(detectionLabel(face)=="91%, P: 12, Y: -23, R: 5","Detection must display the SDK's unmirrored pose angles");
+        require(!isFrontal(face), "Yaw outside the limit disables the shutter");
+        face.yaw=-19.9f;
+        require(isFrontal(face), "All angles strictly within 20 degrees enable the shutter");
+        face.roll=20;
+        require(!isFrontal(face), "The limit is exclusive");
+        face.roll=0; face.pitch=-20;
+        require(!isFrontal(face), "The negative limit is exclusive");
         face.pitch=std::numeric_limits<float>::quiet_NaN();
+        require(!isFrontal(face), "Invalid pose disables the shutter");
         require(detectionLabel(face)=="91%","Invalid pose coordinates must not reach the UI");
     }
     {

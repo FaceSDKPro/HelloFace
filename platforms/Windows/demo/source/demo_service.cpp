@@ -79,6 +79,10 @@ RecognitionResultText recognitionResultText(const HiFaceFlowResultV1& result, bo
     return display;
 }
 
+bool isFrontal(const HiFaceFaceV1& face) {
+    return face.pose_valid && std::abs(face.pitch) < 20 && std::abs(face.yaw) < 20 && std::abs(face.roll) < 20;
+}
+
 std::string detectionLabel(const HiFaceFaceV1& face) {
     std::ostringstream text;
     text.imbue(std::locale::classic());
@@ -90,7 +94,7 @@ std::string detectionLabel(const HiFaceFaceV1& face) {
 }
 
 CaptureResult DemoService::captureEnrollmentImage(const Image& image) {
-    auto faces = client_.captureFaces(image, 2);
+    auto faces = client_.captureFaces(image, 2, true, true);
     EnrollmentDraft::requireSingleFace(faces.size());
     check(faces.front().status, uiText(u8"图片录入采集失败，请选择清晰、足够大的正脸照片"));
     if (!faces.front().capture) throw std::runtime_error(uiText(u8"未取得录入预览，请重新选择图片"));
@@ -100,7 +104,13 @@ DemoService::DemoService(const std::filesystem::path& database)
     : client_(database), database_(database) {}
 void DemoService::startFlow(const FlowOptions& options) {
     auto configured = options;
-    if (configured.kind == FlowKind::Capture) configured.frontal_hold_ms = kCaptureHoldMs;
+    if (configured.kind == FlowKind::Capture) {
+        configured.frontal_hold_ms = kCaptureHoldMs;
+        // Both registration pages use the face feature code from the photo in FlowResult::feature.
+        //
+        // true 表示从照片中提取人脸特征编码，通过 FlowResult::feature 返回。false 时该字段为空字符串。
+        configured.include_feature = true;
+    }
     client_.beginFlow(configured);
     progress_ = {};
     flow_kind_ = options.kind;

@@ -213,8 +213,7 @@ export struct CameraSettingsDemo {
   }
 
   private boundedZoom(range: CameraZoomRange): number {
-    const requested: number = this.zoomRatio > 0 ? this.zoomRatio : 1;
-    return CameraDemoSettings.boundedZoom(requested, range.min, range.max);
+    return CameraDemoSettings.boundedZoom(this.zoomRatio, range.min, range.max);
   }
 
   private zoomSteps(range: CameraZoomRange): number {

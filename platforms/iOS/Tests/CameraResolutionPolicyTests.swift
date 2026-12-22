@@ -101,13 +101,16 @@ struct CameraResolutionPolicyTests {
         for tier in CameraAnalysisResolution.allCases {
             precondition(CameraAnalysisResolution(storedValue: tier.rawValue) == tier)
         }
-        // Ordinary wide cameras require at least 1.0x; a virtual camera with system display factor 0.5 can
-        // represent 0.8x exactly.
+        // Both cameras default to 1.0× on screen, even when the virtual rear camera uses a different device factor.
         //
-        // 普通广角镜头最低只能 1.0x；系统提供 0.5 显示倍率的虚拟镜头可准确得到 0.8x。
+        // 前后摄像头默认显示倍率均为 1.0×，后置虚拟相机的内部倍率按显示系数换算。
         precondition(CameraZoomPolicy.deviceFactor(displayMultiplier: 1, minimum: 1, maximum: 8) == 1)
-        precondition(CameraZoomPolicy.deviceFactor(displayMultiplier: 0.5, minimum: 1, maximum: 8) == 1.6)
-        precondition(CameraZoomPolicy.displayFactor(deviceFactor: 1.6, displayMultiplier: 0.5) == 0.8)
+        let rearZoom = CameraZoomPolicy.deviceFactor(displayMultiplier: 0.5, minimum: 1, maximum: 8)
+        precondition(rearZoom == 2)
+        precondition(CameraZoomPolicy.displayFactor(deviceFactor: rearZoom, displayMultiplier: 0.5) == 1)
+        precondition(CameraZoomPolicy.deviceFactor(
+            displayMultiplier: 0.5, minimum: 1, maximum: 8, requestedDisplayFactor: 0.8
+        ) == 1.6)
         precondition(CameraZoomPolicy.deviceFactor(displayMultiplier: 0.5, minimum: 2, maximum: 8) == 2)
         precondition(CameraZoomPolicy.deviceFactor(
             displayMultiplier: 0.5, minimum: 1, maximum: 8, requestedDisplayFactor: 2.5
@@ -132,10 +135,13 @@ struct CameraResolutionPolicyTests {
         let zoomSuite = "HiFaceDemo.ZoomTest.\(UUID().uuidString)"
         let zoomDefaults = UserDefaults(suiteName: zoomSuite)!
         defer { zoomDefaults.removePersistentDomain(forName: zoomSuite) }
-        precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 0.8)
+        precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 1)
         precondition(!DemoCameraSettings.load(defaults: zoomDefaults).prefersBackCamera)
-        zoomDefaults.set(2.5, forKey: DemoCameraSettings.zoomRatioKey)
         zoomDefaults.set(true, forKey: DemoCameraSettings.prefersBackCameraKey)
+        precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 1)
+        zoomDefaults.set(0.8, forKey: DemoCameraSettings.zoomRatioKey)
+        precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 0.8)
+        zoomDefaults.set(2.5, forKey: DemoCameraSettings.zoomRatioKey)
         precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 2)
         zoomDefaults.set(0.2, forKey: DemoCameraSettings.zoomRatioKey)
         precondition(DemoCameraSettings.load(defaults: zoomDefaults).zoomRatio == 0.5)

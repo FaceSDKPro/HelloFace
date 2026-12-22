@@ -53,7 +53,7 @@ private final class ImageSearchModel: ObservableObject {
             // captureFaces preserves each face's source-image bounds even if extracting its feature fails.
             //
             // captureFaces 为每张脸返回原图坐标框，某张脸提取特征失败时仍可标出它的位置。
-            let extracted = await sdk.captureFaces(image)
+            let extracted = await sdk.captureFaces(image, includeFeature: true)
             guard let self, !Task.isCancelled, token == version else { return }
             defer { if token == version { task = nil } }
             do {
@@ -83,7 +83,7 @@ private final class ImageSearchModel: ObservableObject {
                                 // The default query returns the best match in the entire library if its score is at least 0.80.
                                 //
                                 // 照片查询默认搜索全库，只返回相似度达到 0.80 的最佳匹配。
-                                if count > 0, let match = try await database.search(feature: capture.feature).first {
+                                if count > 0, let feature = capture.feature, let match = try await database.search(feature: feature).first {
                                     label = match.entry.faceID + "," + String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), match.score)
                                     matched = true
                                 } else { label = DemoL10n.text("未匹配") }

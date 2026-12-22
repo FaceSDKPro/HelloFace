@@ -106,7 +106,12 @@ void rotateFrame90(CameraFrame& frame, bool clockwise) {
 }
 HiFaceYuv420FrameV1 CameraFrame::view() const {
     // Packed I420 stores full-size Y followed by quarter-size U and V planes.
+    if (width < 2 || height < 2 || (width & 1) || (height & 1)
+            || std::max(width, height) > static_cast<int>(HIFACE_MAX_CAMERA_FRAME_LONG_SIDE)
+            || std::min(width, height) > static_cast<int>(HIFACE_MAX_CAMERA_FRAME_SHORT_SIDE))
+        throw DemoError{"Invalid camera analysis dimensions"};
     const size_t count = static_cast<size_t>(width) * height;
+    if (i420.size() < count + count / 2) throw DemoError{"Missing or truncated camera analysis planes"};
     HiFaceYuv420FrameV1 frame{};
     frame.struct_size = sizeof(frame); frame.width = width; frame.height = height;
     frame.y = {i420.data(), count, width, 1};

@@ -237,7 +237,7 @@ export class FaceSearchDemoImporter {
   private async savePhoto(uri: string, id: string): Promise<HiFaceResult<boolean>> {
     const image = await FacePhotoPicker.decodeUri(uri).catch((): undefined => undefined);
     if (image === undefined || this.stopRequested) return HiFaceResult.success(false);
-    const result = await this.sdk.capture().fromRgba(image);
+    const result = await this.sdk.capture().fromRgba(image, true);
     if (result.isFailure()) {
       const error = result.requireError();
       if (error.code === HiFaceErrorCode.IMAGE_NO_FACE || error.code === HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) {
@@ -247,6 +247,7 @@ export class FaceSearchDemoImporter {
     }
     if (this.stopRequested) return HiFaceResult.success(false);
     const face = result.requireValue();
+    if (face.feature === undefined) return HiFaceResult.failure<boolean>(HiFaceErrorCode.INTERNAL_ERROR, 'Missing feature');
     const write = await this.database.saveFeature(id, face.feature);
     if (write.isSuccess()) {
       const photo = face.alignedRgba === undefined ? undefined :

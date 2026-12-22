@@ -106,21 +106,30 @@ bool cancellable(const Command& command) {
 void DesktopApp::post(Command command) {
     std::lock_guard<std::mutex> lock(mutex_);
     work_changed_.notify_one();
-    if(command.type=="page") {
+    if (command.type == "detection-photo") { take_photo_ = true; return; }
+    if (command.type == "page") {
         // Navigation supersedes queued read-only work, never admitted database writes.
         //
         // 切页丢弃旧的只读任务；已接受的数据库写入仍按顺序完成。
-        commands_.erase(std::remove_if(commands_.begin(),commands_.end(),[](const Command& queued){
-            return cancellable(queued);
-        }),commands_.end());
-        command.page_generation=++page_generation_;
-        ++comparison_generations_[0];++comparison_generations_[1];
-        auto pending=std::make_shared<ViewState>(*state_);pending->busy=true;pending->can_cancel=true;pending->failed=false;pending->visual_revision=++visual_revision_;
+        commands_.erase(std::remove_if(commands_.begin(), commands_.end(), cancellable), commands_.end());
+        command.page_generation = ++page_generation_;
+        ++comparison_generations_[0];
+        ++comparison_generations_[1];
+        auto pending = std::make_shared<ViewState>(*state_);
+        pending->changing_page = true;
+        pending->busy = pending->can_cancel = true;
+        pending->failed = false;
+        pending->connected = false;
+        pending->visual_revision = ++visual_revision_;
+        pending->frame.reset();
+        pending->detection_photo.reset();
         pending->status = "Changing page...";
         pending->flow_result_pending = false;
         pending->recognition_result.reset();
         pending->flow_result_frame.reset();
-        state_ = std::move(pending); commands_.push_back(std::move(command)); return;
+        state_ = std::move(pending);
+        commands_.push_back(std::move(command));
+        return;
     }
     command.page_generation=page_generation_;
     if (command.type == "preview-photo") {
@@ -155,6 +164,8 @@ void DesktopApp::post(Command command) {
 }
 std::shared_ptr<const ViewState> DesktopApp::snapshot() {
     std::lock_guard<std::mutex> lock(mutex_);
+    // Keep the old camera's frames out of the next page during shutdown.
+    if (state_->changing_page) return state_;
     // RGB/IR updates arrive independently of the workflow. A newer revision
     // also covers clearing the dual-camera snapshot when the user presses Stop.
     if (!capture_state_.active && state_->ready && (rgbir_view_ || state_->visual_revision != visual_revision_)) {
@@ -541,6 +552,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
         uint64_t metadata_attempt = 0, gallery_attempt = 0, gallery_revision = 0;
         uint64_t comparison_completed[2]{};
         std::string page = "home", gallery_id, gallery_group, gallery_tag;
+        std::shared_ptr<const Image> detection_photo;
         // Android keeps the photo-search Activity beneath library management.
         // Retain its immutable result only while that child page is open.
         //
@@ -666,6 +678,8 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                         workflow.clearPageResults();
                         if ((next_page == "verification" || next_page == "liveness") && !command.fields.empty())
                             workflow.applyFaceFlowOptions(parseSettings(command.fields));
+                        take_photo_ = false;
+                        detection_photo.reset();
                         page = next_page;
                         page_record_video = command.record_video && (page == "verification" || page == "liveness");
                         analysis_fps = 0;
@@ -900,6 +914,11 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                     const char active_mode = workflow.mode();
                     const bool was_idle = search_power.idle();
                     try {
+                        // Consume the UI request once. Copy the next analysis frame without checking pose again.
+                        //
+                        // 按下快门后，工作线程取下一帧送检图像，不再复核角度。预览帧和送检帧的分辨率可能不同。
+                        if (page == "detection" && take_photo_.exchange(false))
+                            detection_photo = std::make_shared<Image>(latest.analysis_frame->toRgba());
                         // Commit boxes, identity and same-frame liveness together below.
                         // A provisional Searching snapshot would erase them once per frame.
                         //
@@ -976,6 +995,7 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 state->rgbir_settings_error = rgbir_settings_error;
                 state->fps = capture.fps; state->analysis_fps = analysis_fps; state->frame = capture.frame;
                 state->preview_sequence = capture.sequence;
+                state->detection_photo = detection_photo;
                 state->analysis_sequence = completed_analyses;
                 state->camera_stalled = capture.stalled(now);
                 if (cameraPage(page) && state->camera_stalled)

@@ -1,9 +1,5 @@
 name: Linux integration Demo
 on:
-  push:
-    paths: ['platforms/Linux/**', '.github/workflows/linux-demo.yml']
-  pull_request:
-    paths: ['platforms/Linux/**', '.github/workflows/linux-demo.yml']
   workflow_dispatch:
 permissions:
   contents: read

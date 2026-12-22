@@ -42,6 +42,7 @@ struct Snapshot {
     Settings settings;
     std::shared_ptr<const CameraList> camera_list;
     std::shared_ptr<const Image> preview;
+    std::shared_ptr<const Image> detection_photo;
     std::shared_ptr<const CapturedPhoto> captured;
     Update update;
     std::shared_ptr<const Image> search_photo; // BGRA for the native view / 供原生视图显示的 BGRA。
@@ -123,7 +124,9 @@ public:
     //
     // 在短锁内取得最新共享快照，释放锁后再绘制；读者持有的旧快照仍然有效，不通过快照直接访问 SDK。
     std::shared_ptr<const Snapshot> current();
+    void requestPhoto() { take_photo_ = true; }
 private:
+    std::atomic<bool> take_photo_{false};
     std::atomic<bool> stopping_{false};
     std::atomic<bool> active_{false};
     std::atomic<bool> camera_suspended_{false};

@@ -64,14 +64,25 @@ Build a `HiFaceCameraFrame` from two-plane NV12 (`420v` or `420f`) with a BT.601
 
 `isMirrored` describes the preview; it does not mirror recognition input or results. The app transforms overlays. Even with `includesDetailedLandmarks` enabled, check `mesh` and `headPose` separately for nil; angles are in degrees.
 
+The detection result contains face data and dimensions only. `imageWidth` and `imageHeight` describe the full frame in pixels after rotation, without preview mirroring. A 90° or 270° rotation swaps them. Enable `includesDetailedLandmarks` to read `headPose`. Call `try frame.toRGBAImage()` or `try frame.toJPEG(quality: 95)` before reusing the pixel buffer. Both return independent full-resolution images. JPEG quality ranges from 1 to 100.
+
+For a Live Detection photo, call `try frame.toDetectionPhoto()` before reusing the pixel buffer. The SDK fits the entire frame within 640 × 480 pixels in landscape or 480 × 640 in portrait, preserving the aspect ratio without cropping or upscaling. A 1280 × 720 frame yields a 640 × 360 photo. Detection coordinates still refer to the full-resolution frame.
+
 ### Face enrollment and photo capture
 
 | API | Result |
 |---|---|
 | `await sdk.extractFeature(from: image)` | Extracts a feature for the largest face. Returns `.imageNoFace` if no face is found, or `.imageFaceTooSmall` if either face dimension is under 100 pixels. |
-| `await sdk.capture(image)` | Returns `feature` and an optional aligned preview, `alignedFace`. Save the feature after the user confirms enrollment. |
-| `await sdk.captureFaces(image)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
-| `sdk.startCameraCapture(callbacks:)` | Guides the user through camera enrollment and delivers the result to the callback. |
+| `await sdk.capture(image, includeFeature: false)` | Returns the aligned image of the largest face in `alignedFace`. For image-only capture, `feature` is `nil`. |
+| `await sdk.captureFaces(image, includeFeature: false)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
+| `sdk.startCameraCapture(includeFeature: true, callbacks: callbacks)` | Guides the user through camera enrollment and delivers the result to the callback. |
+
+The `includeFeature` argument controls whether the SDK extracts a face feature code from the photo. On success, `capture` and `startCameraCapture` with `FaceCaptureCallbacks` both deliver a `FaceCaptureResult` with the aligned image.
+
+- `true` extracts the face feature code. Read it from `FaceCaptureResult.feature`.
+- `false` (default) skips extraction. `feature` is `nil` and `alignedFace` still contains the aligned image.
+
+With `FaceFlowCallbacks`, read the code from `FaceFlowResult.feature`.
 
 The camera enrollment callback's `FaceCaptureResult` also exposes `frameJPEG`, `frameWidth`, and `frameHeight`.
 The JPEG contains the full scene from the same terminal frame as the 333×333 aligned crop, at quality 95, scaled proportionally to at most 720 pixels on either side.
@@ -83,7 +94,7 @@ Apply photo orientation first. Each SDK has one active static-image job and room
 
 ### Liveness and 1:1 verification
 
-Comparing two existing face features requires only the feature and comparison grant. Camera verification also requires capture. Enabling passive liveness or requesting any action requires RGB liveness. Actions alone do not turn on passive liveness.
+Static comparison and camera verification both require the feature and comparison grant. Enabling passive liveness or requesting any action requires RGB liveness. Standalone liveness runs a passive check after any selected actions. For 1:1 verification, the passive liveness setting controls this step.
 
 Start `sdk.startCameraLiveness(configuration:callbacks:)` or `sdk.startCameraVerification(configuration:callbacks:)`, then keep sending camera frames. If you already have both face features, `await sdk.compare(feature:with:)` returns a similarity score from 0 to 1. It measures how close the features are.
 
@@ -91,6 +102,7 @@ Start `sdk.startCameraLiveness(configuration:callbacks:)` or `sdk.startCameraVer
 |---|---|---|
 | `referenceFeature` | Required for 1:1 verification | The enrolled face feature. |
 | `threshold` | Recommended 0.75–0.85; default 0.80 | Minimum 1:1 similarity. A completed comparison below this threshold returns a mismatch. |
+| `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
 | `actions` | 0–4 actions, empty by default | An empty action list still runs passive liveness in the liveness flow. |
 | `requiresSilentLiveness` | Boolean, off by default for 1:1 verification | Also requires passive liveness when enabled. |
 | `allowsMultipleFaces` | Boolean, off by default | Controls whether the flow accepts more than one face in view. |
@@ -101,11 +113,22 @@ Start `sdk.startCameraLiveness(configuration:callbacks:)` or `sdk.startCameraVer
 
 The recommended similarity range is 0.75–0.85, with 0.80 as the default configuration value. The 1:1 and feature-query APIs accept 0–1; camera search accepts only 0.75–0.85.
 
-The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Standalone liveness and combined verification use 0.90. Camera search has its own RGB liveness threshold. IR requires an explicit threshold and has no implicit default. The liveness and verification `onResult` callback carries both acceptance and rejection. Check `outcome` first. Read similarity or liveness scores only when present. For standalone infrared liveness, call `await sdk.evaluateInfraredLiveness(_:realThreshold:)` with a real GRAY8 infrared frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
+Set the RGB liveness threshold separately for standalone liveness and for 1:1 verification. After discarding the highest and lowest of seven scores, the average of the other five must meet the threshold. Identity matching, camera search and infrared checks have separate thresholds.
+
+These examples set the liveness threshold to 0.92 for each flow and keep the 1:1 identity threshold at 0.80. Omit `rgbLivenessThreshold` to use the default of 0.90.
+
+```swift
+let live = try FaceLivenessConfiguration(rgbLivenessThreshold: 0.92)
+let combined = try FaceVerificationConfiguration(
+    referenceFeature: referenceFeature, threshold: 0.80,
+    requiresSilentLiveness: true, rgbLivenessThreshold: 0.92)
+```
+
+The liveness and verification `onResult` callback carries both acceptance and rejection. Check `outcome` first. Read similarity or liveness scores only when present. For standalone infrared liveness, call `await sdk.evaluateInfraredLiveness(_:realThreshold:)` with a real GRAY8 infrared frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
 
 ### Face library and search
 
-Saving face features and searching require both the feature and search grants. Camera search works without capture. Extracting faces from a photo before searching also requires capture. To search without liveness, set `needsLiveness: false`. Passive RGB checks require RGB liveness.
+Saving face features and searching require both the feature and search grants. The same grants cover both photo and camera search. To search without liveness, set `needsLiveness: false`. Passive RGB checks require RGB liveness.
 
 Open an independent library with `HiFaceSDK.openSearchDatabase()`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search` to query by a face feature. `entries` and `recentEntries` return metadata, and `featureEntries` pages through records with features. Close an explicitly opened library when finished. Call methods on the database actor with `try await` where required.
 

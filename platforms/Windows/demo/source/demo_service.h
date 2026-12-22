@@ -49,6 +49,7 @@ struct RecognitionResultText {
 };
 RecognitionResultText recognitionResultText(const HiFaceFlowResultV1& result, bool verification, std::string reference_id);
 std::string flowOutcomeText(HiFaceFlowOutcomeV1 outcome);
+bool isFrontal(const HiFaceFaceV1& face);
 std::string detectionLabel(const HiFaceFaceV1& face);
 bool searchFaceAccepted(const Update& update, const HiFaceSearchCameraFaceV1& face);
 std::string searchFaceText(const Update& update, const HiFaceSearchCameraFaceV1& face, bool multi_search = false);
@@ -92,8 +93,9 @@ public:
     void configureDetection(uint32_t maximum, bool detailed) { client_.configureDetection(maximum, detailed); }
     void useSearch(bool enabled) { client_.useSearch(enabled); }
     std::vector<HiFaceFaceV1> detect(const Image& image) { return client_.detect(image); }
-    Feature capture(const Image& image) { return client_.capture(image); }
-    CaptureResult captureWithPreview(const Image& image) { return client_.captureWithPreview(image); }
+    Image capturePreview(const Image& image) { return client_.capture(image).preview; }
+    Feature capture(const Image& image) { return client_.extractFeature(image); }
+    CaptureResult captureWithPreview(const Image& image) { return client_.capture(image, true); }
     // Require exactly one detected face before accepting an album enrollment sample, including detections
     // whose extraction failed. Return an owned capture preview/feature draft; explicit confirmation still
     // controls persistence.

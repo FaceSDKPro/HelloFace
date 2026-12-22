@@ -30,12 +30,12 @@ Zero-initialize configurations, then explicitly fill required fields. Initializa
 |---|---|---|
 | `HiFaceRuntimeConfigV1.cpu_threads` | 0, 2, 4; suggested 0 | 0 selects automatically; keep the same setting throughout the process. |
 | `HiFaceConfigV1.compute_mode` | `HIFACE_COMPUTE_CPU` | The delivered SDK uses the CPU. |
-| `HiFaceConfigV1.enable_feature` | 0 or 1 | Enable and load feature capability for extraction, capture, camera verification and search. |
+| `HiFaceConfigV1.enable_feature` | 0 or 1 | Enable and load feature capability for extraction, camera verification and search. |
 | `HiFaceConfigV1.enable_landmark` | 0 or 1 | Enables detailed landmarks and action capability; also fill both thresholds below. |
 | `HiFaceConfigV1.eye_closed_ear_threshold` | 0.05–0.45; suggested 0.18 | Blink threshold; ignored when landmark capability is off. |
 | `HiFaceConfigV1.mouth_open_mar_threshold` | 0.05–0.80; suggested 0.22 | Mouth-open threshold; ignored when landmark capability is off. |
 
-`hiface_linux_load_builtin_models_v1(session, additional_models, &report)` always loads the detector. Combine flags with bitwise OR. Use `HIFACE_LINUX_LOAD_FEATURE` for regular search. Add `HIFACE_LINUX_LOAD_RGB_LIVENESS` for single-face RGB liveness. Paired search needs the feature flag and a separate call to `hiface_linux_load_infrared_model_v1`. Detailed detection and action flows require `HIFACE_LINUX_LOAD_LANDMARKS`. Use `HIFACE_LINUX_LOAD_ALL_RGB` for all RGB models. Enable the corresponding session capabilities. RGB liveness requires both `enable_feature=1` and `enable_landmark=1`. Check every status and set `struct_size` on a non-null report.
+`hiface_linux_load_builtin_models_v1(session, additional_models, &report)` always loads the detector. Combine flags with bitwise OR. Use `HIFACE_LINUX_LOAD_FEATURE` for regular search. Add `HIFACE_LINUX_LOAD_RGB_LIVENESS` for single-face RGB liveness. Paired search needs the feature flag and a separate call to `hiface_linux_load_infrared_model_v1`. Detailed detection and action flows require `HIFACE_LINUX_LOAD_LANDMARKS`. Use `HIFACE_LINUX_LOAD_ALL_RGB` for all RGB models. Enable the corresponding session capabilities. RGB liveness requires only `enable_landmark=1`. Check every status and set `struct_size` on a non-null report.
 
 ### Face detection
 
@@ -48,13 +48,20 @@ Use `hiface_session_process_rgba_v1` for photos. Pass tightly packed RGBA8888 pi
 
 `HiFaceFrameResultV1.faces` points to the caller's face array; set `capacity` to its length and initialize the result's `struct_size`. `pose_valid`, `mesh_valid` and `metrics_valid` independently indicate valid fields; zero values do not indicate validity. Head angles are in degrees. Input pixels and strides are borrowed only during the synchronous call.
 
+The detection result contains face data and dimensions only. `image_width` and `image_height` give the full frame size in pixels after rotation, without preview mirroring. A 90° or 270° rotation swaps them. When `pose_valid` is set and the angles meet your criteria, call `hiface_yuv420_to_rgba_v1` or `hiface_yuv420_to_jpeg_v1` on the same `HiFaceYuv420FrameV1` before reusing its planes. Both convert the full frame synchronously at input resolution. Provide at least `width * height * 4` bytes for RGBA. JPEG quality ranges from 1 to 100. Copy any JPEG bytes you need to keep before the callback returns. The Linux demo also provides `CameraFrame::toRgba()` and `CameraFrame::toJpeg(95)` for owned copies.
+
 ### Face enrollment and photo capture
 
-Include `<hiface/hiface_result_envelope.h>`. Camera enrollment, liveness, and verification return the full scene from the same terminal sample through `hiface_session_face_flow_copy_result_with_media_v1`. Read `HiFaceFlowMediaV1.jpeg`, `jpeg_size`, `width`, and `height`. The shared Core encodes JPEG at quality 95, preserving aspect ratio without upscaling and limiting both dimensions to 720. Missing images or encoding failures return NULL/0; features and the 333×333 aligned crop retain their existing result semantics. Bytes remain valid after stop or the next start; call `hiface_flow_media_release_v1` when finished. No files or image history are created. Static-photo APIs return features and optional aligned crops without generating a camera terminal frame.
+Include `<hiface/hiface_result_envelope.h>`. Camera enrollment, liveness, and verification return the full scene from the same terminal sample through `hiface_session_face_flow_copy_result_with_media_v1`. Read `HiFaceFlowMediaV1.jpeg`, `jpeg_size`, `width`, and `height`. The shared Core encodes JPEG at quality 95, preserving aspect ratio without upscaling and limiting both dimensions to 720. Missing images or encoding failures return NULL/0; features and the 333×333 aligned crop retain their existing result semantics. Bytes remain valid after stop or the next start; call `hiface_flow_media_release_v1` when finished. No files or image history are created. Static photos can return aligned images, features or both, without a camera frame JPEG.
 
-- `hiface_session_capture_rgba_v1` uses the largest face and returns a feature and optional aligned image. No face and a face that is too small return `HIFACE_STATUS_IMAGE_NO_FACE` and `HIFACE_STATUS_IMAGE_FACE_TOO_SMALL`, respectively.
+- `hiface_session_capture_rgba_v1` returns an aligned image, a feature, or both for the largest face. No face and a face that is too small return `HIFACE_STATUS_IMAGE_NO_FACE` and `HIFACE_STATUS_IMAGE_FACE_TOO_SMALL`, respectively.
 - `hiface_session_capture_faces_rgba_v1` handles multiple faces. Supply a capacity of 1–10 and check each face's status. No faces is a successful `count=0`.
-- For guided enrollment, use `hiface_session_face_flow_start_v1` with `HIFACE_FLOW_GUIDED_CAPTURE`. Photo capture performs no liveness check. Save the feature after the user confirms enrollment.
+- For guided capture, save features only after the user confirms enrollment.
+
+In C, the capture mode and output buffers control feature extraction. Photo capture does not check liveness.
+
+- To get a face feature code, supply `out_feature` (`out_features` for multiple faces) for photos or use `HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE` for guided capture. On success, pass each face's floating-point values to `hiface_feature_encode_text_v1`.
+- For aligned images only, supply preview buffers. Pass `out_feature=NULL` and `out_feature_count=0` for one face or `out_features=NULL` for multiple faces. For guided capture, use `HIFACE_FLOW_GUIDED_CAPTURE`.
 
 For photo capture, pass tightly packed, orientation-corrected RGBA8888 pixels. Each dimension must be between 2 and 4096 pixels. Odd sizes such as 999 × 999 are supported, and face boxes use the original image coordinates. The face box must be at least 100 pixels wide and high. Allocate `HIFACE_FACE_FEATURE_DIMENSION` float elements per feature and `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` bytes per preview. If you only need features, pass `NULL/0` to skip preview generation. For repeated photo processing, load models at startup and reuse the session and caller-owned output buffers.
 
@@ -64,7 +71,7 @@ On the server, cap the upload size and decoded pixel count before decoding. Vali
 
 ### Liveness and 1:1 verification
 
-Comparing two existing face features requires only the feature and comparison grant. Camera verification also requires capture. Enabling passive liveness or requesting any action requires RGB liveness. Actions alone do not turn on passive liveness.
+Static comparison and camera verification both require the feature and comparison grant. Enabling passive liveness or requesting any action requires RGB liveness. Standalone liveness runs a passive check after any selected actions. For 1:1 verification, the passive liveness setting controls this step.
 
 When you enable `record_video`, delete recordings promptly after use. After each successful save, the Demo deletes recordings in its dedicated folder that were last modified more than 31 days ago. Your app is responsible for deleting any copies it saves elsewhere.
 
@@ -74,6 +81,7 @@ Choose a mode with `hiface_session_face_flow_start_v1` and keep feeding frames. 
 |---|---|---|
 | `action_count` | 0–4; enrollment requires 0 | Action count. Standalone liveness with 0 actions still runs passive liveness. |
 | `verification_threshold` | Recommended 0.75–0.85; use 0.80 explicitly | A completed comparison below this score returns a mismatch. Also supply `verification_reference` and the reference feature length for verification. |
+| `rgb_liveness_threshold` | 0.80–0.99, default 0.90. In C, 0 selects the default | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
 | `action_timeout_ms` | Suggested 3,000 ms | Per-action timer; zero or less disables it. |
 | `face_acquisition_timeout_ms` | Suggested 10,000 ms | Initial face acquisition timer; zero or less disables it. |
 | `face_lost_timeout_ms` | Suggested 300 ms; zero or less disables it | Wait after the selected face leaves the frame. |
@@ -81,9 +89,9 @@ Choose a mode with `hiface_session_face_flow_start_v1` and keep feeding frames. 
 | `multiple_faces_timeout_ms` | Suggested 500 ms; zero or less disables it | Wait while multiple faces remain when they are disallowed. |
 | `final_capture_timeout_ms` | Greater than 0 except for guided enrollment; suggested 3,000 ms | Time budget for final capture. |
 | `min_face_size_pixels` | Finite and greater than 0; suggested 100 px | Minimum capture face width and height; final verification may still sample smaller faces. Explicitly required. |
-| `frontal_hold_ms` | At least 0; suggested 1,000 ms | For passive liveness, the seven samples span this duration after a fixed 400 ms frontal wait. A zero duration still requires seven frames. |
+| `frontal_hold_ms` | At least 0, suggested 1,000 ms | Passive liveness schedules seven samples over this duration after a 400 ms frontal hold. For 1:1 verification with passive liveness and no actions, the schedule spans at least 1,150 ms. The earliest possible completion is 1,550 ms after the first eligible frontal frame. |
 
-Use a prepared `session`; `now_ms` is the current millisecond value from the same monotonic clock used for subsequent frames. These are caller-supplied settings, not defaults from zero initialization.
+Use a prepared `session`. Read `now_ms` in milliseconds from the same monotonic clock used for subsequent frames. This example sets the RGB liveness threshold to 0.92. Leave `rgb_liveness_threshold` at zero to use 0.90.
 
 ```c
 HiFaceFlowConfigV1 config = {0};
@@ -99,6 +107,7 @@ config.final_capture_timeout_ms = 3000;
 config.frontal_hold_ms = 1000;
 config.min_face_size_pixels = 100.0f;
 config.verification_threshold = 0.80f;
+config.rgb_liveness_threshold = 0.92f;
 HiFaceStatus status = hiface_session_face_flow_start_v1(session, &config, now_ms);
 ```
 
@@ -106,13 +115,15 @@ Check `out_event.kind` as well as the frame return status: read `flow_status` on
 
 Pass a null output buffer and zero capacity to `hiface_session_face_flow_copy_frame_v1` to query dimensions. With an image it returns `RESOURCE_EXHAUSTED`; allocate `width * height * 4` bytes and copy the same result again. Without an image it returns `OK` with zero dimensions. This capacity query is not an allocation failure. Call `hiface_session_face_flow_stop_v1` after consuming the result or to cancel; cancellation does not produce an accepted result.
 
-The recommended similarity range is 0.75–0.85, with 0.80 as the default configuration value. The 1:1 and feature-query APIs accept 0–1; camera search accepts only 0.75–0.85. C APIs have no implicit defaults: supply the configuration values explicitly.
+For identity matching, the recommended similarity range is 0.75–0.85. The 1:1 and feature-query APIs accept 0–1. Camera search accepts only 0.75–0.85. In C, set `verification_threshold` explicitly to 0.80 to match the default in the high-level APIs.
 
-The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Standalone liveness and combined verification use 0.90. Camera search has its own RGB liveness threshold. IR requires an explicit threshold and has no implicit default. Read `outcome` with `hiface_session_face_flow_copy_result_v1`, and check `flags` before using optional scores or data. For standalone infrared liveness, load the IR model with `hiface_linux_load_infrared_model_v1`, then call `hiface_session_evaluate_infrared_liveness_v1` with a real GRAY8 IR frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
+Set the RGB liveness threshold separately for standalone liveness and for 1:1 verification. After discarding the highest and lowest of seven scores, the average of the other five must meet the threshold. Identity matching, camera search and infrared checks have separate thresholds.
+
+Read `outcome` with `hiface_session_face_flow_copy_result_v1`, and check `flags` before using optional scores or data. For standalone infrared liveness, load the IR model with `hiface_linux_load_infrared_model_v1`, then call `hiface_session_evaluate_infrared_liveness_v1` with a real GRAY8 IR frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
 
 ### Face library and search
 
-Saving face features and searching require both the feature and search grants. Camera search works without capture. Extracting faces from a photo before searching also requires capture. To search without liveness, use the standard search API with `need_liveness=0`. Passive RGB checks require RGB liveness. Paired IR search requires the IR liveness grant and works without the RGB liveness grant.
+Saving face features and searching require both the feature and search grants. The same grants cover both photo and camera search. To search without liveness, use the standard search API with `need_liveness=0`. Passive RGB checks require RGB liveness. Paired IR search requires the IR liveness grant and works without the RGB liveness grant.
 
 Open the library with `hiface_search_open_v1` and save 1–1,000 records per batch with `hiface_search_upsert_v1`. Saving an existing Face ID replaces its feature, timestamp, group and tag. A `NULL` group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits.
 
@@ -120,7 +131,7 @@ A write that increases the library size beyond 50,000 records returns `HIFACE_ST
 
 `hiface_search_delete_features_v1` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `hiface_search_delete_by_group_v1` requires an exact, nonempty group name. `hiface_search_clear_all_v1` removes all records in the current library and keeps the connection open. Each call is atomic and reports the number of records removed through `out_deleted`.
 
-C capture produces floating-point features. Before saving, use `hiface_feature_encode_text_v1` with `HIFACE_FEATURE_TEXT_BUFFER_SIZE` capacity and preserve the returned text. Queries take float arrays; decode stored text with `hiface_feature_decode_text_v1` using `HIFACE_FACE_FEATURE_DIMENSION` elements. Set a write record's `feature_space_id` with `HIFACE_FEATURE_SPACE_ID`, rather than spelling its value yourself.
+When requested, C capture returns floating-point features. Before saving, use `hiface_feature_encode_text_v1` with `HIFACE_FEATURE_TEXT_BUFFER_SIZE` capacity and preserve the returned text. Queries take float arrays; decode stored text with `hiface_feature_decode_text_v1` using `HIFACE_FACE_FEATURE_DIMENSION` elements. Set a write record's `feature_space_id` with `HIFACE_FEATURE_SPACE_ID`, rather than spelling its value yourself.
 
 **Face records and filters**
 

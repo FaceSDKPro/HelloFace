@@ -9,9 +9,17 @@ Target-device desktop, fonts, USB camera and recognition acceptance remains pend
 
 Face Recognition offers direct 1:1 verification from the enrolled portraits and a separate **Start liveness check** button. Set liveness options directly in each card. Verification lets you toggle passive liveness, and independent liveness always uses it. Use **Action liveness** to select actions for each mode. Each launch uses that card’s choices. Both flows require a single face in view. 1:1 verification uses a fixed similarity threshold of 0.80. Capture, enrollment, verification and liveness previews show guidance above the circle. The verification result shows the selected Face ID. Both flows show the latest result at the top of Face Recognition. Retry an available result to repeat the same check. Confirmed captures save a private portrait; older references without photos show a placeholder. On Face Recognition, select Add from Album on the left to open the file picker directly, or Use Camera on the right for guided capture. The photo must contain exactly one detected face. Review the portrait and confirm the Face ID to save. Capture new references from Face Recognition; Home has no separate capture card.
 
-In **SDK Settings**, choose the default camera, resolution, mirroring, rotation and digital zoom from 1× to 2×. A centered crop keeps the preview and recognition frames aligned. Set the match threshold, liveness and post-match interval separately on the Face Search page.A fixed board camera takes precedence over the saved selection.
+In **SDK Settings**, choose the default camera, resolution, mirroring, rotation and digital zoom from 1× to 2×. All cameras default to 1.0× with no digital crop. Higher values use the same centered crop for preview and recognition. Set the match threshold, liveness and post-match interval separately on the Face Search page. A fixed board camera takes precedence over the saved selection.
 
 During the interval, the Demo shows “Search successful” without a countdown. The box turns gray when the previous score expires. When the face leaves the frame, the Demo clears the identity and score and asks the user to face the camera. Liveness rejection, multiple faces in single-face mode and camera errors take priority.
+
+## Passive liveness in Face Recognition
+
+In [FaceWorkflow::startFlow](src/desktop/workflow.cpp), `HiFaceFlowConfigV1.rgb_liveness_threshold` uses `HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD` (0.90). In C, zero also selects the default. Use `HIFACE_FLOW_ACTION_LIVENESS` for standalone liveness or `HIFACE_FLOW_FACE_AUTHENTICATION` for 1:1 with passive liveness.
+
+The Demo uses the SDK default of 0.90. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
+
+To try 1:1 with passive liveness alone, turn off action liveness and keep passive liveness on. The three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 
 ## Landscape desktop behavior
 
@@ -103,7 +111,11 @@ Check device permissions instead of running the Demo as root. After joining the 
 
 When you enable **Record video** for verification or liveness, a successful recording offers **Delete**, **Preview**, and **Share**. Preview uses the default player. Share opens the desktop app chooser for that MP4 and requires `libsystemd.so.0`, a user D-Bus session, and an XDG desktop portal with an app chooser. Press Esc to keep the recording and close the dialog.
 
-Live Detection draws only the detector's five landmarks and selected lip, eye, face-outline and nose contours. Connections and the 1.4x eye-contour scale match Android. Eyebrows, the dense 468-point cloud, face boxes, confidence and pose labels are hidden. Camera search and image search retain their own identity boxes and result labels.
+Live Detection shows confidence as a whole percentage above each face box. When head pose is available, pitch, yaw and roll appear in whole degrees. Rounding affects only the label. The shutter uses the original angles. The five landmarks and selected lip, eye, face-outline and nose contours use the same connections and 1.4x eye-contour scale as Android. Camera search and image search retain their own identity boxes and result labels.
+
+Labels are centered over the visible part of each face box and stay inside the preview. If nearby labels would overlap, the Demo moves them to separate rows when space allows.
+
+In Live Detection, the shutter is enabled only when the primary face has a valid pose and the absolute values of pitch, yaw, and roll are all below 20°. A tap calls `CameraFrame::toRgba()` on the next frame without checking the angles again. The preview stays live and shows the latest thumbnail at the bottom left. The Demo keeps the photo in memory only.
 
 In **Live Detection → Settings**, choose a maximum of 1 to 10 faces per frame and preview the facial contours option. **Restore defaults** updates the draft. **Apply and return** saves it and reopens Live Detection.
 
@@ -124,6 +136,8 @@ Embedded mode enables a built-in keyboard when a text field is clicked. It suppo
 Ordinary desktops use the system cursor and hardware keyboard. `HIFACE_MOUSE_CURSOR=auto` (default) uses a built-in software cursor only in embedded mode; it does not infer the mode from screen resolution. The software cursor remains visible inside the Demo even when the X server uses `-nocursor` or a hardware cursor is unavailable. Its hotspot stays aligned with clicks at all four UI rotations. Move outside the window to return to the desktop cursor.
 
 The arrow is mirrored horizontally and rotates with the UI, with its tip retained as the click hotspot. Embedded software and native X11 cursors share the same rotated pixels and hotspot; button assignments and pointer coordinates are unchanged.
+
+The software cursor can move between camera frames. Moving across the preview updates only the cursor area. Buttons still highlight when the pointer enters or leaves them.
 
 ```sh
 # Force the embedded-friendly software cursor, or use system for a native X11 cursor.
@@ -218,6 +232,10 @@ runtime=runtimes/x86_64  # ARM64: runtimes/arm64
 "$runtime/bin/hiface_demo" --help
 "$runtime/bin/hiface_demo" detect --builtin face.jpg
 "$runtime/bin/hiface_demo" compare --builtin first.jpg second.png
+# Free image-only capture saves the aligned face without producing a feature.
+"$runtime/bin/hiface_demo" capture --builtin face.jpg aligned.ppm
+# Feature extraction requires the feature grant.
+"$runtime/bin/hiface_demo" feature --builtin face.jpg
 "$runtime/bin/hiface_demo" enroll --builtin hiface-search.db person-001 face.jpg
 "$runtime/bin/hiface_demo" search-faces --builtin hiface-search.db group-photo.jpg
 "$runtime/bin/hiface_demo" gallery-import hiface-search.db assets/features_10000.json

@@ -24,7 +24,7 @@
     <string name="privacy_policy_url">https://www.helloface.dev/en/hifacesdk-privacy</string>
     <string name="privacy_policy_no_browser">Install a browser to open the privacy policy.</string>
     <string name="feature_face_detection">Live Detection</string>
-    <string name="feature_face_detection_desc">Face boxes, landmarks, contours and pose</string>
+    <string name="feature_face_detection_desc">Detect facial landmarks, contours, and head pose in real time. Face occlusion detection (Beta)</string>
     <string name="feature_face_recognition">Face Recognition</string>
     <string name="feature_face_recognition_desc">1:1 verification and liveness checks</string>
     <string name="feature_face_enroll">Face Capture</string>
@@ -326,4 +326,5 @@
     <string name="recognition_video_delete_failed">Could not delete the video.</string>
     <string name="recognition_video_share_failed">Could not share the video.</string>
     <string name="recognition_video_preview_failed">Could not play the video.</string>
+    <string name="detection_shutter">Take photo</string>
 </resources>

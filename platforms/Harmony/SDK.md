@@ -9,12 +9,12 @@ Requires HarmonyOS API 20 or later and an ARM64 device. In a DevEco Studio ArkTS
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.50.har"
+    "hiface": "file:../libs/hiface-0.8.52.har"
   }
 }
 ```
 
-Run `ohpm install` from the project root; if this version is available in your registry, use `ohpm install hiface@0.8.50` instead of the file dependency, or set `"hiface": "0.8.50"` in the dependency list. Replace the entry page `pages/Index.ets` with the following and run the signed app on a device. Tap **Run HiFace**. The blank image should show `1201` (`IMAGE_NO_FACE`).
+Run `ohpm install` from the project root; if this version is available in your registry, use `ohpm install hiface@0.8.52` instead of the file dependency, or set `"hiface": "0.8.52"` in the dependency list. Replace the entry page `pages/Index.ets` with the following and run the signed app on a device. Tap **Run HiFace**. The blank image should show `1201` (`IMAGE_NO_FACE`).
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -90,6 +90,8 @@ For camera input, give the actual Y/U/V strides, color range/matrix and rotation
 
 `YuvPlane.rowStride` and `pixelStride` are positive integer byte counts. Y pixel stride must be 1; U and V pixel strides must match. Set `range` to `VIDEO` / `FULL` and `matrix` to `BT601` / `BT709` from capture metadata. `mirrored` does not mirror the preview. Check `headPose` and `mesh` separately for undefined even when detailed landmarks are enabled.
 
+The detection result contains face data and dimensions only. `imageWidth` and `imageHeight` describe the full frame in pixels after rotation, without preview mirroring. A 90° or 270° rotation swaps them. Enable detailed landmarks to read `headPose`. Call `await frame.toRgba()` or `await frame.toJpeg(95)` in the camera callback as needed. Both return independent full-resolution images. JPEG quality accepts integers from 1 to 100. Keep the planes valid and unchanged until the conversion Promise settles.
+
 An undefined `tryProcessFrame()` return means the frame was not accepted and may be released immediately. A returned Promise must finish before release, even if its result is `NOT_READY`. Closing the processor only stops new admission; it does not interrupt an in-flight Promise or close the SDK or camera.
 
 ### Face enrollment and photo capture
@@ -99,9 +101,14 @@ Camera enrollment retains its `FaceFlowResult` callback, exposing the full scene
 | API | Result |
 |---|---|
 | `await sdk.capture().extractFeature(image)` | Extracts a feature for the largest face. Returns `IMAGE_NO_FACE` if no face is found, or `IMAGE_FACE_TOO_SMALL` if either face dimension is under 100 pixels. |
-| `await sdk.capture().fromRgba(image)` | Returns `feature` and an optional aligned preview, `alignedRgba`. Save the feature after the user confirms enrollment. |
-| `await sdk.capture().facesFromRgba(image)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
-| `capture().startCameraCapture(listener)` | Guides camera enrollment. Await successful startup to obtain the `FaceRequest`. The callback delivers the result. |
+| `await sdk.capture().fromRgba(image, includeFeature)` | Returns the aligned image of the largest face in `alignedRgba`. For image-only capture, `feature` is `undefined`. |
+| `await sdk.capture().facesFromRgba(image, includeFeature)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
+| `capture().startCameraCapture(listener, includeFeature)` | Guides camera enrollment. Await successful startup to obtain the `FaceRequest`. The callback delivers the result. |
+
+The last argument, `includeFeature`, controls whether the SDK extracts a face feature code from the photo.
+
+- `true` extracts the code. For photos, call `fromRgba(image, true)` and read `FaceCaptureResult.feature`. For guided capture, call `startCameraCapture(listener, true)` and read `FaceFlowResult.feature` in `listener.onResult`.
+- `false` (default) skips extraction. `feature` is `undefined` and `alignedRgba` still contains the aligned image on success.
 
 Apply photo orientation first. Each SDK has one active static-image job and room for four waiting jobs. Submit batch photos one at a time. Photo APIs require no camera permission and perform no liveness check.
 
@@ -109,7 +116,7 @@ Apply photo orientation first. Each SDK has one active static-image job and room
 
 ### Liveness and 1:1 verification
 
-Comparing two existing face features requires only the feature and comparison grant. Camera verification also requires capture. Enabling passive liveness or requesting any action requires RGB liveness. Actions alone do not turn on passive liveness.
+Static comparison and camera verification both require the feature and comparison grant. Enabling passive liveness or requesting any action requires RGB liveness. Standalone liveness runs a passive check after any selected actions. For 1:1 verification, the passive liveness setting controls this step.
 
 Start `liveness().startCameraLiveness(config, listener)` or `verification().startCameraVerification(config, listener)`, then keep sending camera frames. If you already have both face features, `verification().compare(left, right)` returns a similarity score from 0 to 1. It measures how close the features are.
 
@@ -117,6 +124,7 @@ Start `liveness().startCameraLiveness(config, listener)` or `verification().star
 |---|---|---|
 | `referenceFeature` | Required for 1:1 verification | The enrolled face feature. |
 | `threshold` | Recommended 0.75–0.85; default 0.80 | Minimum 1:1 similarity. A completed comparison below this threshold returns a mismatch. |
+| `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
 | `actions` | 0–4 actions, empty by default | An empty action list still runs passive liveness in the liveness flow. |
 | `silentLivenessEnabled` | Boolean, off by default for 1:1 verification | Also requires passive liveness when enabled. |
 | `allowMultipleFaces` | Boolean, off by default | Controls whether the flow accepts more than one face in view. |
@@ -127,13 +135,23 @@ Start `liveness().startCameraLiveness(config, listener)` or `verification().star
 
 The recommended similarity range is 0.75–0.85, with 0.80 as the default configuration value. The 1:1 and feature-query APIs accept 0–1; camera search accepts only 0.75–0.85.
 
-The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Standalone liveness and combined verification use 0.90. Camera search has its own RGB liveness threshold. IR requires an explicit threshold and has no implicit default. The liveness and verification `onResult` callback carries both acceptance and rejection. Check `outcome` first. Read similarity or liveness scores only when present. For standalone infrared liveness, call `await sdk.liveness().evaluateInfrared(frame, threshold)` with a real GRAY8 infrared frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
+Set the RGB liveness threshold separately for standalone liveness and for 1:1 verification. After discarding the highest and lowest of seven scores, the average of the other five must meet the threshold. Identity matching, camera search and infrared checks have separate thresholds.
+
+These examples set the liveness threshold to 0.92 for each flow and keep the 1:1 identity threshold at 0.80. Omit `rgbLivenessThreshold` to use the default of 0.90.
+
+```ts
+const live = new FaceLivenessConfig([], 3000, 10000, false, false, 0.92);
+const combined = new FaceVerificationConfig(
+  referenceFeature, 0.80, true, [], 3000, 10000, false, false, 0.92);
+```
+
+The liveness and verification `onResult` callback carries both acceptance and rejection. Check `outcome` first. Read similarity or liveness scores only when present. For standalone infrared liveness, call `await sdk.liveness().evaluateInfrared(frame, threshold)` with a real GRAY8 infrared frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
 
 Wait for a successful `HiFaceResult<FaceRequest>` from the start call before feeding frames.
 
 ### Face library and search
 
-Saving face features and searching require both the feature and search grants. Camera search works without capture. Extracting faces from a photo before searching also requires capture. To search without liveness, set `needsLiveness` to `false`. Passive RGB checks require RGB liveness.
+Saving face features and searching require both the feature and search grants. The same grants cover both photo and camera search. To search without liveness, set `needsLiveness` to `false`. Passive RGB checks require RGB liveness.
 
 Open an independent library with `await HiFaceSdk.openSearchDatabase(context)`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search` to query by a face feature. `list` and `listRecent` return metadata, and `listFeatures` pages through records with features. Close an explicitly opened library when finished. Await writes before closing the database.
 

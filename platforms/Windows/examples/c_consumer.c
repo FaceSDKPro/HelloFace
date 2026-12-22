@@ -11,6 +11,8 @@
 } } while (0)
 
 int main(void) {
+    REQUIRE(hiface_yuv420_to_rgba_v1(NULL, NULL, 0, NULL, NULL) == HIFACE_STATUS_INVALID_ARGUMENT);
+    REQUIRE(hiface_yuv420_to_jpeg_v1(NULL, 95, NULL, NULL) == HIFACE_STATUS_INVALID_ARGUMENT);
     REQUIRE(hiface_session_search_copy_jpeg_v1(NULL, NULL, NULL, NULL) == HIFACE_STATUS_INVALID_ARGUMENT);
     HiFaceRuntimeConfigV1 runtime = {0};
     runtime.struct_size = sizeof(runtime);

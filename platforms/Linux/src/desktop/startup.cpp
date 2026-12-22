@@ -1,5 +1,4 @@
 #include "window.h"
-#include <chrono>
 #include <csignal>
 #include <dlfcn.h>
 #include <iostream>
@@ -42,7 +41,7 @@ int main(int argc, char** argv) {
                 for (const auto& command : window.events(state)) if (command.type == "restart") retry = true;
                 if (retry) break;
                 window.paint(state);
-                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                window.waitForInput(40);
             }
             if (!retry || interrupted) return interrupted ? 0 : 1;
         }

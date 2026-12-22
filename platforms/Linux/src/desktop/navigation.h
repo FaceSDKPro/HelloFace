@@ -10,12 +10,15 @@ struct DemoPage {
     const char* title;
     const char* description;
     char camera_mode;
+    const char* description_zh = nullptr;
 };
 // Each feature owns a route; camera rendering and SDK lifetime stay shared.
 //
 // 每个功能拥有独立路由，相机绘制与 SDK 生命周期仍共用。
 inline constexpr DemoPage demo_pages[] = {
-    {"detection", "Live Detection", "View facial landmarks and contours", 'D'},
+    {"detection", "Live Detection",
+     "Detect facial landmarks, contours, and head pose in real time. Face occlusion detection (Beta)", 'D',
+     u8"实时检测人脸多个关键点、轮廓和头部姿态，人脸遮挡检测Beta中"},
     {"capture", "Face Capture", "Capture a face and save its feature", 'C'},
     {"verification", "1:1 Verification + Liveness", "Choose a Face ID for liveness and verification", 'V'},
     {"liveness", "Liveness Detection", "Passive liveness with optional actions", 'L'},

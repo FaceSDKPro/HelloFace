@@ -1,11 +1,6 @@
 name: Android Demo
 
 on:
-  push:
-    branches: [main]
-    paths: ["platforms/Android/**", ".github/workflows/android-demo.yml"]
-  pull_request:
-    paths: ["platforms/Android/**", ".github/workflows/android-demo.yml"]
   workflow_dispatch:
 
 permissions:

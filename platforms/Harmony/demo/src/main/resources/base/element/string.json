@@ -369,10 +369,6 @@
       "value": "Import in progress"
     },
     {
-      "name": "demo_f749854b5f0b",
-      "value": "Tries 0.8×; wide-angle lenses may start at 1.0×. Actual zoom appears on the camera page."
-    },
-    {
       "name": "demo_c7c66f114710",
       "value": "Recognize the largest face first"
     },
@@ -1193,8 +1189,8 @@
       "value": "Lookup results"
     },
     {
-      "name": "demo_0a0038a2314d",
-      "value": "Face boxes, landmarks, contours and pose"
+      "name": "demo_074843bfc6a3",
+      "value": "Detect facial landmarks, contours, and head pose in real time. Face occlusion detection (Beta)"
     },
     {
       "name": "demo_6bea77acefb3",
@@ -2227,6 +2223,10 @@
     {
       "name": "demo_e70cc1b879db",
       "value": "Capture a face and save its feature"
+    },
+    {
+      "name": "demo_6e3a10ade7c7",
+      "value": "Take photo"
     },
     {
       "name": "demo_d8d9ff6c9367",

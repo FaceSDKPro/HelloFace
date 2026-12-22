@@ -6,11 +6,11 @@
 
 Requires Android 6.0 / API 23 or later and an ARM64 or ARMv7 device.
 
-Version `0.8.50` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
+Version `0.8.52` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.50")
+    implementation("io.github.facesdkpro:hiface-android:0.8.52")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -87,14 +87,42 @@ Provide `Yuv420Frame` with actual plane strides, color range/matrix, and rotatio
 
 `Yuv420Frame` requires direct `ByteBuffer` objects for all three planes, with actual camera strides. Choose `VIDEO` or `FULL` for `range` and `BT601` or `BT709` for `matrix` from capture metadata. Serialize frame submission; the app handles preview mirroring. Even with detailed landmarks enabled, check `getMesh()` and `getHeadPose()` separately for null; head angles are in degrees.
 
+#### Take a photo on demand
+
+`getImageWidth()` and `getImageHeight()` describe the full frame in pixels after rotation, without preview mirroring. A 90° or 270° rotation swaps the dimensions. The result contains no image. Enable `detailedLandmarks` for head pose. Call `frame.toBitmap()` or `frame.toJpeg(95)` in the camera callback to get an independent full-resolution image. JPEG quality ranges from 1 to 100. Keep plane contents and buffer positions unchanged until conversion returns.
+
+In Live Detection, the shutter is enabled only when the primary face has a valid pose and the absolute values of pitch, yaw, and roll are all below 20°. A tap calls `frame.toBitmap()` on the next frame without checking the angles again. The preview stays live and shows the latest thumbnail at the bottom left. The Demo keeps the photo in memory only.
+
+```java
+AtomicBoolean takePhoto = new AtomicBoolean();
+shutter.setOnClickListener(v -> takePhoto.set(true));
+cameraPreview.setFrameListener(frame -> {
+    if (takePhoto.getAndSet(false)) {
+        Bitmap image = frame.toBitmap();
+        photo.post(() -> photo.setImageBitmap(image));
+    }
+    HiFaceResult<FaceDetectionResult> result = sdk.processFrame(frame, config);
+    DetectedFace.HeadPose pose = result.isSuccess() && !result.requireValue().getFaces().isEmpty()
+            ? result.requireValue().getFaces().get(0).getHeadPose() : null;
+    boolean enabled = pose != null && Math.abs(pose.getPitch()) < 20
+            && Math.abs(pose.getYaw()) < 20 && Math.abs(pose.getRoll()) < 20;
+    shutter.post(() -> shutter.setEnabled(enabled));
+});
+```
+
 ### Face enrollment and photo capture
 
 | API | Result |
 |---|---|
 | `capture().extractFeature(bitmap, callback)` | Extracts a feature for the largest face. Returns `IMAGE_NO_FACE` if no face is found, or `IMAGE_FACE_TOO_SMALL` if either face dimension is under 100 pixels. |
-| `capture().fromBitmap(bitmap, callback)` | Returns the feature from `getFeature()` and an aligned preview from `getAlignedFace()`. Save the feature after the user confirms enrollment. |
-| `capture().facesFromBitmap(bitmap, callback)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
-| `capture().startCameraCapture(listener)` | Guides the user through camera enrollment and delivers the result to the callback. |
+| `capture().fromBitmap(bitmap, includeFeature, callback)` | Returns the aligned image of the largest face in `getAlignedFace()`. For image-only capture, `getFeature()` is `null`. |
+| `capture().facesFromBitmap(bitmap, includeFeature, callback)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
+| `capture().startCameraCapture(includeFeature, listener)` | Guides the user through camera enrollment and delivers the result to the callback. |
+
+The first argument of `startCameraCapture(includeFeature, listener)` is required. Both values deliver a `FaceCaptureResult` with the aligned image to `onResult` on success.
+
+- `true` extracts the face feature code from the photo. Read it with `capture.getFeature()`.
+- `false` skips extraction. `capture.getFeature()` returns `null` and `capture.getAlignedFace()` still returns the aligned image.
 
 The camera enrollment callback's `FaceCaptureResult` also exposes `getFrameJpeg()`, `getFrameWidth()`, and `getFrameHeight()`.
 The JPEG contains the full scene from the same terminal frame as the 333×333 aligned crop, at quality 95, scaled proportionally to at most 720 pixels on either side. Each read returns an independent copy.
@@ -105,7 +133,7 @@ Apply photo orientation first. Each SDK has one active static-image job and room
 Use `extractFeature` when no preview is needed. For bulk import, call `extractFeatureBlocking` sequentially on a worker and retain the input until return. Each `getAlignedFace()` allocates a separate `Bitmap`; release it when unused and avoid repeated reads. Strict single-face enrollment requires exactly one `facesFromBitmap` entry with successful `getCapture()`. The largest-face APIs do not reject multi-person photos.
 
 ```java
-FaceRequest request = sdk.capture().startCameraCapture(new FaceCaptureListener() {
+FaceRequest request = sdk.capture().startCameraCapture(true, new FaceCaptureListener() {
     @Override
     public void onProgress(@NonNull FaceFlowProgress progress) {
         // Update the instructions.
@@ -123,7 +151,7 @@ FaceRequest request = sdk.capture().startCameraCapture(new FaceCaptureListener()
 
 ### Liveness and 1:1 verification
 
-Comparing two existing face features requires only the feature and comparison grant. Camera verification also requires capture. Enabling passive liveness or requesting any action requires RGB liveness. Actions alone do not turn on passive liveness.
+Static comparison and camera verification both require the feature and comparison grant. Enabling passive liveness or requesting any action requires RGB liveness. Standalone liveness runs a passive check after any selected actions. For 1:1 verification, the passive liveness setting controls this step.
 
 Start `liveness().startCameraLiveness(config, listener)` or `verification().startCameraVerification(config, listener)`, then keep sending camera frames. If you already have both face features, `verification().compare(left, right)` returns a similarity score from 0 to 1. It measures how close the features are.
 
@@ -131,6 +159,7 @@ Start `liveness().startCameraLiveness(config, listener)` or `verification().star
 |---|---|---|
 | `referenceFeature` | Required for 1:1 verification | The enrolled face feature. |
 | `threshold` | Recommended 0.75–0.85; default 0.80 | Minimum 1:1 similarity. A completed comparison below this threshold returns a mismatch. |
+| `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
 | `actions` | 0–4 actions, empty by default | An empty action list still runs passive liveness in the liveness flow. |
 | `enableSilentLiveness` | Boolean, off by default for 1:1 verification | Also requires passive liveness when enabled. |
 | `allowMultipleFaces` | Boolean, off by default | Controls whether the flow accepts more than one face in view. |
@@ -141,7 +170,19 @@ Start `liveness().startCameraLiveness(config, listener)` or `verification().star
 
 The recommended similarity range is 0.75–0.85, with 0.80 as the default configuration value. The 1:1 and feature-query APIs accept 0–1; camera search accepts only 0.75–0.85.
 
-The recommended RGB/IR liveness threshold is 0.80–0.99, starting at 0.90. Standalone liveness and combined verification use 0.90. Camera search has its own RGB liveness threshold. IR requires an explicit threshold and has no implicit default. The liveness and verification `onResult` callback carries both acceptance and rejection. Check `getOutcome()` first. Read similarity or liveness scores only when present. For standalone infrared liveness, call `liveness().evaluateInfrared(frame, threshold)` with a real GRAY8 infrared frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
+Set the RGB liveness threshold separately for standalone liveness and for 1:1 verification. After discarding the highest and lowest of seven scores, the average of the other five must meet the threshold. Identity matching, camera search and infrared checks have separate thresholds.
+
+These examples set the liveness threshold to 0.92 for each flow and keep the 1:1 identity threshold at 0.80. Omit `rgbLivenessThreshold` to use the default of 0.90.
+
+```java
+FaceLivenessConfig live = FaceLivenessConfig.builder()
+        .rgbLivenessThreshold(0.92f).build();
+FaceVerificationConfig combined = FaceVerificationConfig.builder()
+        .referenceFeature(referenceFeature).threshold(0.80f)
+        .enableSilentLiveness(true).rgbLivenessThreshold(0.92f).build();
+```
+
+The liveness and verification `onResult` callback carries both acceptance and rejection. Check `getOutcome()` first. Read similarity or liveness scores only when present. For standalone infrared liveness, call `liveness().evaluateInfrared(frame, threshold)` with a real GRAY8 infrared frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
 
 Only `FaceFlowResult.isPassed()` indicates acceptance. `getSimilarity()` and `getLivenessScore()` are null when unavailable, not zero. Both `getAlignedFace()` and `getFrameJpeg()` are optional; an image does not indicate acceptance. `getFrameWidth()` and `getFrameHeight()` are JPEG pixel dimensions, or zero without a JPEG. Map face boxes from the original detection dimensions.
 
@@ -165,7 +206,7 @@ sdk.liveness().startCameraLiveness(FaceLivenessConfig.builder().build(), listene
 
 ### Face library and search
 
-Saving face features and searching require both the feature and search grants. Camera search works without capture. Extracting faces from a photo before searching also requires capture. To search without liveness, set `needLiveness(false)` and omit `infraredLiveness`. Passive RGB checks require RGB liveness. Paired IR search requires the IR liveness grant and works without the RGB liveness grant.
+Saving face features and searching require both the feature and search grants. The same grants cover both photo and camera search. To search without liveness, set `needLiveness(false)` and omit `infraredLiveness`. Passive RGB checks require RGB liveness. Paired IR search requires the IR liveness grant and works without the RGB liveness grant.
 
 Open an independent library with `HiFaceSdk.openSearchDatabase(context)`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search(feature, config)` to query by a face feature. `list` and `listRecent` return metadata, and `listFeatures` pages through records with features. Close an explicitly opened library when finished. Use a worker for database calls.
 

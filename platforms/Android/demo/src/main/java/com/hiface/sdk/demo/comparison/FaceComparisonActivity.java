@@ -100,7 +100,7 @@ public final class FaceComparisonActivity extends AppCompatActivity {
         slot.feature = null;
         slot.error = null;
         similarityValue.setVisibility(View.GONE);
-        slot.request = hiFaceSdk.capture().fromBitmap(bitmap, result -> {
+        slot.request = hiFaceSdk.capture().fromBitmap(bitmap, true, result -> {
             // Ignore both success and error from an old image after the photo is replaced or its slot is released.
             //
             // 已更换照片或释放槽位时，旧图片的成功结果和错误都不再更新界面。

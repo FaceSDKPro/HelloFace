@@ -44,7 +44,10 @@ struct HomeLayout {
         const int margin = embedded ? 20 : 28;
         const int content_width = std::clamp(width - 2 * margin, 1, embedded ? 680 : 1160);
         viewport = {(width - content_width) / 2, 112, content_width, std::max(1, height - 190)};
-        card_height = embedded ? 76 : std::clamp((viewport.h - gap * (rows - 1)) / rows, 76, 184);
+        // Leave room for wrapped descriptions on narrow cards.
+        const int card_width = (content_width - gap * (columns - 1)) / columns;
+        const int minimum_height = card_width < 320 ? 132 : card_width < 400 ? 96 : 76;
+        card_height = embedded ? minimum_height : std::clamp((viewport.h - gap * (rows - 1)) / rows, minimum_height, 184);
         step = card_height + gap;
     }
     int maxScroll() const { return std::max(0, rows * step - gap - viewport.h); }

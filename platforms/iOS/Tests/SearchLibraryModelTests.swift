@@ -4,7 +4,7 @@ struct HiFaceRGBAImage: Sendable {
     func makeCGImage() -> Int { 1 }
 }
 struct TestPhotoCapture: Sendable {
-    let feature: String
+    let feature: String?
     let alignedFace: HiFaceRGBAImage?
 }
 enum FacePhotoStore {
@@ -87,8 +87,8 @@ final class HiFaceSDK: @unchecked Sendable {
     @MainActor init() { Self.instances.append(self) }
     var isClosed: Bool { lock.withLock { closed } }
     static func openSearchDatabase() throws -> FaceSearchDatabase { try opener.open() }
-    func capture(_ image: HiFaceRGBAImage) async -> Result<TestPhotoCapture, HiFaceError> {
-        .success(TestPhotoCapture(feature: "test-feature", alignedFace: image))
+    func capture(_ image: HiFaceRGBAImage, includeFeature: Bool = false) async -> Result<TestPhotoCapture, HiFaceError> {
+        .success(TestPhotoCapture(feature: includeFeature ? "test-feature" : nil, alignedFace: image))
     }
     func close() { lock.withLock { closed = true } }
 }

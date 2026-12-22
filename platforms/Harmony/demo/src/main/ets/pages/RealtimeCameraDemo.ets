@@ -95,10 +95,12 @@ class OverlayFrameCallback extends FrameCallback {
  * Surface and flow generations reject results from old camera instances or requests. Pause/leave paths
  * stop input before restoring display policy; only explicit confirmation persists a capture. SDK/Core owns
  * recognition and liveness decisions.
+ * Face occlusion detection is in beta testing.
  *
  * 检测、采集、活体、验证与搜索共用的 CameraKit 页面；按引用使用根页面 SDK，本地持有相机/请求/搜索句柄，并组合叠加层与确认 UI。
  *
  * Surface 和业务代次拦截旧相机、旧请求的结果；暂停/离页先停输入再恢复显示策略，只有明确确认才保存采集。识别与活体判定由 SDK/Core 负责。
+ * 人脸遮挡检测Beta验证中。
  */
 @Component
 export struct RealtimeCameraDemo {
@@ -135,6 +137,9 @@ export struct RealtimeCameraDemo {
   @State private frontCamera: boolean = true;
   private lastOpenedFrontCamera: boolean | undefined = undefined;
   @State private currentMode: RealtimeMode = RealtimeMode.DETECTION;
+  @State private detectionPhoto: image.PixelMap | undefined = undefined;
+  @State private canTakePhoto: boolean = false;
+  private takePhoto: boolean = false;
   // Owned aligned preview for the staged capture. Release it on replacement or exit.
   @State private capturedFace: image.PixelMap | undefined = undefined;
   @State private capturedFaceMirrored: boolean = false;
@@ -163,6 +168,7 @@ export struct RealtimeCameraDemo {
   private readonly canvasContext: CanvasRenderingContext2D =
     new CanvasRenderingContext2D(this.canvasSettings);
   private readonly flowDetectionConfig: FaceDetectionConfig = FaceDetectionConfig.defaultConfig();
+  // Enable detailed landmarks for the contours and the head pose used by the shutter.
   private readonly detectionConfig: FaceDetectionConfig = new FaceDetectionConfig(10, true);
   private cameraController: CameraPreviewController | undefined = undefined;
   private realtimeProcessor: FaceRealtimeProcessor | undefined = undefined;
@@ -241,7 +247,7 @@ export struct RealtimeCameraDemo {
       this.lifecycleBinding = this.cameraLifecycle.bind(() => {}, () => {}, () => this.libraryBusy,
         () => { this.visible = false; });
       const sample = this.albumCandidate;
-      if (sample.alignedRgba !== undefined) {
+      if (sample.alignedRgba !== undefined && sample.feature !== undefined) {
         this.stageEnrollmentCandidate(sample.feature, sample.alignedRgba, sample.alignedSide, false, ++this.captureGeneration);
       }
       return;
@@ -350,7 +356,7 @@ export struct RealtimeCameraDemo {
   @Builder
   private CameraContent() {
     Column() {
-      if (this.isSearchMode()) {
+      if (!this.isGuidedMode()) {
         this.CameraToolbar()
       }
       Stack({ alignContent: Alignment.TopStart }) {
@@ -386,7 +392,7 @@ export struct RealtimeCameraDemo {
           Canvas(this.canvasContext).width('100%').height('100%').hitTestBehavior(HitTestMode.None)
             .onReady(() => this.drawOverlay())
         }
-        if (!this.isSearchMode()) {
+        if (this.isGuidedMode()) {
           this.CameraToolbar()
         }
         if (this.cameraFailed) {
@@ -403,6 +409,9 @@ export struct RealtimeCameraDemo {
         this.previewHeight = Number.parseFloat(`${area.height}`);
         this.drawOverlay();
       })
+      if (this.currentMode === RealtimeMode.DETECTION) {
+        this.DetectionActions()
+      }
       if (this.isSearchMode()) {
         Column({ space: 10 }) {
           this.SearchStatus()
@@ -415,6 +424,27 @@ export struct RealtimeCameraDemo {
         }.padding({ left: 16, right: 16, top: 10, bottom: 12 }).width('100%')
       }
     }.width('100%').height('100%').backgroundColor(DemoTheme.searchBackground)
+  }
+
+  // Each shot replaces the in-memory thumbnail. Suspending the camera releases it.
+  //
+  // 拍照只更新页面内的缩略图，不写入相册。暂停相机时释放图片。
+  @Builder
+  private DetectionActions() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.detectionPhoto !== undefined) {
+        Row() {
+          Image(this.detectionPhoto).width(56).height(56).objectFit(ImageFit.Cover).borderRadius(12)
+        }.width('100%').padding({ left: 20 }).hitTestBehavior(HitTestMode.None)
+      }
+      Button({ type: ButtonType.Circle }) {
+        Column().width(54).height(54).borderRadius(27)
+          .backgroundColor(this.canTakePhoto ? Color.White : Color.Gray)
+      }.width(68).height(68).padding(0).backgroundColor(Color.Transparent)
+        .border({ width: 3, color: this.canTakePhoto ? Color.White : Color.Gray })
+        .accessibilityText(DemoL10n.text("拍照")).enabled(this.canTakePhoto)
+        .onClick(() => { this.takePhoto = true; })
+    }.width('100%').height(92)
   }
 
   @Builder
@@ -440,15 +470,14 @@ export struct RealtimeCameraDemo {
   private CameraIcon(icon: Resource, label: string, action: () => void) {
     Button({ type: ButtonType.Circle }) {
       Stack({ alignContent: Alignment.Center }) {
-        Column().width(this.isSearchMode() ? 36 : CAMERA_ICON_SIZE).height(this.isSearchMode() ? 36 : CAMERA_ICON_SIZE)
-          .borderRadius(24).backgroundColor(this.isSearchMode() ? '#D9172233' : this.isGuidedMode() || label === DemoL10n.text("切换摄像头") ?
-            Color.Transparent : DemoTheme.surfaceOnDark)
         if (this.isSearchMode()) {
-          // 搜索页 SVG 已使用与 Android 一致的白色描边；fillColor 会把相机闭合外框误填成色块。
-          Image(icon).width(20).height(20)
+          Column().width(36).height(36).borderRadius(18).backgroundColor('#D9172233')
+        }
+        if (this.isGuidedMode()) {
+          Image(icon).width(24).height(24).fillColor(DemoTheme.brand)
         } else {
-          Image(icon).width(24).height(24)
-            .fillColor(this.isGuidedMode() || label === DemoL10n.text("切换摄像头") ? DemoTheme.brand : '#FFFFFF')
+          // Keep the white SVG strokes and the transparent camera outline.
+          Image(icon).width(20).height(20)
         }
       }.width(CAMERA_ICON_SIZE).height(CAMERA_ICON_SIZE)
     }.width(CAMERA_ICON_SIZE).height(CAMERA_ICON_SIZE).padding(0).backgroundColor(Color.Transparent)
@@ -714,6 +743,8 @@ export struct RealtimeCameraDemo {
     this.cameraFailed = false;
     this.cancelFlow();
     this.resetRealtimeState();
+    PixelMapResource.release(this.detectionPhoto);
+    this.detectionPhoto = undefined;
     this.switchingCamera = false;
     if (!this.resultVisible && !this.captureAwaitingConfirmation) this.resultState = DemoL10n.text("返回前台后自动恢复");
     const controller: CameraPreviewController | undefined = this.cameraController;
@@ -775,51 +806,65 @@ export struct RealtimeCameraDemo {
    * 所有实时模式共用的 SDK 输入入口；tryProcessFrame() 忙时跳帧，await 后须同时匹配业务与 Surface 代次，才能将错误或检测结果更新到页面。
    */
   private async processFrame(frame: Yuv420Frame): Promise<void> {
-    const generation: number = this.flowGeneration;
-    const surfaceGeneration: number = this.cameraSurfaceGeneration;
-    const processor: FaceRealtimeProcessor | undefined = this.realtimeProcessor;
+    const detecting = this.currentMode === RealtimeMode.DETECTION;
+    const processor = this.realtimeProcessor;
     if (processor === undefined || !this.visible || this.cameraFailed || this.captureAwaitingConfirmation ||
-      this.resultVisible || this.searchSettingsVisible ||
-      (this.currentMode !== RealtimeMode.DETECTION && !this.flowActive)) {
+      this.resultVisible || this.searchSettingsVisible || (!detecting && !this.flowActive)) {
       return;
     }
-    const task: Promise<HiFaceResult<FaceDetectionResult>> | undefined =
-      processor.tryProcessFrame(frame, this.currentMode === RealtimeMode.DETECTION ?
-        this.detectionConfig : this.flowDetectionConfig);
-    if (task === undefined) {
-      return;
+    const generation = this.flowGeneration;
+    const surface = this.cameraSurfaceGeneration;
+    const isCurrent = (): boolean =>
+      this.visible && generation === this.flowGeneration && surface === this.cameraSurfaceGeneration;
+    // Copy the next frame without rechecking pose. Await conversion before releasing the camera buffer.
+    //
+    // 按下快门后取下一帧，不再复核角度。等转换完成后再归还相机缓冲区。
+    if (this.takePhoto) {
+      this.takePhoto = false;
+      const rgba = await frame.toRgba().catch(() => undefined);
+      const photo = rgba ? await PixelMapResource.createRgba(rgba.data, rgba.width, rgba.height) : undefined;
+      if (!isCurrent()) {
+        await PixelMapResource.release(photo);
+        return;
+      }
+      if (photo !== undefined) {
+        PixelMapResource.release(this.detectionPhoto);
+        this.detectionPhoto = photo;
+      } else {
+        try {
+          this.getUIContext().getPromptAction().showToast({ message: DemoL10n.text("人脸抓拍失败，请重试") });
+        } catch (_) {}
+      }
     }
+    const task = processor.tryProcessFrame(frame, detecting ? this.detectionConfig : this.flowDetectionConfig);
+    if (task === undefined) return;
     let result: HiFaceResult<FaceDetectionResult>;
     try {
       result = await task;
     } catch (error) {
-      if (this.visible && generation === this.flowGeneration &&
-        surfaceGeneration === this.cameraSurfaceGeneration) {
-        this.resultState = DemoL10n.text("实时推理异常：{0}", [String(error)]);
-        if (this.currentMode === RealtimeMode.DETECTION) {
-          this.failDetection(this.resultState);
-          return;
-        }
-        this.guideState = DemoL10n.text("识别失败");
-        this.resultVisible = this.isGuidedMode();
-        this.resultRetryVisible = false;
-        this.searchRetryVisible = this.isSearchMode();
-        if (this.resultVisible) this.cameraController?.pauseAnalysis();
-        this.cancelFlow();
+      if (!isCurrent()) return;
+      this.resultState = DemoL10n.text("实时推理异常：{0}", [String(error)]);
+      if (detecting) {
+        this.failDetection(this.resultState);
+        return;
       }
+      this.guideState = DemoL10n.text("识别失败");
+      this.resultVisible = this.isGuidedMode();
+      this.resultRetryVisible = false;
+      this.searchRetryVisible = this.isSearchMode();
+      if (this.resultVisible) this.cameraController?.pauseAnalysis();
+      this.cancelFlow();
       return;
     }
-    if (!this.visible || generation !== this.flowGeneration ||
-      surfaceGeneration !== this.cameraSurfaceGeneration) {
-      return;
-    }
+    if (!isCurrent()) return;
     if (result.isFailure()) {
       const error: HiFaceError = result.requireError();
+      if (detecting) this.canTakePhoto = false;
       if (error.code !== HiFaceErrorCode.NOT_READY &&
         !(this.activeSearchSession !== undefined && error.code === HiFaceErrorCode.BUSY)) {
         hilog.error(CAMERA_LOG_DOMAIN, CAMERA_LOG_TAG,
           'Frame processing failed: code=%{public}d message=%{public}s', error.code, error.message);
-        if (this.currentMode === RealtimeMode.DETECTION) {
+        if (detecting) {
           this.failDetection(DemoErrorUi.describe(error));
           return;
         }
@@ -832,8 +877,14 @@ export struct RealtimeCameraDemo {
       }
       return;
     }
-    const detection: FaceDetectionResult = result.requireValue();
-    if (this.currentMode === RealtimeMode.DETECTION) {
+    if (detecting) {
+      const detection = result.requireValue();
+      // The primary face comes first. Pitch, yaw and roll must each be strictly between -20° and 20°.
+      //
+      // 多人时只看第一张脸（主脸）。俯仰、偏航、翻滚角的绝对值都小于 20° 才启用快门。
+      const pose = detection.faces[0]?.headPose;
+      this.canTakePhoto = pose !== undefined && Math.abs(pose.pitch) < 20 &&
+        Math.abs(pose.yaw) < 20 && Math.abs(pose.roll) < 20;
       this.lastDetection = detection;
       this.drawOverlay();
     }
@@ -842,6 +893,8 @@ export struct RealtimeCameraDemo {
   private failDetection(message: string): void {
     this.cameraController?.pauseAnalysis();
     this.lastDetection = undefined;
+    this.canTakePhoto = false;
+    this.takePhoto = false;
     this.drawOverlay();
     this.cameraFailed = true;
     this.cameraError = message;
@@ -923,8 +976,11 @@ export struct RealtimeCameraDemo {
     this.guideState = DemoL10n.text("准备人脸采集");
     this.resultState = DemoL10n.text("正在加载所需模型…");
     await this.awaitFlowStart(
+      // Pass true to extract the face feature code from the photo and receive it in FaceFlowResult.feature.
+      //
+      // 第二个参数为 true 时，从照片中提取人脸特征编码，通过 FaceFlowResult.feature 返回。false 时该字段为 undefined。
       () => this.sdk.capture().startCameraCapture(
-        this.createFlowListener(this.currentMode, generation)),
+        this.createFlowListener(this.currentMode, generation), true),
       this.currentMode, generation);
   }
 
@@ -1544,6 +1600,8 @@ export struct RealtimeCameraDemo {
 
   private resetRealtimeState(): void {
     this.lastDetection = undefined;
+    this.canTakePhoto = false;
+    this.takePhoto = false;
     this.detectedPeople = 0;
     if (this.isSearchMode()) this.searchScreenPresentation.updateFacePresence(false);
     this.searchedPeople = 0;
@@ -1619,6 +1677,9 @@ export struct RealtimeCameraDemo {
   }
 
   private commitSearchSettings(config: FaceSearchSessionConfig): void {
+    if (FaceSearchStatusUi.shouldRetryWithoutLiveness(this.lastSearchError, this.searchConfiguration, config)) {
+      this.lastSearchError = undefined;
+    }
     const mode: RealtimeMode = config.mode === FaceSearchMode.SINGLE_FACE ?
       RealtimeMode.SEARCH_SINGLE : RealtimeMode.SEARCH_MULTI;
     const modeChanged: boolean = this.currentMode !== mode;
@@ -1696,11 +1757,8 @@ export struct RealtimeCameraDemo {
       return CameraPreviewLayout.guidedBounds(this.previewAspect,
         Math.max(1, this.previewWidth), Math.max(1, this.previewHeight));
     }
-    // Reserve equal clearance at both ends so the detection toolbar does not shift or cover the preview.
-    const toolbarClearance: number = this.currentMode === RealtimeMode.DETECTION ?
-      CAMERA_ICON_SIZE + CAMERA_TOOLBAR_PADDING : 0;
     return CameraPreviewLayout.centeredBounds(this.previewAspect,
-      Math.max(1, this.previewWidth - 24), Math.max(1, this.previewHeight - 16 - 2 * toolbarClearance));
+      Math.max(1, this.previewWidth - 24), Math.max(1, this.previewHeight - 16));
   }
 
   private previewVerticalOffset(): number {

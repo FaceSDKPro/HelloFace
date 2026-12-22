@@ -6,11 +6,11 @@
 
 使用 Android 6.0 / API 23 或更高版本的 ARM64 或 ARMv7 设备。
 
-当前接入示例版本为 `0.8.50`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
+当前接入示例版本为 `0.8.52`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.50")
+    implementation("io.github.facesdkpro:hiface-android:0.8.52")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -87,14 +87,42 @@ HiFaceSdk
 
 `Yuv420Frame` 的三平面均须为直接 `ByteBuffer`，步长按相机平面填写。`range` 选择 `VIDEO` 或 `FULL`，`matrix` 选择 `BT601` 或 `BT709`，均以采集元数据为准。串行送帧，预览镜像由应用处理。开启详细关键点后，`getMesh()` 与 `getHeadPose()` 仍须分别判空，头部角度单位为度。
 
+#### 按需取图
+
+检测结果中的 `getImageWidth()` 和 `getImageHeight()` 是旋转后、未镜像的整帧像素宽高，旋转 90° 或 270° 时宽高互换。结果不保存图片。需要头姿时开启 `detailedLandmarks`。在相机回调内使用 `frame.toBitmap()` 或 `frame.toJpeg(95)` 获取独立的原分辨率整帧图片，JPEG 质量范围为 1–100。转换完成前请保持平面内容和缓冲区位置不变。
+
+实时检测页只在主脸的俯仰角、偏航角和翻滚角的绝对值都小于 20° 时点亮快门。其余情况下快门置灰。按下快门后，Demo 对下一帧调用 `frame.toBitmap()`，不再复核角度。实时预览继续，左下角只显示最新缩略图，照片不写入相册。
+
+```java
+AtomicBoolean takePhoto = new AtomicBoolean();
+shutter.setOnClickListener(v -> takePhoto.set(true));
+cameraPreview.setFrameListener(frame -> {
+    if (takePhoto.getAndSet(false)) {
+        Bitmap image = frame.toBitmap();
+        photo.post(() -> photo.setImageBitmap(image));
+    }
+    HiFaceResult<FaceDetectionResult> result = sdk.processFrame(frame, config);
+    DetectedFace.HeadPose pose = result.isSuccess() && !result.requireValue().getFaces().isEmpty()
+            ? result.requireValue().getFaces().get(0).getHeadPose() : null;
+    boolean enabled = pose != null && Math.abs(pose.getPitch()) < 20
+            && Math.abs(pose.getYaw()) < 20 && Math.abs(pose.getRoll()) < 20;
+    shutter.post(() -> shutter.setEnabled(enabled));
+});
+```
+
 ### 人脸录入与照片采集
 
 | 接口 | 返回结果 |
 |---|---|
 | `capture().extractFeature(bitmap, callback)` | 提取最大人脸的特征，无人脸返回 `IMAGE_NO_FACE`，人脸宽或高不足 100 像素返回 `IMAGE_FACE_TOO_SMALL`。 |
-| `capture().fromBitmap(bitmap, callback)` | 返回特征 `getFeature()` 和对齐预览 `getAlignedFace()`。应用确认录入后再保存特征。 |
-| `capture().facesFromBitmap(bitmap, callback)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
-| `capture().startCameraCapture(listener)` | 引导用户采集人脸，通过回调交付结果。 |
+| `capture().fromBitmap(bitmap, includeFeature, callback)` | 返回最大人脸的对齐图 `getAlignedFace()`。只取图时 `getFeature()` 为 `null`。 |
+| `capture().facesFromBitmap(bitmap, includeFeature, callback)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
+| `capture().startCameraCapture(includeFeature, listener)` | 引导用户采集人脸，通过回调交付结果。 |
+
+`includeFeature` 控制是否从照片中提取人脸特征编码。`startCameraCapture(includeFeature, listener)` 的第一个参数必须显式传入。两种取值都会在采集成功后通过 `onResult` 返回包含对齐图的 `FaceCaptureResult`。
+
+- `true` 提取人脸特征编码，通过 `capture.getFeature()` 读取。
+- `false` 不提取编码，`capture.getFeature()` 返回 `null`。仍可调用 `capture.getAlignedFace()` 读取对齐图。
 
 相机录入回调的 `FaceCaptureResult` 同时提供 `getFrameJpeg()`、`getFrameWidth()` 和 `getFrameHeight()`。
 JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等比缩小且宽高均不超过 720；每次读取返回独立副本。
@@ -105,7 +133,7 @@ JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等�
 只要特征时优先使用 `extractFeature`；批量任务在工作线程逐张调用 `extractFeatureBlocking`，返回前不得修改或回收输入。每次 `getAlignedFace()` 都创建独立 `Bitmap`，应用不用时释放，避免反复取图。严格单人录入须用 `facesFromBitmap` 确认结果恰好一条且该条 `getCapture().isSuccess()`；最大脸接口本身不会拒绝多人照片。
 
 ```java
-FaceRequest request = sdk.capture().startCameraCapture(new FaceCaptureListener() {
+FaceRequest request = sdk.capture().startCameraCapture(true, new FaceCaptureListener() {
     @Override
     public void onProgress(@NonNull FaceFlowProgress progress) {
         // 更新引导。
@@ -123,7 +151,7 @@ FaceRequest request = sdk.capture().startCameraCapture(new FaceCaptureListener()
 
 ### 活体与 1:1 验证
 
-已有两份人脸特征时，静态比对只需“特征与比对”授权。相机 1:1 还需“人脸采集”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。只配置动作时不会执行静默检测。
+静态比对和相机 1:1 均需要“特征与比对”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。独立活体会在所选动作完成后执行静默检测。1:1 验证由静默活体开关决定是否执行此步骤。
 
 分别使用 `liveness().startCameraLiveness(config, listener)` 和 `verification().startCameraVerification(config, listener)` 启动流程，再持续送入相机帧。已有两份特征时，`verification().compare(left, right)` 返回 0–1 的相似度。相似度仅反映特征接近程度。
 
@@ -131,6 +159,7 @@ FaceRequest request = sdk.capture().startCameraCapture(new FaceCaptureListener()
 |---|---|---|
 | `referenceFeature` | 1:1 验证必填 | 传入已录入的人脸特征。 |
 | `threshold` | 建议 0.75–0.85，默认 0.80 | 1:1 相似度门槛。低于门槛时，完成比对的流程返回身份不匹配。 |
+| `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
 | `actions` | 0–4 步，默认空 | 活体接口空动作时执行静默活体。 |
 | `enableSilentLiveness` | 布尔值，1:1 验证默认关闭 | 开启后还要求静默活体通过。 |
 | `allowMultipleFaces` | 布尔值，默认关闭 | 控制流程是否允许画面中出现多人。 |
@@ -141,7 +170,19 @@ FaceRequest request = sdk.capture().startCameraCapture(new FaceCaptureListener()
 
 相似度建议范围为 0.75–0.85，默认配置值为 0.80；1:1 验证和按特征查库的 API 实际允许 0–1，相机连续搜索仅允许 0.75–0.85。
 
-RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和组合验证的 RGB 门槛固定为 0.90，相机搜索可单独设置。IR 门槛须显式传入，没有隐式默认值。活体和验证的 `onResult` 会交付通过或拒绝的结果，先读 `getOutcome()`。只有本轮执行了对应步骤才会返回相似度或活体分数。独立近红外活体使用 `liveness().evaluateInfrared(frame, threshold)`，传入真实 GRAY8 红外帧、图中人脸框和按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
+独立活体和 1:1 验证分别设置 RGB 静默活体阈值。7 帧去掉最高分和最低分后，其余 5 帧的平均分达到阈值即通过活体检测。1:1 的身份相似度阈值、相机搜索阈值及红外阈值独立设置。
+
+以下示例将两种流程的活体阈值都设为 0.92，保持 1:1 相似度阈值为 0.80。省略 `rgbLivenessThreshold` 时使用默认值 0.90。
+
+```java
+FaceLivenessConfig live = FaceLivenessConfig.builder()
+        .rgbLivenessThreshold(0.92f).build();
+FaceVerificationConfig combined = FaceVerificationConfig.builder()
+        .referenceFeature(referenceFeature).threshold(0.80f)
+        .enableSilentLiveness(true).rgbLivenessThreshold(0.92f).build();
+```
+
+活体和验证的 `onResult` 会交付通过或拒绝的结果，先读 `getOutcome()`。只有本轮执行了对应步骤才会返回相似度或活体分数。独立近红外活体使用 `liveness().evaluateInfrared(frame, threshold)`，传入真实 GRAY8 红外帧、图中人脸框和按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
 
 `FaceFlowResult.isPassed()` 才表示通过；`getSimilarity()`、`getLivenessScore()` 未产生时为 `null`，不能当作 0。`getAlignedFace()` 与 `getFrameJpeg()` 都可能为空，图片存在不代表通过。`getFrameWidth()` / `getFrameHeight()` 是 JPEG 的像素尺寸，无图时为 0；画框仍需按原检测图尺寸换算。
 
@@ -165,7 +206,7 @@ sdk.liveness().startCameraLiveness(FaceLivenessConfig.builder().build(), listene
 
 ### 人脸库与搜索
 
-入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。相机搜索无需采集授权，从图片采集人脸再搜索时还需采集授权。若无需活体，请用 `needLiveness(false)` 并省略 `infraredLiveness`。开启 RGB 静默检测还需 RGB 活体授权。双路红外搜索另需红外活体授权，无需 RGB 活体授权。
+入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。图片搜索与相机搜索的要求相同。若无需活体，请用 `needLiveness(false)` 并省略 `infraredLiveness`。开启 RGB 静默检测还需 RGB 活体授权。双路红外搜索另需红外活体授权，无需 RGB 活体授权。
 
 用 `HiFaceSdk.openSearchDatabase(context)` 打开独立人脸库。通过 `saveFeature` 或 `saveFeatures` 按 Face ID 新增或更新，单批可保存 1–1,000 条。用 `search(feature, config)` 按特征查库。`list` / `listRecent` 返回元数据，`listFeatures` 分页读取含特征的记录。由调用方关闭显式打开的人脸库。在工作线程执行人脸库操作。
 

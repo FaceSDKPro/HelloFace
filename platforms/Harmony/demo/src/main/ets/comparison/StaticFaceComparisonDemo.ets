@@ -232,7 +232,7 @@ export struct StaticFaceComparisonDemo {
       }
       await this.replacePreview(slot, selectedPreview);
       if (!this.isCurrent(slot, generation, lifecycle)) return;
-      const result: HiFaceResult<FaceCaptureResult> = await this.sdk.capture().fromRgba(input);
+      const result: HiFaceResult<FaceCaptureResult> = await this.sdk.capture().fromRgba(input, true);
       if (!this.isCurrent(slot, generation, lifecycle)) {
         return;
       }
@@ -241,6 +241,7 @@ export struct StaticFaceComparisonDemo {
         return;
       }
       const capture: FaceCaptureResult = result.requireValue();
+      if (capture.feature === undefined) throw new Error('Missing feature');
       this.setSlotFeature(slot, capture.feature);
       if (capture.alignedRgba !== undefined) {
         const preview: image.PixelMap | undefined = await PixelMapResource.createRgba(

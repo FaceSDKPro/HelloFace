@@ -3,13 +3,15 @@
 #include "camera.h"
 #include "search_power.h"
 #include "lighting.h"
-#include <iostream>
-#include <cstdlib>
-#include <csignal>
+#include <chrono>
 #include <cinttypes>
+#include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <iostream>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 using namespace hiface_linux_demo;
 namespace {
@@ -140,7 +142,8 @@ int main(int argc, char** argv) {
         unsigned rgbir_preview_frames = 0;
         uint64_t last_rgbir_preview = 0;
         while (window.open() && !interrupted) {
-            const auto state = app.snapshot();
+            const auto tick = monotonicMilliseconds();
+            auto state = app.snapshot();
             auto commands = window.events(*state);
             const bool user_command = !commands.empty();
             const bool watch = !user_command && window.watchingSearch(*state);
@@ -150,15 +153,20 @@ int main(int argc, char** argv) {
                 app.post(std::move(command));
             }
             if (restart) break;
-            const auto paint_start = performance_log ? monotonicMilliseconds() : 0;
+            // Read the pending state before painting the first frame of a new page.
+            if (user_command) state = app.snapshot();
             const auto paint_now = monotonicMilliseconds();
             const bool search_idle = state->search_idle || (state->rgbir && state->rgbir->idle);
             const auto paired_preview = state->rgbir && state->rgbir->rgb ? state->rgbir->preview_sequence : 0;
-            const bool painted = paint_schedule.take(paint_now, search_idle, user_command, paired_preview);
-            if (painted) window.paint(*state);
+            // An early pointer event must leave the next camera deadline in place.
+            const bool camera_tick = tick >= next_preview;
+            const bool preview_due = (camera_tick || user_command) &&
+                paint_schedule.take(paint_now, search_idle, user_command, paired_preview);
+            window.paint(*state, preview_due);
             if (watch) health.report(state.get(), window.presentedSequence());
-            if (performance_log && painted) {
-                paint_ms += monotonicMilliseconds() - paint_start; ++paints;
+            if (performance_log && preview_due) {
+                paint_ms += monotonicMilliseconds() - paint_now;
+                ++paints;
                 const auto& rgbir = state->rgbir;
                 const auto rgbir_preview = rgbir && rgbir->rgb ? window.presentedSequence() : 0;
                 if (rgbir_preview && rgbir_preview != last_rgbir_preview) ++rgbir_preview_frames;
@@ -184,14 +192,17 @@ int main(int argc, char** argv) {
                     if (smoke_frames == (smoke_pages_available + 1) * 5) { std::cout << "Desktop smoke test passed: home and all " << (smoke_pages_available - 1) << " feature pages rendered\n"; return 0; }
                 }
             }
-            next_preview += state->mode == 'S' && state->connected ? 1000 / kSearchActivePreviewFps : 40;
+            if (camera_tick) {
+                const int interval = state->mode == 'S' && state->connected ? 1000 / kSearchActivePreviewFps : 40;
+                next_preview = advanceSearchDeadline(next_preview, tick, interval);
+            }
             // Wake at the 100 ms idle paint deadline too, avoiding 25 Hz polling rounding it to 120 ms.
             //
             // 同时按待机 100 ms 绘制截止时间唤醒，避免 25 Hz 轮询将它量化成 120 ms。
             if (search_idle) next_preview = std::min(next_preview, paint_schedule.next());
             const auto now = monotonicMilliseconds();
             if (next_preview <= now) next_preview = now;
-            else std::this_thread::sleep_for(std::chrono::milliseconds(next_preview - now));
+            else window.waitForInput(int(next_preview - now));
         }
         if (!restart) return 0;
     } catch (const DemoError& error) { std::cerr << error.message << '\n'; }

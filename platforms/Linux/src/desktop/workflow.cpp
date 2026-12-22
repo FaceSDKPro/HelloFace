@@ -71,8 +71,17 @@ std::string outcome(HiFaceFlowOutcomeV1 value) {
         default: return "Unknown flow outcome";
     }
 }
+std::string detectionLabel(const HiFaceFaceV1& face) {
+    if (!std::isfinite(face.confidence) || face.confidence < 0 || face.confidence > 1) return {};
+    auto label = std::to_string(std::lround(face.confidence * 100)) + "%";
+    if (face.pose_valid && std::isfinite(face.pitch) && std::isfinite(face.yaw) && std::isfinite(face.roll)) {
+        label += ", P: " + std::to_string(std::lround(face.pitch)) + ", Y: " + std::to_string(std::lround(face.yaw))
+            + ", R: " + std::to_string(std::lround(face.roll));
+    }
+    return label;
+}
 } // namespace
-std::vector<Box> detectionBoxes(const HiFaceFaceV1* faces, uint32_t count) {
+std::vector<Box> detectionBoxes(const HiFaceFaceV1* faces, uint32_t count, bool contours, bool show_labels) {
     // Same lips, eyes, face outline and nose connections as Android; no eyebrows.
     static const std::vector<std::vector<uint16_t>> groups = {
         {61, 146, 146, 91, 91, 181, 181, 84, 84, 17, 17, 314, 314, 405, 405, 321, 321, 375, 375, 291, 61, 185, 185, 40, 40, 39, 39, 37, 37, 0, 0, 267, 267, 269, 269, 270, 270, 409, 409, 291, 78, 95, 95, 88, 88, 178, 178, 87, 87, 14, 14, 317, 317, 402, 402, 318, 318, 324, 324, 308, 78, 191, 191, 80, 80, 81, 81, 82, 82, 13, 13, 312, 312, 311, 311, 310, 310, 415, 415, 308},
@@ -85,11 +94,12 @@ std::vector<Box> detectionBoxes(const HiFaceFaceV1* faces, uint32_t count) {
     std::vector<Box> boxes; boxes.reserve(count);
     for (uint32_t i = 0; i < count; ++i) {
         const auto& face = faces[i];
-        Box box{face.x, face.y, face.width, face.height, "Face " + score(face.confidence), false, {}};
-        if (face.pose_valid) box.label += " yaw=" + score(face.yaw) + " pitch=" + score(face.pitch);
+        Box box{face.x, face.y, face.width, face.height, {}, false, {}};
+        if (show_labels) box.label = detectionLabel(face);
+        box.frontal = face.pose_valid && std::abs(face.pitch) < 20 && std::abs(face.yaw) < 20 && std::abs(face.roll) < 20;
         box.points.reserve(5);
         for (const auto& point : face.landmarks) if (finite(point)) box.points.push_back(point);
-        if (face.mesh_valid && face.mesh) {
+        if (contours && face.mesh_valid && face.mesh) {
             box.contours.reserve(121);
             for (size_t group = 0; group < groups.size(); ++group) {
                 const auto& indices = groups[group];
@@ -308,15 +318,25 @@ void FaceWorkflow::startFlow(char mode, bool record_video) {
     HiFaceFlowConfigV1 config{};
     config.struct_size = sizeof(config);
     config.api_version = HIFACE_C_API_VERSION_V1;
-    config.mode = HIFACE_FLOW_GUIDED_CAPTURE;
+    // Both registration flows request the face feature along with the aligned image.
+    //
+    // 此模式同时返回对齐图和浮点特征，可用 hiface_feature_encode_text_v1 生成人脸特征编码。
+    // 仅取图时使用 HIFACE_FLOW_GUIDED_CAPTURE。
+    config.mode = HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE;
     if (verification) config.mode = passive_liveness ? HIFACE_FLOW_FACE_AUTHENTICATION : HIFACE_FLOW_FACE_VERIFICATION;
     else if (liveness) config.mode = HIFACE_FLOW_ACTION_LIVENESS;
     config.frontal_hold_ms = guided_capture ? HIFACE_CAPTURE_FRONTAL_HOLD_MS : HIFACE_LIVENESS_FRONTAL_HOLD_MS;
     config.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
-    // Pass the default threshold of 0.80 explicitly. A 1:1 score at or above it meets the similarity requirement.
+    // The 1:1 identity score must reach 0.80. RGB liveness has its own threshold below.
     config.verification_threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
     config.multiple_faces_allowed = false;
     if (verification || liveness) {
+        // The flow mode enables passive RGB liveness for standalone checks and optionally for 1:1.
+        // The C API accepts 0.80–0.99 inclusive or 0 for the default 0.90. Search has its own setting.
+        //
+        // 独立活体始终检查 RGB 静默活体，1:1 由上面的 mode 决定是否检查。
+        // C 接口允许 0.80–0.99，含边界，传 0 使用默认值 0.90。搜索页的阈值单独设置。
+        config.rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
         const auto& actions = verification ? settings_.verification_actions : settings_.actions;
         config.action_count = actions.size();
         std::copy(actions.begin(), actions.end(), config.actions);
@@ -674,15 +694,20 @@ bool FaceWorkflow::process(const CameraFrame& input) {
     } else {
         std::array<HiFaceFaceV1, HIFACE_MAX_FACES> faces{};
         HiFaceFrameResultV1 result{}; result.struct_size = sizeof(result); result.faces = faces.data(); result.capacity = faces.size();
-        if (settings_.detailed && !detailed_detection_ready_) {
+        // The live shutter needs pose even when the contour overlay is hidden.
+        //
+        // 关闭轮廓显示后仍需获取头姿，快门才能根据角度切换状态。
+        const bool detailed = mode_ == 'D' || settings_.detailed;
+        if (detailed && !detailed_detection_ready_) {
             loadBaseModels(session_);
             detailed_detection_ready_ = true;
         }
-        HiFaceDetectionRequestV1 request{sizeof(request), HIFACE_C_API_VERSION_V1, settings_.detection_faces, settings_.detailed ? 1u : 0u};
+        HiFaceDetectionRequestV1 request{sizeof(request), HIFACE_C_API_VERSION_V1, settings_.detection_faces, detailed ? 1u : 0u};
         HiFaceFlowEventV1 event{}; event.struct_size = sizeof(event);
         const auto processed = hiface_session_process_camera_yuv420_v1(session_.handle, &frame, &request, begin, &result, &event);
         if (processed == HIFACE_STATUS_FRAME_SKIPPED) return false;
-        check(processed, "process camera frame"); boxes = detectionBoxes(faces.data(), result.count);
+        check(processed, "process camera frame");
+        boxes = detectionBoxes(faces.data(), result.count, settings_.detailed, mode_ == 'D');
         // Core emits progress only when it changes. An empty event must not
         // replace the current action/hold instruction with its default stage.
         //

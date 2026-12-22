@@ -24,7 +24,7 @@
     <string name="privacy_policy_url">https://www.helloface.dev/zh/hifacesdk-privacy</string>
     <string name="privacy_policy_no_browser">请安装浏览器后查看隐私政策。</string>
     <string name="feature_face_detection">实时人脸检测</string>
-    <string name="feature_face_detection_desc">查看人脸框、关键点、轮廓和头姿</string>
+    <string name="feature_face_detection_desc">实时检测人脸多个关键点、轮廓和头部姿态，人脸遮挡检测Beta中</string>
     <string name="feature_face_recognition">人脸识别</string>
     <string name="feature_face_recognition_desc">通过相机进行 1:1 人脸识别与活体检测</string>
     <string name="feature_face_enroll">人脸采集</string>
@@ -326,4 +326,5 @@
     <string name="recognition_video_delete_failed">视频删除失败。</string>
     <string name="recognition_video_share_failed">视频分享失败。</string>
     <string name="recognition_video_preview_failed">视频无法播放。</string>
+    <string name="detection_shutter">拍照</string>
 </resources>

@@ -16,7 +16,7 @@ enum CameraDemoMode: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .detection: DemoL10n.text("查看人脸框、关键点、轮廓和头姿")
+        case .detection: DemoL10n.text("实时检测人脸多个关键点、轮廓和头部姿态，人脸遮挡检测Beta中")
         case .capture: DemoL10n.text("采集正脸并保存特征")
         case .verification: DemoL10n.text("选择已录入的 Face ID，开始身份验证。")
         case .liveness: DemoL10n.text("随机动作挑战与双模型静默检测")

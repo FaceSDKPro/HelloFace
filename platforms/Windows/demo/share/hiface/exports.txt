@@ -29,6 +29,8 @@ hiface_session_process_rgba_v1
 hiface_session_capture_rgba_v1
 hiface_session_capture_faces_rgba_v1
 hiface_set_log_callback_v1
+hiface_yuv420_to_rgba_v1
+hiface_yuv420_to_jpeg_v1
 hiface_search_close_v1
 hiface_search_count_v1
 hiface_search_delete_v1

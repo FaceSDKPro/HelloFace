@@ -24,11 +24,13 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.hiface.sdk.common.HiFaceError;
+import com.hiface.sdk.common.HiFaceErrorCode;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.ui.DemoErrorUi;
 import com.hiface.sdk.search.FaceSearchFace;
 import com.hiface.sdk.search.FaceSearchFrame;
 import com.hiface.sdk.search.FaceSearchResult;
+import com.hiface.sdk.search.FaceSearchSessionConfig;
 import java.util.Locale;
 
 /**
@@ -323,6 +325,13 @@ public final class SearchUi {
             default:
                 return false;
         }
+    }
+
+    // Only an explicit change to search without liveness warrants a new access check.
+    static boolean shouldRetryWithoutLiveness(HiFaceError error, FaceSearchSessionConfig current,
+            FaceSearchSessionConfig next) {
+        return error != null && error.getCode() == HiFaceErrorCode.LICENSE_UNAVAILABLE
+                && current.needsLiveness() && !next.needsLiveness() && next.getInfraredLiveness() == null;
     }
 
     /**

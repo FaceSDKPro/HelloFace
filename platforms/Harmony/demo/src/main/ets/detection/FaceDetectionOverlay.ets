@@ -42,7 +42,10 @@ export class FaceDetectionOverlay {
       context.strokeRect(x, y, faceWidth, faceHeight);
       let label: string = `${Math.round(face.confidence * 100)}%`;
       if (face.headPose !== undefined) {
-        label += `,  P: ${Math.round(face.headPose.pitch)},  Y: ${Math.round(face.headPose.yaw)},  R: ${Math.round(face.headPose.roll)}`;
+        const pose = face.headPose;
+        label += `,  P: ${FaceDetectionOverlay.roundAngle(pose.pitch)}` +
+          `,  Y: ${FaceDetectionOverlay.roundAngle(pose.yaw)}` +
+          `,  R: ${FaceDetectionOverlay.roundAngle(pose.roll)}`;
       }
       const labelWidth: number = context.measureText(label).width;
       const labelX: number = Math.max(6, Math.min(x, width - labelWidth - 6));
@@ -51,6 +54,10 @@ export class FaceDetectionOverlay {
       FaceDetectionOverlay.drawDetails(context, face, transform);
     }
     context.restore();
+  }
+
+  private static roundAngle(angle: number): number {
+    return angle < 0 ? -Math.round(-angle) : Math.round(angle);
   }
 
   static drawDetails(context: CanvasRenderingContext2D, face: DetectedFace,

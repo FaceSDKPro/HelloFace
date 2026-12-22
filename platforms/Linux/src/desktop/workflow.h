@@ -27,8 +27,10 @@ struct Box {
     SearchMark search_mark = SearchMark::None;
     std::string face_id;
     std::optional<float> similarity, liveness;
+    bool frontal = false;
 };
-std::vector<Box> detectionBoxes(const HiFaceFaceV1* faces, uint32_t count);
+std::vector<Box> detectionBoxes(const HiFaceFaceV1* faces, uint32_t count, bool contours = true,
+                                bool show_labels = true);
 std::vector<Box> searchBoxes(const HiFaceSearchCameraResultV1& result, bool completed = true, bool multi_search = false);
 namespace rgbir {
 struct SearchFeedback;

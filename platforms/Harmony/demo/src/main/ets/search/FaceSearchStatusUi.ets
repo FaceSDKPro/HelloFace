@@ -1,5 +1,5 @@
 import { DemoL10n } from '../ui/DemoL10n';
-import { FaceSearchProgress, FaceSearchStage, HiFaceError, HiFaceErrorCode } from 'hiface';
+import { FaceSearchProgress, FaceSearchSessionConfig, FaceSearchStage, HiFaceError, HiFaceErrorCode } from 'hiface';
 
 /**
  * Single mapping from SDK search stages to Demo titles/instructions; screens do not reinterpret enums.
@@ -15,6 +15,12 @@ export class FaceSearchStatusUi {
   static canResumeSearch(error: HiFaceError): boolean {
     return error.code === HiFaceErrorCode.NOT_READY || error.code === HiFaceErrorCode.PROCESSING_FAILED ||
       error.code === HiFaceErrorCode.DATABASE_ERROR;
+  }
+
+  // Only an explicit change to search without liveness warrants a new access check.
+  static shouldRetryWithoutLiveness(error: HiFaceError | undefined, current: FaceSearchSessionConfig,
+    next: FaceSearchSessionConfig): boolean {
+    return error?.code === HiFaceErrorCode.LICENSE_UNAVAILABLE && current.needsLiveness && !next.needsLiveness;
   }
 
   static progressTitle(progress: FaceSearchProgress, multi: boolean): string {

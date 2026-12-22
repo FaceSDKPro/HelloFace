@@ -81,7 +81,7 @@ final class StaticFaceComparisonModel: ObservableObject {
             // capture selects the largest face. Keep its HF1 feature for comparison and its optional aligned image for display.
             //
             // capture 选取照片中最大的人脸，保留 HF1 特征供比对，可选的对齐图用于预览。
-            let capture = await sdk.capture(image)
+            let capture = await sdk.capture(image, includeFeature: true)
             guard let self, !Task.isCancelled, versions[side] == version else { return }
             defer {
                 if versions[side] == version { photoTasks[side] = nil }

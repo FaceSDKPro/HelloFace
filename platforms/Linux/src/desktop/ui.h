@@ -26,8 +26,10 @@ enum class Key { Text, Escape, Enter, Backspace, Delete, Left, Right, Up, Down, 
 // Portable UI state and scene-command builder, independent of SDK execution. Keep editable
 // drafts/navigation here, convert actions to value Commands, and let DesktopApp serialize camera/database
 // work. The window backend renders Scene with borrowed image buffers from the supplied ViewState.
+// Face occlusion detection is in beta testing.
 //
 // 与 SDK 执行分离的可移植 UI 状态及绘图命令构建器；本层保存草稿/导航，将交互转为值命令，由 DesktopApp 串行处理相机/数据库；窗口后端借用 ViewState 图像绘制 Scene。
+// 人脸遮挡检测Beta验证中。
 class DemoUi {
 public:
     using Measure = std::function<int(const std::string&, Font)>;
@@ -53,7 +55,8 @@ public:
     void scroll(int steps, int x, int y, const ViewState& state);
     void drag(int x, int y, const ViewState& state);
     void releasePointer(const ViewState* state = nullptr);
-    void pointer(int x, int y) { pointer_x_ = x; pointer_y_ = y; }
+    // Return true when a hover highlight may have changed.
+    bool pointer(int x, int y);
     void paste(const std::string& text, const std::string& field);
     std::string selectedText() const;
     const std::string& focusedField() const { return focused_; }
@@ -83,6 +86,7 @@ private:
     static const char* matchIntervalHint();
     void text(int x, int y, std::string value, uint32_t color, int max_width, Font font = Font::Body,
               bool centered = false, int measured = -1);
+    std::vector<std::string> wrappedLines(const std::string& value, int width, int max_lines, Font font) const;
     int wrap(int x, int y, const std::string& value, uint32_t color, int width, int max_lines = 2, Font font = Font::Body, bool bottom_center = false);
     void card(Rect rect);
     void button(Rect rect, const std::string& label, const std::string& action, int style = 0, bool enabled = true, Font font = Font::Body);
@@ -123,6 +127,7 @@ private:
     void supportFooter(const ViewState& state, bool version_link);
     ErrorPresentation errorPresentation(const ViewState& state) const;
     void camera(const ViewState& state, Rect body);
+    void detectionCamera(const ViewState& state, Rect body);
     void desktopCamera(const ViewState& state, Rect body);
     void cameraSearch(const ViewState& state, Rect bounds);
     int cameraFeatureHeader(const ViewState& state);

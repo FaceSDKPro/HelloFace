@@ -30,12 +30,12 @@ cmake --build build --target hiface_sdk_image_search
 |---|---|---|
 | `HiFaceRuntimeConfigV1.cpu_threads` | 0、2、4，推荐 0 | 0 自动选择线程数；同一进程须保持一致。 |
 | `HiFaceConfigV1.compute_mode` | `HIFACE_COMPUTE_CPU` | 当前交付使用 CPU。 |
-| `HiFaceConfigV1.enable_feature` | 0 或 1 | 提取、采集及相机身份验证/搜索所需的特征能力；使用前设为 1 并加载相应模型。 |
+| `HiFaceConfigV1.enable_feature` | 0 或 1 | 提取特征、相机身份验证和搜索所需的特征能力；使用前设为 1 并加载相应模型。 |
 | `HiFaceConfigV1.enable_landmark` | 0 或 1 | 详细关键点与动作所需能力；开启时还须填写下面两个门槛。 |
 | `HiFaceConfigV1.eye_closed_ear_threshold` | 0.05–0.45，推荐 0.18 | 眨眼判定门槛，关闭关键点能力时忽略。 |
 | `HiFaceConfigV1.mouth_open_mar_threshold` | 0.05–0.80，推荐 0.22 | 张嘴判定门槛，关闭关键点能力时忽略。 |
 
-`hiface_linux_load_builtin_models_v1(session, additional_models, &report)` 始终加载检测器，附加模型用按位或组合。普通搜索用 `HIFACE_LINUX_LOAD_FEATURE`，单人 RGB 静默活体搜索再加 `HIFACE_LINUX_LOAD_RGB_LIVENESS`。双目搜索只选特征，再调用 `hiface_linux_load_infrared_model_v1`。详细检测或相机动作流程需要 `HIFACE_LINUX_LOAD_LANDMARKS`。全部 RGB 模型可选 `HIFACE_LINUX_LOAD_ALL_RGB`。会话启用相应能力，RGB 活体要求 `enable_feature=1` 和 `enable_landmark=1`。各入口都检查返回状态，报告非空时先填 `struct_size`。
+`hiface_linux_load_builtin_models_v1(session, additional_models, &report)` 始终加载检测器，附加模型用按位或组合。普通搜索用 `HIFACE_LINUX_LOAD_FEATURE`，单人 RGB 静默活体搜索再加 `HIFACE_LINUX_LOAD_RGB_LIVENESS`。双目搜索只选特征，再调用 `hiface_linux_load_infrared_model_v1`。详细检测或相机动作流程需要 `HIFACE_LINUX_LOAD_LANDMARKS`。全部 RGB 模型可选 `HIFACE_LINUX_LOAD_ALL_RGB`。会话启用相应能力，RGB 活体只要求 `enable_landmark=1`。各入口都检查返回状态，报告非空时先填 `struct_size`。
 
 ### 人脸检测
 
@@ -48,13 +48,20 @@ cmake --build build --target hiface_sdk_image_search
 
 `HiFaceFrameResultV1.faces` 指向调用方的人脸数组，`capacity` 填数组容量，结果结构体先填 `struct_size`。`pose_valid`、`mesh_valid`、`metrics_valid` 分别表示对应字段是否有效，不从数值 0 推断有效性；头部角度单位为度。输入像素及步长仅在同步调用期间借用，返回后可复用。
 
+检测结果不保存图片。`image_width` 和 `image_height` 是旋转后、未镜像的整帧像素宽高，旋转 90° 或 270° 时宽高互换。若 `pose_valid` 有效且角度符合条件，可在复用原输入平面前对同一个 `HiFaceYuv420FrameV1` 调用 `hiface_yuv420_to_rgba_v1` 或 `hiface_yuv420_to_jpeg_v1`。两者都同步输出原分辨率整帧。RGBA 缓冲区由调用方提供，至少需要 `width * height * 4` 字节。JPEG 质量为 1–100，若需保留数据，请在回调返回前复制。Linux Demo 的 `CameraFrame` 也提供 `toRgba()` 和 `toJpeg(95)`，返回独立副本。
+
 ### 人脸录入与照片采集
 
-包含 `<hiface/hiface_result_envelope.h>`。相机引导录入、活体和验证统一通过 `hiface_session_face_flow_copy_result_with_media_v1` 返回同一结束采样的完整 JPEG。读取 `HiFaceFlowMediaV1.jpeg`、`jpeg_size`、`width` 和 `height`；由共享 Core 以质量 95 编码，等比缩小且不放大，宽高均不超过 720。无图或编码失败时为 NULL/0，特征和 333×333 对齐图继续按原结果返回。结果字节在停止或下一轮开始后仍有效，使用完调用 `hiface_flow_media_release_v1`；不落盘、不复用历史画面。静态照片接口只返回特征和可选对齐图，不额外生成相机结束帧。
+包含 `<hiface/hiface_result_envelope.h>`。相机引导录入、活体和验证统一通过 `hiface_session_face_flow_copy_result_with_media_v1` 返回同一结束采样的完整 JPEG。读取 `HiFaceFlowMediaV1.jpeg`、`jpeg_size`、`width` 和 `height`；由共享 Core 以质量 95 编码，等比缩小且不放大，宽高均不超过 720。无图或编码失败时为 NULL/0，特征和 333×333 对齐图继续按原结果返回。结果字节在停止或下一轮开始后仍有效，使用完调用 `hiface_flow_media_release_v1`；不落盘、不复用历史画面。静态照片可按需返回对齐图、特征或两者，不生成相机结束帧。
 
-- `hiface_session_capture_rgba_v1` 采集最大人脸，返回用于比对的特征，可选对齐图。无人脸或人脸过小分别返回 `HIFACE_STATUS_IMAGE_NO_FACE` 或 `HIFACE_STATUS_IMAGE_FACE_TOO_SMALL`。
+- `hiface_session_capture_rgba_v1` 采集最大人脸，按需返回对齐图、特征或两者。无人脸或人脸过小分别返回 `HIFACE_STATUS_IMAGE_NO_FACE` 或 `HIFACE_STATUS_IMAGE_FACE_TOO_SMALL`。
 - `hiface_session_capture_faces_rgba_v1` 采集多张脸。调用方提供容量 1–10，逐张读取状态，无人脸时成功返回 `count=0`。
-- 相机引导录入使用 `hiface_session_face_flow_start_v1` 与 `HIFACE_FLOW_GUIDED_CAPTURE`。照片采集无活体判定，用户确认后再保存特征。
+- 引导采集时，等用户确认录入后再保存特征。
+
+C 接口通过采集模式和输出缓冲控制是否提取特征。静态图片采集不执行活体检测。
+
+- 需要人脸特征编码时，静态图片传入 `out_feature`（多脸为 `out_features`），引导采集选择 `HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE`。采集成功后调用 `hiface_feature_encode_text_v1`，将返回的浮点特征转为人脸特征编码。
+- 只取对齐图时，静态图片提供预览缓冲，单脸传 `out_feature=NULL`、`out_feature_count=0`，多脸传 `out_features=NULL`。引导采集选择 `HIFACE_FLOW_GUIDED_CAPTURE`。
 
 照片采集使用方向已归正的连续 RGBA8888 像素，宽高均为 2–4096 像素，支持 999 × 999 等奇数尺寸，检测框使用原图坐标。人脸框的宽和高均需达到 100 像素。特征输出容量以 `HIFACE_FACE_FEATURE_DIMENSION` 个 `float` 为单位，预览容量以 `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` 字节为单位。只提取特征时传 `NULL/0`，SDK 会跳过预览生成。批量处理照片时，在启动阶段加载模型，复用 Session 和调用方的输出缓冲。
 
@@ -64,7 +71,7 @@ cmake --build build --target hiface_sdk_image_search
 
 ### 活体与 1:1 验证
 
-已有两份人脸特征时，静态比对只需“特征与比对”授权。相机 1:1 还需“人脸采集”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。只配置动作时不会执行静默检测。
+静态比对和相机 1:1 均需要“特征与比对”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。独立活体会在所选动作完成后执行静默检测。1:1 验证由静默活体开关决定是否执行此步骤。
 
 开启 `record_video` 后，请在使用完录像时及时删除文件。Demo 每次成功保存新视频后，自动删除专用目录中最后修改时间超过 31 天的录像。接入方另存的副本由接入方自行清理。
 
@@ -74,6 +81,7 @@ cmake --build build --target hiface_sdk_image_search
 |---|---|---|
 | `action_count` | 0–4，录入必须为 0 | 动作数量，独立活体设 0 时仅执行静默活体。 |
 | `verification_threshold` | 建议 0.75–0.85，推荐 0.80（须显式填写） | 完成比对且低于门槛时返回身份不匹配。验证还须传入 `verification_reference` 与特征长度。 |
+| `rgb_liveness_threshold` | 0.80–0.99，默认 0.90，C 接口传 0 取默认值 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
 | `action_timeout_ms` | 推荐 3,000 ms | 单个动作时限；小于等于 0 时停用该计时。 |
 | `face_acquisition_timeout_ms` | 推荐 10,000 ms | 首次取脸时限；小于等于 0 时停用该计时。 |
 | `face_lost_timeout_ms` | 推荐 300 ms，小于等于 0 时停用 | 已锁定的人脸离开画面的最长等待时间。 |
@@ -81,9 +89,9 @@ cmake --build build --target hiface_sdk_image_search
 | `multiple_faces_timeout_ms` | 推荐 500 ms，小于等于 0 时停用 | 不允许多人时，持续多人画面的最长等待时间。 |
 | `final_capture_timeout_ms` | 除引导录入外须大于 0，推荐 3,000 ms | 最终取样的时限。 |
 | `min_face_size_pixels` | 必须为有限值且大于 0，建议 100 px | 采集所需的最小人脸宽、高；最终动态验证仍可采样较小的人脸。必须显式填写。 |
-| `frontal_hold_ms` | 大于等于 0，建议 1,000 ms | 静默活体从合格正脸后 400 ms 开始，在本时长内均匀取 7 帧。设为 0 仍需等待 400 ms 并取得 7 帧。 |
+| `frontal_hold_ms` | 大于等于 0，建议 1,000 ms | 静默活体先保持正脸 400 ms，再按此时长均匀采集 7 帧。1:1 加静默活体且无动作时，计划采样跨度至少为 1,150 ms，最快在正脸合格后 1,550 ms 完成。 |
 
-下面使用已就绪的 `session`；`now_ms` 是与后续送帧相同单调时钟的当前毫秒值。所有数值为调用方配置，不是零初始化后的默认值。
+示例使用已就绪的 `session`。`now_ms` 与后续送帧使用同一单调时钟，单位为毫秒。示例将 RGB 静默活体阈值设为 0.92。若保留 `rgb_liveness_threshold` 的初始值 0，则使用默认值 0.90。
 
 ```c
 HiFaceFlowConfigV1 config = {0};
@@ -99,6 +107,7 @@ config.final_capture_timeout_ms = 3000;
 config.frontal_hold_ms = 1000;
 config.min_face_size_pixels = 100.0f;
 config.verification_threshold = 0.80f;
+config.rgb_liveness_threshold = 0.92f;
 HiFaceStatus status = hiface_session_face_flow_start_v1(session, &config, now_ms);
 ```
 
@@ -106,13 +115,15 @@ HiFaceStatus status = hiface_session_face_flow_start_v1(session, &config, now_ms
 
 用 `hiface_session_face_flow_copy_frame_v1(session, NULL, 0, &width, &height)` 探测尺寸：有图时返回 `RESOURCE_EXHAUSTED`，按返回的 `width * height * 4` 字节分配后，对同一结果再复制；无图时为 `OK` 且宽高为 0。这种容量探测不是内存分配失败。完成后调用 `hiface_session_face_flow_stop_v1`；取消也使用 stop，不会产生一个“通过”结果。
 
-相似度建议范围为 0.75–0.85，默认配置值为 0.80；1:1 验证和按特征查库的 API 实际允许 0–1，相机连续搜索仅允许 0.75–0.85。C API 没有隐式默认值，配置项须显式填写。
+身份相似度阈值建议设为 0.75–0.85。1:1 验证和按特征查库的 API 允许 0–1，相机连续搜索仅允许 0.75–0.85。使用 C 接口时，若要与上层接口的默认值一致，请显式设置 `verification_threshold` 为 0.80。
 
-RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和组合验证的 RGB 门槛固定为 0.90，相机搜索可单独设置。IR 门槛须显式传入，没有隐式默认值。流程结束时用 `hiface_session_face_flow_copy_result_v1` 读取 `outcome`，按 `flags` 检查分数或附带结果是否有效。独立红外活体先通过 `hiface_linux_load_infrared_model_v1` 加载红外模型，再调用 `hiface_session_evaluate_infrared_liveness_v1`。传入真实 GRAY8 红外帧、图中人脸框及按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
+独立活体和 1:1 验证分别设置 RGB 静默活体阈值。7 帧去掉最高分和最低分后，其余 5 帧的平均分达到阈值即通过活体检测。1:1 的身份相似度阈值、相机搜索阈值及红外阈值独立设置。
+
+流程结束时用 `hiface_session_face_flow_copy_result_v1` 读取 `outcome`，按 `flags` 检查分数或附带结果是否有效。独立红外活体先通过 `hiface_linux_load_infrared_model_v1` 加载红外模型，再调用 `hiface_session_evaluate_infrared_liveness_v1`。传入真实 GRAY8 红外帧、图中人脸框及按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
 
 ### 人脸库与搜索
 
-入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。相机搜索无需采集授权，从图片采集人脸再搜索时还需采集授权。若无需活体，请使用普通搜索入口并设置 `need_liveness=0`。开启 RGB 静默检测还需 RGB 活体授权。双路红外搜索另需红外活体授权，无需 RGB 活体授权。
+入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。图片搜索与相机搜索的要求相同。若无需活体，请使用普通搜索入口并设置 `need_liveness=0`。开启 RGB 静默检测还需 RGB 活体授权。双路红外搜索另需红外活体授权，无需 RGB 活体授权。
 
 用 `hiface_search_open_v1` 打开人脸库，调用 `hiface_search_upsert_v1` 每批保存 1–1,000 条。相同 Face ID 会更新特征、时间、分组和标签。保存时分组或标签为 `NULL`，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。
 
@@ -120,7 +131,7 @@ RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和�
 
 `hiface_search_delete_features_v1` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`hiface_search_delete_by_group_v1` 按非空组名精确匹配，`hiface_search_clear_all_v1` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时通过 `out_deleted` 输出实际删除条数。
 
-C 采集输出浮点特征，存库前用 `hiface_feature_encode_text_v1` 转成 SDK 文本；文本缓冲容量用 `HIFACE_FEATURE_TEXT_BUFFER_SIZE`，存储时保留原文本。查库使用浮点数组；已有文本时先用 `hiface_feature_decode_text_v1`，数组长度用 `HIFACE_FACE_FEATURE_DIMENSION`。写入记录的 `feature_space_id` 使用 `HIFACE_FEATURE_SPACE_ID`，不自行拼写其内容。
+请求特征时，C 采集接口输出浮点特征，存库前用 `hiface_feature_encode_text_v1` 转成 SDK 文本；文本缓冲容量用 `HIFACE_FEATURE_TEXT_BUFFER_SIZE`，存储时保留原文本。查库使用浮点数组；已有文本时先用 `hiface_feature_decode_text_v1`，数组长度用 `HIFACE_FACE_FEATURE_DIMENSION`。写入记录的 `feature_space_id` 使用 `HIFACE_FEATURE_SPACE_ID`，不自行拼写其内容。
 
 **人脸记录与筛选**
 

@@ -1,4 +1,4 @@
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font:16px/1.65
+*{box-sizing:border-box}body{margin:0;font:16px/1.65
 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text)}
 :root{color-scheme:light dark;--bg:#f7f9f8;--surface:#fff;--text:#183a39;--muted:#647673;
 --line:#dfe8e4;--accent:#023f42;--soft:#edf5f1;--code:#f3f6f5;--shadow:0 8px 28px #153d3507}
@@ -41,6 +41,9 @@ border-radius:9px;color:var(--text);outline:none}.search-field:focus{border-colo
 0 0 0 3px var(--soft)}.search-status{display:block;color:var(--muted);font-size:12px;margin:7px 0 25px}
 .api-group{scroll-margin-top:24px}.api-group>h2{font-size:22px;margin:36px 0 14px}.api-entry{background:var(--surface);
 border:1px solid var(--line);border-radius:11px;margin:12px 0;padding:21px 24px;scroll-margin-top:20px}
+.api-alias{display:block;scroll-margin-top:48px}.api-alias:not(:target)>span,.retired:not(:target){display:none}
+.api-alias:target>span,.retired:target{display:block;background:var(--soft);padding:10px 14px;border-radius:7px;
+font-size:14px;overflow-wrap:anywhere;margin-bottom:12px}.api-alias a,.retired a{text-decoration:underline}
 .api-heading{display:flex;align-items:start;justify-content:space-between;gap:12px}.api-heading h3{margin:0;
 font:650 17px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}.kind{font-size:11px;
 white-space:nowrap}.api-entry pre{background:var(--code);padding:14px 16px;border-radius:7px;overflow:auto;

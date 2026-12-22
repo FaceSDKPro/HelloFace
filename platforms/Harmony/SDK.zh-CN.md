@@ -9,12 +9,12 @@
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.50.har"
+    "hiface": "file:../libs/hiface-0.8.52.har"
   }
 }
 ```
 
-在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.50`，或把依赖改为 `"hiface": "0.8.50"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
+在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.52`，或把依赖改为 `"hiface": "0.8.52"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -90,6 +90,8 @@ struct Index {
 
 `YuvPlane.rowStride` 和 `pixelStride` 为正整数字节数，Y 的像素步长须为 1，U/V 的像素步长须相同。`range` 为 `VIDEO` / `FULL`，`matrix` 为 `BT601` / `BT709`，按实际采集元数据设置。`mirrored` 不负责镜像预览。`headPose` 与 `mesh` 即使开启详细关键点仍可能为 `undefined`，须分别检查。
 
+检测结果中的 `imageWidth` 和 `imageHeight` 表示旋转后、未镜像的整帧像素宽高，旋转 90° 或 270° 时宽高互换。结果不保存图片。开启详细关键点后可读取 `headPose`。在相机回调内按需调用 `await frame.toRgba()` 或 `await frame.toJpeg(95)`。输出为独立的原分辨率整帧图片，JPEG 质量为 1–100 的整数。取图的 Promise 完成前，保持输入平面有效且内容不变。
+
 `tryProcessFrame()` 返回 `undefined` 表示未接受，可立即释放本帧；返回 Promise 后须等待完成再释放，即使结果为 `NOT_READY`。处理器 `close()` 只停止该处理器接收新帧，不会中断在途 Promise，也不会关闭 SDK 或相机。
 
 ### 人脸录入与照片采集
@@ -99,9 +101,14 @@ struct Index {
 | 接口 | 返回结果 |
 |---|---|
 | `await sdk.capture().extractFeature(image)` | 提取最大人脸的特征，无人脸返回 `IMAGE_NO_FACE`，人脸宽或高不足 100 像素返回 `IMAGE_FACE_TOO_SMALL`。 |
-| `await sdk.capture().fromRgba(image)` | 返回 `feature` 和可选对齐预览 `alignedRgba`。应用确认录入后再保存特征。 |
-| `await sdk.capture().facesFromRgba(image)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
-| `capture().startCameraCapture(listener)` | 引导用户采集人脸，通过回调交付结果。启动时先等待 Promise，成功后保留 `FaceRequest`。 |
+| `await sdk.capture().fromRgba(image, includeFeature)` | 返回最大人脸的对齐图 `alignedRgba`。只取图时 `feature` 为 `undefined`。 |
+| `await sdk.capture().facesFromRgba(image, includeFeature)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
+| `capture().startCameraCapture(listener, includeFeature)` | 引导用户采集人脸，通过回调交付结果。启动时先等待 Promise，成功后保留 `FaceRequest`。 |
+
+最后一个参数 `includeFeature` 控制是否从照片中提取人脸特征编码。
+
+- `true` 提取人脸特征编码。静态图片调用 `fromRgba(image, true)`，从 `FaceCaptureResult.feature` 读取编码。相机调用 `startCameraCapture(listener, true)`，在 `listener.onResult` 中从 `FaceFlowResult.feature` 读取编码。
+- `false`（默认）不提取编码，`feature` 为 `undefined`，采集成功后仍可通过 `alignedRgba` 读取对齐图。
 
 照片调用前先处理图像方向。每个 SDK 的静态队列可同时处理一个任务，另有四个等待名额。批量处理时逐张提交。照片接口无需相机权限，无活体判定。
 
@@ -109,7 +116,7 @@ struct Index {
 
 ### 活体与 1:1 验证
 
-已有两份人脸特征时，静态比对只需“特征与比对”授权。相机 1:1 还需“人脸采集”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。只配置动作时不会执行静默检测。
+静态比对和相机 1:1 均需要“特征与比对”授权。开启静默检测或配置任一动作都需要 RGB 活体授权。独立活体会在所选动作完成后执行静默检测。1:1 验证由静默活体开关决定是否执行此步骤。
 
 分别使用 `liveness().startCameraLiveness(config, listener)` 和 `verification().startCameraVerification(config, listener)` 启动流程，再持续送入相机帧。已有两份特征时，`verification().compare(left, right)` 返回 0–1 的相似度。相似度仅反映特征接近程度。
 
@@ -117,6 +124,7 @@ struct Index {
 |---|---|---|
 | `referenceFeature` | 1:1 验证必填 | 传入已录入的人脸特征。 |
 | `threshold` | 建议 0.75–0.85，默认 0.80 | 1:1 相似度门槛。低于门槛时，完成比对的流程返回身份不匹配。 |
+| `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
 | `actions` | 0–4 步，默认空 | 活体接口空动作时执行静默活体。 |
 | `silentLivenessEnabled` | 布尔值，1:1 验证默认关闭 | 开启后还要求静默活体通过。 |
 | `allowMultipleFaces` | 布尔值，默认关闭 | 控制流程是否允许画面中出现多人。 |
@@ -127,13 +135,23 @@ struct Index {
 
 相似度建议范围为 0.75–0.85，默认配置值为 0.80；1:1 验证和按特征查库的 API 实际允许 0–1，相机连续搜索仅允许 0.75–0.85。
 
-RGB/IR 活体建议门槛为 0.80–0.99，建议值为 0.90。独立活体和组合验证的 RGB 门槛固定为 0.90，相机搜索可单独设置。IR 门槛须显式传入，没有隐式默认值。活体和验证的 `onResult` 会交付通过或拒绝的结果，先读 `outcome`。只有本轮执行了对应步骤才会返回相似度或活体分数。独立近红外活体使用 `await sdk.liveness().evaluateInfrared(frame, threshold)`，传入真实 GRAY8 红外帧、图中人脸框和按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
+独立活体和 1:1 验证分别设置 RGB 静默活体阈值。7 帧去掉最高分和最低分后，其余 5 帧的平均分达到阈值即通过活体检测。1:1 的身份相似度阈值、相机搜索阈值及红外阈值独立设置。
+
+以下示例将两种流程的活体阈值都设为 0.92，保持 1:1 相似度阈值为 0.80。省略 `rgbLivenessThreshold` 时使用默认值 0.90。
+
+```ts
+const live = new FaceLivenessConfig([], 3000, 10000, false, false, 0.92);
+const combined = new FaceVerificationConfig(
+  referenceFeature, 0.80, true, [], 3000, 10000, false, false, 0.92);
+```
+
+活体和验证的 `onResult` 会交付通过或拒绝的结果，先读 `outcome`。只有本轮执行了对应步骤才会返回相似度或活体分数。独立近红外活体使用 `await sdk.liveness().evaluateInfrared(frame, threshold)`，传入真实 GRAY8 红外帧、图中人脸框和按设备标定的阈值（建议 0.80–0.99，初始值 0.90，API 实际允许大于 0 且不超过 1）。阈值必填。
 
 等待启动接口返回成功的 `HiFaceResult<FaceRequest>` 后继续送帧。
 
 ### 人脸库与搜索
 
-入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。相机搜索无需采集授权，从图片采集人脸再搜索时还需采集授权。若无需活体，请将 `needsLiveness` 设为 `false`。开启 RGB 静默检测还需 RGB 活体授权。
+入库或搜索需要“特征与比对”和“人脸搜索与特征入库”两项授权。图片搜索与相机搜索的要求相同。若无需活体，请将 `needsLiveness` 设为 `false`。开启 RGB 静默检测还需 RGB 活体授权。
 
 用 `await HiFaceSdk.openSearchDatabase(context)` 打开独立人脸库。通过 `saveFeature` 或 `saveFeatures` 按 Face ID 新增或更新，单批可保存 1–1,000 条。用 `search` 按特征查库。`list` / `listRecent` 返回元数据，`listFeatures` 分页读取含特征的记录。由调用方关闭显式打开的人脸库。等待写入完成再关闭人脸库。
 

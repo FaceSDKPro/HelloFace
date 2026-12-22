@@ -59,7 +59,11 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
         if (pending != null || captureError != null) {
             return;
         }
-        startCameraFlowRequest(() -> hiFaceSdk.capture().startCameraCapture(new FaceCaptureListener() {
+        // With includeFeature=true, FaceCaptureResult.getFeature() returns the face feature code from the photo.
+        //
+        // true 表示从采集的照片中提取人脸特征编码，通过 FaceCaptureResult.getFeature() 返回。
+        // false 仍返回对齐图，getFeature() 为 null。
+        startCameraFlowRequest(() -> hiFaceSdk.capture().startCameraCapture(true, new FaceCaptureListener() {
             @Override
             public void onProgress(FaceFlowProgress progress) {
                 if (isCameraFlowRunning()) {

@@ -406,12 +406,14 @@ struct ToolbarLayout {
         UiRect area{x, y, std::min(right, x + width), y + control_height}; x += width + gap; return area;
     }
 };
-// Camera pages reserve the toolbar's measured rows below the live image.
+// Detection puts the toolbar above the preview to leave room for the shutter below it.
 struct CameraPageLayout {
-    static constexpr int preview_top = 64, single_line_header_height = 48;
-    int toolbar_top, preview_bottom;
-    CameraPageLayout(int controls_bottom, int toolbar_height)
-        : toolbar_top(controls_bottom - toolbar_height), preview_bottom(toolbar_top - 10) {}
+    static constexpr int header_height = 64, single_line_header_height = 48;
+    int toolbar_top, preview_top, preview_bottom;
+    CameraPageLayout(int bottom, int toolbar_height, bool detection = false, int header = header_height)
+        : toolbar_top(detection ? header : bottom - toolbar_height),
+          preview_top(detection ? header + toolbar_height + 8 : header),
+          preview_bottom(detection ? bottom : toolbar_top - 10) {}
 };
 // Keep the camera controls together. Page-specific actions and settings wrap below them as needed.
 struct CameraToolbarLayout {

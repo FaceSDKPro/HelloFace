@@ -31,6 +31,36 @@ struct CameraFrame {
     //
     // 基于当前 CameraFrame 的向量创建借用的 SDK 帧视图，用于同步调用；SDK 返回前须保持对象存活且缓冲不变，视图本身不延长存储寿命。
     HiFaceYuv420FrameV1 view() const;
+
+    // Take an owned full-resolution snapshot from the analysis planes, even with preview disabled.
+    //
+    // 从分析平面按需独立取图，未开启预览也可使用。方向和分辨率与检测坐标一致。
+    Image toRgba() const {
+        const auto input = view();
+        Image image;
+        image.rgba.resize(static_cast<size_t>(input.width) * input.height * 4);
+        uint32_t w = 0, h = 0;
+        check(hiface_yuv420_to_rgba_v1(&input, image.rgba.data(), image.rgba.size(), &w, &h),
+              "convert input frame");
+        image.width = static_cast<int>(w);
+        image.height = static_cast<int>(h);
+        return image;
+    }
+
+    // Encode the same oriented frame at JPEG quality 1..100.
+    std::vector<uint8_t> toJpeg(int quality) const {
+        const auto input = view();
+        std::vector<uint8_t> output;
+        check(hiface_yuv420_to_jpeg_v1(&input, quality,
+                [](const uint8_t* jpeg, size_t size, uint32_t, uint32_t, void* context) -> int32_t {
+            try {
+                static_cast<std::vector<uint8_t>*>(context)->assign(jpeg, jpeg + size);
+                return 1;
+            } catch (...) { return 0; }
+        }, &output), "encode input frame");
+        return output;
+    }
+
     void expandInfraredRgba();
 };
 // Owned copy of one V4L2 payload, valid after the driver MMAP buffer is requeued and suitable for later

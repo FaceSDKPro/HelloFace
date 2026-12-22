@@ -10,7 +10,7 @@ struct HiFaceRGBAImage: Sendable {
     func makeCGImage() -> CGImage? { name }
 }
 struct FaceCaptureResult: Sendable {
-    let feature: String
+    let feature: String?
     let alignedFace: HiFaceRGBAImage?
 }
 struct HiFaceError: Error { let message: String }
@@ -43,8 +43,9 @@ final class HiFaceSDK: Sendable {
     @MainActor static var latest: HiFaceSDK?
     let work = ComparisonWork()
     @MainActor init() { Self.latest = self }
-    func capture(_ image: HiFaceRGBAImage) async -> Result<FaceCaptureResult, HiFaceError> {
-        await work.capture(image)
+    func capture(_ image: HiFaceRGBAImage, includeFeature: Bool = false) async -> Result<FaceCaptureResult, HiFaceError> {
+        precondition(includeFeature, "Face comparison requires face features")
+        return await work.capture(image)
     }
     func compare(feature: String, with other: String) async -> Result<Float, HiFaceError> {
         await work.compare()

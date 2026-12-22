@@ -17,7 +17,7 @@ struct HiFaceError: Error, Sendable {
 }
 struct FaceBounds: Sendable {}
 struct FaceCaptureResult: Sendable {
-    let feature: String
+    let feature: String?
     var alignedFace: HiFaceRGBAImage? { nil }
 }
 struct FaceImageCapture: Sendable {
@@ -67,8 +67,9 @@ final class HiFaceSDK: Sendable {
     let work = ImageSearchWork()
     @MainActor init() { Self.latest = self }
     static func openSearchDatabase() throws -> FaceSearchDatabase { database }
-    func captureFaces(_ image: HiFaceRGBAImage) async -> Result<[FaceImageCapture], HiFaceError> {
-        await work.capture(image)
+    func captureFaces(_ image: HiFaceRGBAImage, includeFeature: Bool = false) async -> Result<[FaceImageCapture], HiFaceError> {
+        precondition(includeFeature, "Image search requires face features")
+        return await work.capture(image)
     }
     func close() {}
 }

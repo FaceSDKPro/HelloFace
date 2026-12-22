@@ -16,7 +16,7 @@ std::optional<ImageSearchResult> resolveImageFaces(const Gallery& database,
             face.label = capture.status == HIFACE_STATUS_IMAGE_FACE_TOO_SMALL ? uiText(u8"人脸太小")
                 : demoErrorMessage(SdkError(capture.status, "Capture face"));
         } else {
-            if (!capture.capture) throw std::runtime_error("Successful image face has no feature");
+            if (!capture.capture || !capture.capture->feature) throw std::runtime_error("Successful image face has no feature");
             face.preview = std::move(capture.capture->preview);
             try {
                 // The default query returns the best match in the entire library if its score is at least 0.80.
@@ -28,7 +28,7 @@ std::optional<ImageSearchResult> resolveImageFaces(const Gallery& database,
                     face.label = label.str();
                 }
             } catch (const SdkError& error) { face.status = error.status; face.label = demoErrorMessage(error); }
-            capture.capture->feature.fill(0);
+            capture.capture->feature->fill(0);
         }
         result.faces.push_back(std::move(face));
     }
@@ -41,7 +41,7 @@ std::optional<ImageSearchResult> resolveImageFaces(const Gallery& database,
 std::optional<ImageSearchResult> searchPhoto(hiface::Client& client, const Gallery& database,
     const Image& image, const std::function<bool()>& current) {
     if (current && !current()) return std::nullopt;
-    auto captures = client.captureFaces(image);
+    auto captures = client.captureFaces(image, HIFACE_MAX_FACES, true, true);
     return resolveImageFaces(database, std::move(captures), current);
 }
 }

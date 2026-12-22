@@ -43,13 +43,10 @@ struct FaceDetectionOverlayView: View {
                         lineWidth: index == 0 ? 3 : 2
                     )
 
-                    var label = String(format: "%.1f%%", face.confidence * 100)
+                    var label = FaceOverlayLayout.detectionConfidenceLabel(face.confidence)
                     if let pose = face.headPose {
-                        label += String(
-                            format: "  P %.0f°  Y %.0f°  R %.0f°",
-                            pose.pitch,
-                            pose.yaw,
-                            pose.roll
+                        label += FaceOverlayLayout.detectionPoseLabel(
+                            pitch: pose.pitch, yaw: pose.yaw, roll: pose.roll
                         )
                     }
                     OutlinedOverlayText.draw(

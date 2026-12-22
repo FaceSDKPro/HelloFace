@@ -37,6 +37,30 @@ final class CameraDemoModel: ObservableObject {
     // 公开的展示状态。
 
     @Published var detection: FaceDetectionResult?
+    @Published private(set) var detectionPhoto: CGImage?
+
+    // The primary face comes first. Pitch, yaw and roll must each be strictly between -20° and 20°.
+    //
+    // 多人时只看第一张脸（主脸）。俯仰、偏航、翻滚角的绝对值都小于 20° 才启用快门。
+    var canTakePhoto: Bool {
+        cameraReady && !isSwitchingCamera && phase == .running && Self.isFrontal(detection?.faces.first?.headPose)
+    }
+
+    nonisolated static func isFrontal(_ pose: HeadPose?) -> Bool {
+        guard let pose else { return false }
+        return abs(pose.pitch) < 20 && abs(pose.yaw) < 20 && abs(pose.roll) < 20
+    }
+
+    func takePhoto() {
+        pipeline.requestPhoto { [weak self] image in
+            if let photo = image?.makeCGImage() {
+                self?.detectionPhoto = photo
+            } else {
+                self?.cameraNotice = DemoL10n.text("人脸抓拍失败，请重试")
+            }
+        }
+    }
+
     // Preview mirroring and overlay coordinate correction are tracked separately.
     @Published var previewMirrored = true
     @Published var overlayMirrored = true
@@ -134,9 +158,9 @@ final class CameraDemoModel: ObservableObject {
         //
         // 默认使用随包模型并自动选择推理线程数。用启动相机流程的同一个 SDK 实例送帧。
         sdk = HiFaceSDK()
-        // Only the detection overlay needs the 468-point mesh and head pose.
+        // Live detection uses the mesh for contours and head pose for the shutter.
         //
-        // 只有检测页需要 468 点轮廓和头姿，其他流程使用默认检测输出。
+        // 实时检测页用 468 个关键点绘制轮廓，用头姿控制快门。其他流程使用默认检测输出。
         let detectionConfiguration = mode == .detection
             ? (try? FaceDetectionConfiguration(maxFaces: 10, includesDetailedLandmarks: true)) ?? .default
             : FaceDetectionConfiguration.default
@@ -285,6 +309,7 @@ final class CameraDemoModel: ObservableObject {
         resetActionProgress()
         clearSearchDisplay()
         detection = nil
+        detectionPhoto = nil
     }
 
     /// cancel() invalidates pending callbacks from this one-shot request. Continuous search has its own session.
@@ -458,18 +483,20 @@ final class CameraDemoModel: ObservableObject {
             resetActionProgress()
             pipeline.resumeAnalysis()
             status = DemoL10n.text("准备 1:1 验证")
+            // Identity requires 0.80 by default. Only requiresSilentLiveness enables the extra RGB check.
+            // Its threshold defaults to 0.90 and accepts 0.80–0.99 inclusive.
+            //
+            // 1:1 相似度默认须达到 0.80。仅在 requiresSilentLiveness 开启时检查 RGB 静默活体。
+            // 活体阈值默认 0.90，可设为 0.80–0.99，含边界。
             let configuration = try FaceVerificationConfiguration(
                 referenceFeature: reference,
                 requiresSilentLiveness: flowSilentLiveness,
                 actions: actions,
-                allowsMultipleFaces: false, recordVideo: flowRecordVideo
+                allowsMultipleFaces: false, recordVideo: flowRecordVideo,
+                rgbLivenessThreshold: 0.90
             )
             actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
             detail = FaceFlowPresentation.verificationSummary(configuration)
-            // Compare live frames with the enrolled HF1 using the SDK default threshold of 0.80.
-            // The score must meet that threshold, and silent liveness must also pass when enabled.
-            //
-            // 用实时画面与已录入的 HF1 特征比对，相似度须达到 SDK 默认阈值 0.80。启用静默活体时，活体也须通过。
             request = sdk.startCameraVerification(
                 configuration: configuration,
                 callbacks: flowCallbacks()
@@ -496,6 +523,11 @@ final class CameraDemoModel: ObservableObject {
         //
         // SDK 在运行中更新配置会重新开始一轮搜索，参数相同时保留当前轮次。
         if phase == .running && configuration == searchConfiguration { return }
+        if FaceSearchPresentation.shouldRetryWithoutLiveness(
+            lastSearchError, from: searchConfiguration, to: configuration
+        ) {
+            lastSearchError = nil
+        }
         searchConfiguration = configuration
         searchSession?.update(configuration: configuration)
         // Retain nonrecoverable errors; applying settings must not restart a rejected session.
@@ -614,10 +646,12 @@ final class CameraDemoModel: ObservableObject {
             status = DemoL10n.text("保持正脸稳定")
             detail = DemoL10n.text("保持正脸稳定，生成特征与预览")
             actionTimeoutMilliseconds = Self.captureStableCountdownMilliseconds
-            // The ring shows the 700 ms hold. Use the HF1 feature from onResult for enrollment after confirmation.
+            // The ring shows the 700 ms hold. With includeFeature set to true, onResult delivers
+            // the face feature code in FaceCaptureResult.feature. Save it only after confirmation.
             //
-            // 圆环显示正脸稳定 700 毫秒的进度。SDK 通过 onResult 返回 HF1 特征，用户确认后再录入。
-            request = sdk.startCameraCapture(callbacks: FaceCaptureCallbacks(
+            // 圆环显示正脸稳定 700 毫秒的进度。true 表示从照片中提取人脸特征编码，
+            // 通过 FaceCaptureResult.feature 返回，用户确认后再录入。false 时该字段为 nil。
+            request = sdk.startCameraCapture(includeFeature: true, callbacks: FaceCaptureCallbacks(
                 onProgress: { [weak self] progress in self?.handle(progress) },
                 onResult: { [weak self] result in self?.handleCapture(result) },
                 onError: { [weak self] error in self?.handleFlowError(error) }
@@ -626,17 +660,20 @@ final class CameraDemoModel: ObservableObject {
             do {
                 phase = .running
                 let actions = flowActions ?? FaceFlowPresentation.randomChallenge(count: 3)
+                // Standalone liveness always runs a passive RGB check after any selected actions.
+                // Set its threshold independently of verification and search (0.80–0.99 inclusive, default 0.90).
+                //
+                // 独立活体始终执行 RGB 静默检测，有动作时先完成动作。
+                // 阈值默认 0.90，可设为 0.80–0.99，含边界，与 1:1 验证和搜索分别设置。
                 let configuration = try FaceLivenessConfiguration(
                     actions: actions,
-                    allowsMultipleFaces: false, recordVideo: flowRecordVideo
+                    allowsMultipleFaces: false, recordVideo: flowRecordVideo,
+                    rgbLivenessThreshold: 0.90
                 )
                 actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
                 status = DemoL10n.text("准备活体检测")
                 detail = actions.isEmpty ? DemoL10n.text("静默活体")
                     : DemoL10n.text("动作：{0}；随后检测静默活体", [FaceFlowPresentation.actionList(actions)])
-                // An empty actions array runs passive liveness alone. Otherwise the SDK checks the actions in order first.
-                //
-                // actions 为空时只做静默活体，配置了动作时先按顺序完成动作，再做静默活体。
                 request = sdk.startCameraLiveness(
                     configuration: configuration,
                     callbacks: flowCallbacks()
@@ -739,7 +776,7 @@ final class CameraDemoModel: ObservableObject {
 
     // Extract an album candidate for the same confirmation UI used by guided capture.
     func prepareAlbumReference(_ image: HiFaceRGBAImage) async throws {
-        let faces = try await sdk.captureFaces(image).get()
+        let faces = try await sdk.captureFaces(image, includeFeature: true).get()
         try Task.checkCancellation()
         try stageAlbumReference(faces)
     }
@@ -761,7 +798,7 @@ final class CameraDemoModel: ObservableObject {
 
     // Camera and album sources share this validation step before exposing a saveable draft.
     private func stageCapture(_ result: FaceCaptureResult) -> Result<Void, HiFaceError> {
-        guard DemoFaceStore.isValidFeature(result.feature),
+        guard let feature = result.feature, DemoFaceStore.isValidFeature(feature),
               let preview = result.alignedFace?.makeCGImage() else {
             return .failure(HiFaceError(code: .processingFailed, message: "Invalid capture feature or aligned preview"))
         }

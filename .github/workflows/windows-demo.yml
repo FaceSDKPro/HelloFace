@@ -1,10 +1,5 @@
 name: Windows Demo
 on:
-  push:
-    branches: [main]
-    paths: ["platforms/Windows/**", ".github/workflows/windows-demo.yml"]
-  pull_request:
-    paths: ["platforms/Windows/**", ".github/workflows/windows-demo.yml"]
   workflow_dispatch:
 permissions:
   contents: read

@@ -19,13 +19,15 @@ struct DemoCameraControls: View {
     @ObservedObject var model: CameraDemoModel
     let onClose: () -> Void
     var onDark = true
+    var backIconScale: CGFloat = 1
     var showsResolution = true
     var onSwitchCamera: (() -> Void)?
     var onSearchSettings: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
-            DemoCameraButton(icon: "chevron.backward", label: DemoL10n.text("返回"), onDark: onDark, action: onClose)
+            DemoCameraButton(icon: "chevron.backward", label: DemoL10n.text("返回"), onDark: onDark,
+                             iconScale: backIconScale, action: onClose)
             Spacer()
             if showsResolution && model.phase != .failed {
                 Text(model.cameraDisplayMetrics)

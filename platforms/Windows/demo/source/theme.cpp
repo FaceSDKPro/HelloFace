@@ -421,8 +421,21 @@ void Theme::paintControl(HWND control, HDC dc) const {
 void Theme::button(const DRAWITEMSTRUCT& item, ButtonStyle style) const {
     const bool enabled=!(item.itemState&ODS_DISABLED), pressed=item.itemState&ODS_SELECTED;
     const bool active=enabled && GetPropW(item.hwndItem,L"HiFaceHover");
-    RECT area=item.rcItem;fill(item.hDC,area,parentColor(item.hwndItem,item.hDC));
+    RECT area = item.rcItem;
+    fill(item.hDC, area, style == ButtonStyle::Shutter ? colors::canvas : parentColor(item.hwndItem, item.hDC));
     InflateRect(&area,-1,-1);
+    if (style == ButtonStyle::Shutter) {
+        Canvas canvas(item.hDC);
+        const auto ink = color(enabled ? colors::text_on_dark : colors::muted);
+        Gdiplus::Pen ring(ink, float(px(3)));
+        Gdiplus::SolidBrush disk(ink);
+        const int rim = px(2), inset = px(pressed ? 11 : 8);
+        const int size = item.rcItem.right - item.rcItem.left;
+        canvas.graphics.DrawEllipse(&ring, rim, rim, size - 2*rim, size - 2*rim);
+        canvas.graphics.FillEllipse(&disk, inset, inset, size - 2*inset, size - 2*inset);
+        if (enabled && (item.itemState & ODS_FOCUS)) DrawFocusRect(item.hDC, &area);
+        return;
+    }
     if (style == ButtonStyle::Back) {
         // The native caption is for accessibility. Paint only the arrow and translucent circle.
         Canvas canvas(item.hDC);
@@ -495,17 +508,32 @@ void Theme::homeFeature(const DRAWITEMSTRUCT& item, int index, const wchar_t* ti
     const bool compact=area.right-area.left<px(300);
     const int inset=px(compact?12:18),center=(area.top+area.bottom)/2;
     RECT icon{area.left+inset,center-px(21),area.left+inset+px(42),center+px(21)};
+    int padding=px(8);
+    RECT title_area{icon.right-padding+px(compact?16:24),center-px(40),area.right-px(26),center-px(8)};
+    RECT detail{title_area.left,title_area.bottom+px(4),title_area.right,center+px(42)};
+    int arrow_y=center;
+    // Give long descriptions the full card width below the icon and title.
+    if(wrappedCaptionSize(item.hDC,description,detail.right-detail.left,small,DT_LEFT).cy>detail.bottom-detail.top){
+        detail.left=area.left+inset;
+        detail.right=area.right-inset;
+        const int height=wrappedCaptionSize(item.hDC,description,detail.right-detail.left,small,DT_LEFT).cy;
+        const int top=area.top+std::max(px(4),int(area.bottom-area.top-height-px(34))/2);
+        icon={detail.left,top,detail.left+px(30),top+px(30)};
+        padding=px(5);
+        title_area={icon.right+px(10),icon.top,title_area.right,icon.bottom};
+        detail.top=icon.bottom+px(4);
+        detail.bottom=area.bottom-px(2);
+        arrow_y=top+px(15);
+    }
     card(item.hDC,icon,home_colors::icon,home_colors::icon,px(12));
-    InflateRect(&icon,-px(8),-px(8));featureIcon(item.hDC,icon,index,enabled?colors::primary:colors::muted);
-    RECT title_area{icon.right+px(compact?16:24),center-px(40),area.right-px(26),center-px(8)};
+    InflateRect(&icon,-padding,-padding);featureIcon(item.hDC,icon,index,enabled?colors::primary:colors::muted);
     label(item.hDC,title_text,title_area,result,enabled?home_colors::text:home_colors::surface_secondary,
         DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    RECT detail{title_area.left,title_area.bottom+px(4),title_area.right,center+px(42)};
     if(detail.bottom-detail.top>=px(12))label(item.hDC,description,detail,small,home_colors::surface_secondary,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);
     {
         Canvas canvas(item.hDC);auto& g=canvas.graphics;
         Gdiplus::Pen pen(color(home_colors::secondary),float(px(1)));pen.SetLineJoin(Gdiplus::LineJoinRound);
-        const int x=area.right-px(active?16:18),y=center;
+        const int x=area.right-px(active?16:18),y=arrow_y;
         const Gdiplus::Point points[]={{x-px(3),y-px(4)},{x+px(1),y},{x-px(3),y+px(4)}};
         g.DrawLines(&pen,points,3);
     }

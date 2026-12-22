@@ -91,11 +91,12 @@ const MouseCursorBitmap& mouseCursorBitmap(int clockwise_rotation) {
     }();
     return bitmaps[clockwise_rotation / 90];
 }
-void Scene::mouseCursor(int x, int y, int clockwise_rotation) {
+Rect Scene::mouseCursor(int x, int y, int clockwise_rotation) {
     const auto& bitmap = mouseCursorBitmap(clockwise_rotation);
     x -= bitmap.hotspot_x;
     y -= bitmap.hotspot_y;
-    const Rect viewport = clip.intersect({0, 0, width, height});
+    const Rect area = clip.intersect({0, 0, width, height}).intersect({x, y, bitmap.width, bitmap.height});
+    if (!area.w || !area.h) return {};
     for (int row = 0; row < bitmap.height; ++row) {
         auto pixel = [&](int column) {
             const size_t byte = row * bitmap.stride + column / 8;
@@ -106,10 +107,11 @@ void Scene::mouseCursor(int x, int y, int clockwise_rotation) {
             const int color = pixel(column), start = column++;
             while (column < bitmap.width && pixel(column) == color) ++column;
             if (color < 0) continue;
-            const Rect bounds = Rect{x + start, y + row, column - start, 1}.intersect(viewport);
+            const Rect bounds = Rect{x + start, y + row, column - start, 1}.intersect(area);
             if (bounds.w && bounds.h) box(bounds, color ? 0xffffff : 0x000000);
         }
     }
+    return area;
 }
 namespace {
 std::string escape(const std::string& text) {

@@ -70,7 +70,8 @@ struct Scene {
     void text(int x, int baseline, std::string value, uint32_t color, Font font, int width);
     void image(Rect bounds, const uint8_t* pixels, int width, int height, bool mirror,
                bool x11_bgrx = false);
-    void mouseCursor(int x, int y, int clockwise_rotation = 0);
+    // Return the clipped area to restore when the pointer moves.
+    Rect mouseCursor(int x, int y, int clockwise_rotation = 0);
     void line(int x1, int y1, int x2, int y2, uint32_t color, int width = 1);
     void dot(int x, int y, int size, uint32_t color);
     // Only contiguous commands with identical paint/clip state can share a native request.

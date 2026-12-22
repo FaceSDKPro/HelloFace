@@ -3,6 +3,15 @@ import CoreGraphics
 @main
 struct FaceOverlayLayoutTests {
     static func main() {
+        precondition(FaceOverlayLayout.detectionConfidenceLabel(0) == "0%")
+        precondition(FaceOverlayLayout.detectionConfidenceLabel(0.984) == "98%")
+        precondition(FaceOverlayLayout.detectionConfidenceLabel(0.985) == "99%")
+        precondition(FaceOverlayLayout.detectionConfidenceLabel(0.999) == "100%")
+        precondition(FaceOverlayLayout.detectionConfidenceLabel(1) == "100%")
+        precondition(FaceOverlayLayout.detectionPoseLabel(pitch: 19.9, yaw: -12.5, roll: -0.2)
+                     == "  P 20°  Y -13°  R 0°")
+        precondition(FaceOverlayLayout.detectionPoseLabel(pitch: .nan, yaw: 0, roll: 0).isEmpty)
+
         let source = CGRect(x: 40, y: 25, width: 100, height: 160)
         let expanded = FaceOverlayLayout.expandedFaceRect(source)
         precondition(expanded == CGRect(x: 30, y: 25, width: 120, height: 160))

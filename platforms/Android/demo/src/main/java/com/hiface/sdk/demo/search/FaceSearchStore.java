@@ -652,7 +652,7 @@ public final class FaceSearchStore implements AutoCloseable {
                 HiFaceResult<FaceCaptureResult> result;
                 try {
                     if (request.stopRequested) break;
-                    result = capture.fromBitmapBlocking(bitmap);
+                    result = capture.fromBitmapBlocking(bitmap, true);
                 } finally {
                     bitmap.recycle();
                 }

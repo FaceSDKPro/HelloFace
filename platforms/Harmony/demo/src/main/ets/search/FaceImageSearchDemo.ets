@@ -171,7 +171,7 @@ export struct FaceImageSearchDemo {
     // Until published to ArkUI, the task owns all thumbnails and releases them on early exit.
     let committed: boolean = false;
     try {
-      const extracted: HiFaceResult<FaceImageCapture[]> = await this.sdk.capture().facesFromRgba(input);
+      const extracted: HiFaceResult<FaceImageCapture[]> = await this.sdk.capture().facesFromRgba(input, true);
       if (!this.current(token)) return;
       if (extracted.isFailure()) { this.status = DemoErrorUi.describe(extracted.requireError()); return; }
       const faces: FaceImageCapture[] = extracted.requireValue();
@@ -198,6 +198,7 @@ export struct FaceImageSearchDemo {
         }
         else {
           const capture = face.capture.requireValue();
+          if (capture.feature === undefined) throw new Error('Missing feature');
           if (!emptyLibrary) {
             // The default query returns the best match in the entire library if its score is at least 0.80.
             const found: HiFaceResult<ReadonlyArray<FaceSearchMatch>> = await database.search(

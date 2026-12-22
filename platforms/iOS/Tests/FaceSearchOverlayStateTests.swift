@@ -37,9 +37,25 @@ struct FaceSearchResult {
 
 @main
 struct FaceSearchOverlayStateTests {
-    static func main() {
+    static func checkSearchAccessAfterSettingsChange() throws {
+        let live = FaceSearchSessionConfiguration.default
+        let plain = try FaceSearchSessionConfiguration(needsLiveness: false)
+        let denied = HiFaceError(code: .licenseUnavailable, message: "test")
+        precondition(!FaceSearchPresentation.canResumeSearch(denied))
+        precondition(FaceSearchPresentation.shouldRetryWithoutLiveness(denied, from: live, to: plain))
+        precondition(!FaceSearchPresentation.shouldRetryWithoutLiveness(denied, from: live, to: live))
+        precondition(!FaceSearchPresentation.shouldRetryWithoutLiveness(denied, from: plain, to: live))
+        precondition(!FaceSearchPresentation.shouldRetryWithoutLiveness(denied, from: plain, to: plain))
+        for code in [HiFaceErrorCode.licenseExpired, .deviceClockInvalid, .busy, .closed] {
+            let error = HiFaceError(code: code, message: "test")
+            precondition(!FaceSearchPresentation.shouldRetryWithoutLiveness(error, from: live, to: plain))
+        }
+    }
+
+    static func main() throws {
         // Load the command-line language override before Foundation first reads the system locale.
         precondition(UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first == "en")
+        try checkSearchAccessAfterSettingsChange()
         for (stage, count, multi, expected) in [
             (FaceSearchStage.successInterval, 1, false, "Search successful"),
             (.successInterval, 2, false, "One person at a time"),

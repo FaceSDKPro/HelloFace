@@ -221,14 +221,19 @@ int main(int argc, char** argv) {
         }
         if (command.rfind("gallery-", 0) == 0) return galleryCommand(argc, argv);
         Session session;
-        if (command == "detect") loadBaseModels(session);
+        if (command == "detect" || command == "capture") loadBaseModels(session);
         else loadModels(session, command == "self-test" ? HIFACE_LINUX_LOAD_ALL_RGB : HIFACE_LINUX_LOAD_FEATURE);
         if (command == "self-test") selfTest(session);
         else if (command == "detect") detect(session, readImage(argv[3]));
-        else if (command == "feature" || command == "capture") {
-            std::vector<uint8_t> preview;
-            const auto feature = captureFeature(session, readImage(argv[3]), command == "capture" ? &preview : nullptr);
-            if (command == "capture") savePreview(argv[4], preview);
+        else if (command == "capture") {
+            const auto image = readImage(argv[3]);
+            std::vector<uint8_t> preview(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES);
+            check(hiface_session_capture_rgba_v1(session.handle, image.rgba.data(), image.rgba.size(),
+                image.width, image.height, nullptr, 0, preview.data(), preview.size()), "capture preview");
+            savePreview(argv[4], preview);
+        }
+        else if (command == "feature") {
+            const auto feature = captureFeature(session, readImage(argv[3]));
             const auto text = encodeFeature(feature);
             std::cout << "featureSpaceId=" << HIFACE_FEATURE_SPACE_ID << "\nfeature=" << text.data() << '\n';
         }

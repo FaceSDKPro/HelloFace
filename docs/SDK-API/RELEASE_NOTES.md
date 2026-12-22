@@ -1,7 +1,4 @@
-# HiFace 0.8.50
+# HiFace 0.8.52
 
-- All five SDKs support an optional extra field for an employee ID, nickname or JSON string of up to 1,024 UTF-8 bytes. Omit extra to keep its current value or pass an empty string to clear it. Matching ignores this field.
-- After a successful camera search, the next search starts after a configurable interval of 200–5,000 ms. The default is 200 ms. Face detection continues during the interval, and the Demo shows “Search successful” without a countdown.
-- The Demo lets you select a default camera and adjust zoom. Available zoom levels depend on the device and capture mode.
-- Commercial licenses support SDK upgrades within the same major version, starting with the version for which the license was issued. Upgrading preserves the original scope and expiry.
-- Camera search supports optional RGB liveness without a separate face capture grant. Camera verification checks the RGB liveness grant whenever an action is requested.
+- All five platforms now support separate RGB liveness thresholds for standalone liveness and 1:1 verification. Both use the same default of 0.90 and inclusive range of 0.80–0.99 as 1:N search. The 1:1 threshold applies only when passive liveness is enabled. Rebuild your app with the updated configuration types.
+- With passive liveness and no actions, 1:1 verification starts the default three-second capture window once face size, landmarks and pose qualify. Pitch, yaw and roll must each be within ±25°. With a steady frontal pose, the first sample is taken at 400 ms and the seventh at about 1.55 seconds. Timing for action-based flows is unchanged.

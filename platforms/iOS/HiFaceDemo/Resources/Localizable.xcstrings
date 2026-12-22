@@ -1497,23 +1497,6 @@
         }
       }
     },
-    "优先使用 0.8×；普通广角可能最低为 1.0×。实际倍率见相机页。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tries 0.8×; wide-angle lenses may start at 1.0×. Actual zoom appears on the camera page."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "优先使用 0.8×；普通广角可能最低为 1.0×。实际倍率见相机页。"
-          }
-        }
-      }
-    },
     "优先识别最大脸": {
       "extractionState": "manual",
       "localizations": {
@@ -4999,19 +4982,19 @@
         }
       }
     },
-    "查看人脸框、关键点、轮廓和头姿": {
+    "实时检测人脸多个关键点、轮廓和头部姿态，人脸遮挡检测Beta中": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face boxes, landmarks, contours and pose"
+            "value": "Detect facial landmarks, contours, and head pose in real time. Face occlusion detection (Beta)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "查看人脸框、关键点、轮廓和头姿"
+            "value": "实时检测人脸多个关键点、轮廓和头部姿态，人脸遮挡检测Beta中"
           }
         }
       }
@@ -9402,6 +9385,23 @@
         }
       }
     },
+    "拍照": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take photo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍照"
+          }
+        }
+      }
+    },
     "重拍": {
       "extractionState": "manual",
       "localizations": {
@@ -10813,7 +10813,6 @@
         }
       }
     },
-    "0.8×": {},
     "Camera frame": {},
     "HiFace SDK": {}
   },

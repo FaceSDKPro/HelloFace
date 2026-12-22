@@ -23,7 +23,7 @@ constexpr COLORREF surface_secondary = secondary, hover_line = RGB(170, 205, 195
 // Visual styles used by the owner-drawn native buttons.
 //
 // 自绘原生按钮使用的视觉样式。
-enum class ButtonStyle { Standard, Primary, Enrollment, Back, Destructive };
+enum class ButtonStyle { Standard, Primary, Enrollment, Back, Shutter, Destructive };
 // The UI thread reuses one compatible bitmap for the main window and its custom views.
 class PaintBuffer {
 public:

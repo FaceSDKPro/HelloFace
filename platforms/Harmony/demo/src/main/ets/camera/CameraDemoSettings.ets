@@ -56,10 +56,13 @@ export function cameraResolutionLabel(preset: CameraResolutionPreset): string {
 export class CameraDemoSettings {
   static readonly MIN_ZOOM: number = 0.5;
   static readonly MAX_ZOOM: number = 2;
+  static readonly DEFAULT_ZOOM: number = 1;
 
   static boundedZoom(requested: number, min: number = CameraDemoSettings.MIN_ZOOM,
     max: number = CameraDemoSettings.MAX_ZOOM): number {
-    return Math.max(min, Math.min(requested, max));
+    // Zero means no saved override. Resolve it per lens without changing the saved preference.
+    const ratio: number = Number.isFinite(requested) && requested > 0 ? requested : CameraDemoSettings.DEFAULT_ZOOM;
+    return Math.max(min, Math.min(ratio, max));
   }
 
   // The settings screen leaves this undefined when no override is saved.

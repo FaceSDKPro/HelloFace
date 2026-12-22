@@ -63,12 +63,12 @@ public struct FaceCaptureCallbacks : Swift.Sendable {
   public init(onProgress: @escaping @_Concurrency.MainActor @Sendable (HiFace.FaceFlowProgress) -> Swift.Void, onResult: @escaping @_Concurrency.MainActor @Sendable (HiFace.FaceCaptureResult) -> Swift.Void, onError: @escaping @_Concurrency.MainActor @Sendable (HiFace.HiFaceError) -> Swift.Void)
 }
 public struct FaceCaptureResult : Swift.Sendable, Swift.Equatable {
-  public let feature: Swift.String
+  public let feature: Swift.String?
   public let alignedFace: HiFace.HiFaceAlignedImage?
   public let frameJPEG: Foundation.Data?
   public let frameWidth: Swift.Int
   public let frameHeight: Swift.Int
-  public init(feature: Swift.String, alignedFace: HiFace.HiFaceAlignedImage?)
+  public init(feature: Swift.String?, alignedFace: HiFace.HiFaceAlignedImage?)
   public static func == (a: HiFace.FaceCaptureResult, b: HiFace.FaceCaptureResult) -> Swift.Bool
 }
 public struct FaceImageCapture : Swift.Sendable {
@@ -261,6 +261,9 @@ public struct HiFaceCameraFrame : @unchecked Swift.Sendable {
   public let rotation: HiFace.HiFaceImageRotation
   public let isMirrored: Swift.Bool
   public init(pixelBuffer: CoreVideo.CVPixelBuffer, rotation: HiFace.HiFaceImageRotation, isMirrored: Swift.Bool) throws
+  public func toRGBAImage() throws -> HiFace.HiFaceRGBAImage
+  public func toDetectionPhoto() throws -> HiFace.HiFaceRGBAImage
+  public func toJPEG(quality: Swift.Int) throws -> Foundation.Data
 }
 public enum HiFaceImageRotation : Swift.Int32, Swift.Sendable, Swift.CaseIterable {
   case degrees0
@@ -318,18 +321,18 @@ public struct HiFaceConfiguration : Swift.Sendable, Swift.Equatable {
 @_hasMissingDesignatedInitializers final public class HiFaceSDK : @unchecked Swift.Sendable {
   convenience public init(configuration: HiFace.HiFaceConfiguration = HiFaceConfiguration())
   final public func processFrame(_ frame: HiFace.HiFaceCameraFrame, configuration: HiFace.FaceDetectionConfiguration = .default) -> Swift.Result<HiFace.FaceDetectionResult, HiFace.HiFaceError>
-  final public func captureFaces(_ image: HiFace.HiFaceRGBAImage) async -> Swift.Result<[HiFace.FaceImageCapture], HiFace.HiFaceError>
-  final public func capture(_ image: HiFace.HiFaceRGBAImage) async -> Swift.Result<HiFace.FaceCaptureResult, HiFace.HiFaceError>
-  final public func capture(_ image: CoreGraphics.CGImage) async -> Swift.Result<HiFace.FaceCaptureResult, HiFace.HiFaceError>
+  final public func captureFaces(_ image: HiFace.HiFaceRGBAImage, includeFeature: Swift.Bool = false) async -> Swift.Result<[HiFace.FaceImageCapture], HiFace.HiFaceError>
+  final public func capture(_ image: HiFace.HiFaceRGBAImage, includeFeature: Swift.Bool = false) async -> Swift.Result<HiFace.FaceCaptureResult, HiFace.HiFaceError>
+  final public func capture(_ image: CoreGraphics.CGImage, includeFeature: Swift.Bool = false) async -> Swift.Result<HiFace.FaceCaptureResult, HiFace.HiFaceError>
   final public func extractFeature(from image: HiFace.HiFaceRGBAImage) async -> Swift.Result<Swift.String, HiFace.HiFaceError>
   final public func extractFeature(from image: CoreGraphics.CGImage) async -> Swift.Result<Swift.String, HiFace.HiFaceError>
   final public func compare(feature left: Swift.String, with right: Swift.String) async -> Swift.Result<Swift.Float, HiFace.HiFaceError>
   final public func compare(_ left: HiFace.HiFaceRGBAImage, with right: HiFace.HiFaceRGBAImage) async -> Swift.Result<Swift.Float, HiFace.HiFaceError>
   final public func compare(_ left: CoreGraphics.CGImage, with right: CoreGraphics.CGImage) async -> Swift.Result<Swift.Float, HiFace.HiFaceError>
   @discardableResult
-  final public func startCameraCapture(callbacks: HiFace.FaceCaptureCallbacks) -> HiFace.FaceRequest
+  final public func startCameraCapture(includeFeature: Swift.Bool = false, callbacks: HiFace.FaceCaptureCallbacks) -> HiFace.FaceRequest
   @discardableResult
-  final public func startCameraCapture(callbacks: HiFace.FaceFlowCallbacks) -> HiFace.FaceRequest
+  final public func startCameraCapture(includeFeature: Swift.Bool = false, callbacks: HiFace.FaceFlowCallbacks) -> HiFace.FaceRequest
   final public func evaluateInfraredLiveness(_ frame: HiFace.InfraredFrame, realThreshold: Swift.Float) async -> Swift.Result<HiFace.InfraredLivenessResult, HiFace.HiFaceError>
   @discardableResult
   final public func startCameraLiveness(configuration: HiFace.FaceLivenessConfiguration = .default, callbacks: HiFace.FaceFlowCallbacks) -> HiFace.FaceRequest
@@ -370,10 +373,11 @@ public struct FaceLivenessConfiguration : Swift.Sendable, Swift.Equatable {
   public let faceAcquisitionTimeoutMilliseconds: Swift.Int64
   public let allowsMultipleFaces: Swift.Bool
   public let recordVideo: Swift.Bool
+  public let rgbLivenessThreshold: Swift.Float
   public var hasActions: Swift.Bool {
     get
   }
-  public init(actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false, recordVideo: Swift.Bool = false) throws
+  public init(actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false, recordVideo: Swift.Bool = false, rgbLivenessThreshold: Swift.Float = 0.90) throws
   public static let `default`: HiFace.FaceLivenessConfiguration
   public static func == (a: HiFace.FaceLivenessConfiguration, b: HiFace.FaceLivenessConfiguration) -> Swift.Bool
 }
@@ -583,7 +587,8 @@ public struct FaceVerificationConfiguration : Swift.Sendable, Swift.Equatable {
   public let faceAcquisitionTimeoutMilliseconds: Swift.Int64
   public let allowsMultipleFaces: Swift.Bool
   public let recordVideo: Swift.Bool
-  public init(referenceFeature: Swift.String, threshold: Swift.Float? = nil, requiresSilentLiveness: Swift.Bool = false, actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false, recordVideo: Swift.Bool = false) throws
+  public let rgbLivenessThreshold: Swift.Float
+  public init(referenceFeature: Swift.String, threshold: Swift.Float? = nil, requiresSilentLiveness: Swift.Bool = false, actions: [HiFace.FaceAction] = [], actionTimeoutMilliseconds: Swift.Int64? = nil, faceAcquisitionTimeoutMilliseconds: Swift.Int64? = nil, allowsMultipleFaces: Swift.Bool = false, recordVideo: Swift.Bool = false, rgbLivenessThreshold: Swift.Float = 0.90) throws
   public static func == (a: HiFace.FaceVerificationConfiguration, b: HiFace.FaceVerificationConfiguration) -> Swift.Bool
 }
 extension HiFace.HiFaceAccessMode : Swift.Equatable {}

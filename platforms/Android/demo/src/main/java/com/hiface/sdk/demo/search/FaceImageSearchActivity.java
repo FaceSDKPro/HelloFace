@@ -148,7 +148,7 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
         placeholder.setVisibility(View.GONE);
         loading.setVisibility(View.VISIBLE);
         status.setText(R.string.image_search_processing);
-        request = sdk.capture().facesFromBitmap(bitmap, extracted -> {
+        request = sdk.capture().facesFromBitmap(bitmap, true, extracted -> {
             if (generation != token) {
                 return;
             }

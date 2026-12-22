@@ -1,32 +1,39 @@
 #include "window.h"
 #include "app_icon.h"
-#include <atomic>
-#include "ui.h"
 #include "desktop_layout.h"
+#include "ui.h"
 #include <X11/Xlib.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <clocale>
-#include <iconv.h>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <iconv.h>
+#include <poll.h>
 #include <spawn.h>
+#include <sstream>
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 #include <utility>
-#include <sstream>
 
 extern char** environ;
 
 namespace hiface_linux_demo {
 namespace {
+XRectangle xRectangle(Rect r) {
+    return {static_cast<short>(r.x), static_cast<short>(r.y),
+            static_cast<unsigned short>(r.w), static_cast<unsigned short>(r.h)};
+}
+
 // Keep Xrender optional at build time just like Xlib. These declarations are
 // the small ABI subset needed to rotate the completed HiFace scene, not Xorg.
 //
@@ -119,6 +126,10 @@ struct DesktopWindow::Impl {
     Cursor mouse_cursor = 0;
     int pointer_x = -1, pointer_y = -1;
     bool software_cursor = false, pointer_inside = false;
+    bool cursor_moved = false;
+    Rect cursor_area{};
+    Scene cursor;
+    std::chrono::steady_clock::time_point last_input_wake{};
     bool redraw = true;
     std::atomic<bool> foreground{false};
     std::atomic<bool> canPresentNotice{true};
@@ -260,7 +271,11 @@ struct DesktopWindow::Impl {
         initializeCursor(embedded);
         delete_window = XInternAtom_fn(display, "WM_DELETE_WINDOW", False); clipboard = XInternAtom_fn(display, "CLIPBOARD", False); utf8 = XInternAtom_fn(display, "UTF8_STRING", False);
         paste_property = XInternAtom_fn(display, "HIFACE_PASTE", False); targets = XInternAtom_fn(display, "TARGETS", False); atom_type = XInternAtom_fn(display, "ATOM", False); string_type = XInternAtom_fn(display, "STRING", False);
-        XSetWMProtocols_fn(display, window, &delete_window, 1); gc = XCreateGC_fn(display, window, 0, nullptr); require(gc, "Cannot create graphics context");
+        XSetWMProtocols_fn(display, window, &delete_window, 1);
+        XGCValues graphics{};
+        graphics.graphics_exposures = False;
+        gc = XCreateGC_fn(display, window, GCGraphicsExposures, &graphics);
+        require(gc, "Cannot create graphics context");
         if (embedded) {
             const Atom wm_state = XInternAtom_fn(display, "_NET_WM_STATE", False);
             const Atom fullscreen = XInternAtom_fn(display, "_NET_WM_STATE_FULLSCREEN", False);
@@ -343,7 +358,8 @@ struct DesktopWindow::Impl {
         pointer_x = x; pointer_y = y;
         pointer_inside = inside && x >= 0 && y >= 0 && x < physical_width && y < physical_height;
         const auto logical = pointer_inside ? logicalPoint(x, y) : std::pair<int, int>{-1, -1};
-        ui.pointer(logical.first, logical.second);
+        if (ui.pointer(logical.first, logical.second)) redraw = true;
+        cursor_moved = software_cursor;
     }
     void queryPointer() {
         Window root = 0, child = 0; int root_x = 0, root_y = 0, x = 0, y = 0; unsigned mask = 0;
@@ -419,8 +435,7 @@ struct DesktopWindow::Impl {
     void paintText(const Draw& draw, Rect clip) {
         const auto glyphs = fallbackGlyphs(draw.text, draw.font);
         if (!glyphs.empty()) {
-            XRectangle rectangle{static_cast<short>(clip.x), static_cast<short>(clip.y),
-                static_cast<unsigned short>(clip.w), static_cast<unsigned short>(clip.h)};
+            auto rectangle = xRectangle(clip);
             XSetClipRectangles_fn(display, unicode_title_gc, 0, 0, &rectangle, 1, Unsorted);
             XSetForeground_fn(display, unicode_title_gc, pixel(draw.color));
             XDrawString16_fn(display, back_buffer, unicode_title_gc, draw.bounds.x, draw.bounds.y, glyphs.data(), glyphs.size());
@@ -536,12 +551,50 @@ struct DesktopWindow::Impl {
         }
         XPutImage_fn(display, back_buffer, gc, image, 0, 0, d.bounds.x, d.bounds.y, w, h);
     }
-    void paint(const ViewState& state) {
+    void present(Rect area) {
+        if (!area.w || !area.h) return;
+        if (rotation == 0 && scale == 1)
+            XCopyArea_fn(display, back_buffer, window, gc, area.x, area.y, area.w, area.h, area.x, area.y);
+        else XRenderComposite_fn(display, kPictOpSrc, source_picture, 0, destination_picture,
+                                 area.x, area.y, 0, 0, area.x, area.y, area.w, area.h);
+    }
+    void drawCursor() {
+        cursor_moved = false;
+        cursor_area = {};
+        if (!software_cursor || !pointer_inside) return;
+        cursor.width = physical_width;
+        cursor.height = physical_height;
+        cursor.clip = {0, 0, physical_width, physical_height};
+        cursor.draws.clear();
+        cursor_area = cursor.mouseCursor(pointer_x, pointer_y, rotation);
+        // The black and white runs never overlap. Batch them into two X11 requests.
+        std::array<XRectangle, MouseCursorBitmap::width * MouseCursorBitmap::height> runs;
+        for (uint32_t color : {0u, 0xffffffu}) {
+            int count = 0;
+            for (const auto& draw : cursor.draws) {
+                if (draw.color == color) runs[count++] = xRectangle(draw.bounds);
+            }
+            if (count) {
+                XSetForeground_fn(display, gc, pixel(color));
+                XFillRectangles_fn(display, window, gc, runs.data(), count);
+            }
+        }
+    }
+    void paint(const ViewState& state, bool preview_due) {
         if (!window || !ui.open()) return;
         syncRotation(state);
-        if (!redraw && painted_revision == state.visual_revision && painted_preview == state.preview_sequence &&
-            painted_frame == state.frame.get() && painted_camera_boxes == state.camera_boxes && width == buffer_width && height == buffer_height) return;
-        if (!back_buffer || width != buffer_width || height != buffer_height || rotation != buffer_rotation) {
+        const bool same_frame = painted_revision == state.visual_revision && painted_preview == state.preview_sequence &&
+            painted_frame == state.frame.get() && painted_camera_boxes == state.camera_boxes;
+        const bool buffer_valid = back_buffer && width == buffer_width && height == buffer_height && rotation == buffer_rotation;
+        if (buffer_valid) {
+            if (cursor_moved) {
+                // Move the arrow before the next preview upload. The back buffer has no cursor.
+                present(cursor_area);
+                drawCursor();
+                XFlush_fn(display);
+            }
+            if (!redraw && (!preview_due || same_frame)) return;
+        } else {
             if (source_picture) { XRenderFreePicture_fn(display, source_picture); source_picture = 0; }
             if (back_buffer) XFreePixmap_fn(display, back_buffer);
             back_buffer = XCreatePixmap_fn(display, window, width, height, depth); require(back_buffer, "Cannot create back buffer");
@@ -569,7 +622,7 @@ struct DesktopWindow::Impl {
             const auto begin = index; index = end;
             const auto clip = d.clip.intersect({0, 0, width, height}); if (!clip.w || !clip.h) continue;
             if (clip.x != previous_clip.x || clip.y != previous_clip.y || clip.w != previous_clip.w || clip.h != previous_clip.h) {
-                XRectangle rectangle{static_cast<short>(clip.x), static_cast<short>(clip.y), static_cast<unsigned short>(clip.w), static_cast<unsigned short>(clip.h)};
+                auto rectangle = xRectangle(clip);
                 XSetClipRectangles_fn(display, gc, 0, 0, &rectangle, 1, Unsorted);
                 previous_clip = clip;
             }
@@ -581,7 +634,7 @@ struct DesktopWindow::Impl {
                     if (d.kind == Draw::Line) segments[count++] = {static_cast<short>(r.x),static_cast<short>(r.y),static_cast<short>(r.x+r.w),static_cast<short>(r.y+r.h)};
                     else if (r.w > 0 && r.h > 0) {
                         if (d.kind == Draw::Dot) dots[count++] = {static_cast<short>(r.x),static_cast<short>(r.y),static_cast<unsigned short>(r.w),static_cast<unsigned short>(r.h),0,360*64};
-                        else rectangles[count++] = {static_cast<short>(r.x),static_cast<short>(r.y),static_cast<unsigned short>(r.w),static_cast<unsigned short>(r.h)};
+                        else rectangles[count++] = xRectangle(r);
                     }
                 }
                 if (count && d.kind == Draw::Line) {
@@ -599,18 +652,8 @@ struct DesktopWindow::Impl {
             else paintText(d, clip);
         }
         XSetClipMask_fn(display, gc, None);
-        if (rotation == 0 && scale == 1) XCopyArea_fn(display, back_buffer, window, gc, 0, 0, width, height, 0, 0);
-        else XRenderComposite_fn(display, kPictOpSrc, source_picture, 0, destination_picture,
-            0, 0, 0, 0, 0, 0, physical_width, physical_height);
-        if (software_cursor && pointer_inside) {
-            // Rotate the artwork with the UI, then anchor its rotated tip to
-            // the physical pointer. Input coordinates themselves stay unchanged.
-            //
-            // 箭头随界面转向，旋转后的尖端仍锚定物理鼠标坐标；不重复旋转输入。
-            Scene cursor; cursor.width = physical_width; cursor.height = physical_height;
-            cursor.clip = {0, 0, physical_width, physical_height}; cursor.mouseCursor(pointer_x, pointer_y, rotation);
-            for (const auto& draw : cursor.draws) box(draw, window);
-        }
+        present({0, 0, physical_width, physical_height});
+        drawCursor();
         XFlush_fn(display);
         // A redraw of the same pixels must not count as a new camera frame.
         if (drew_camera) presented_sequence = state.rgbir ? state.rgbir->preview_sequence : state.preview_sequence;
@@ -679,10 +722,26 @@ DesktopWindow::~DesktopWindow() {
 bool DesktopWindow::open() const { return impl_->window && impl_->ui.open(); }
 bool DesktopWindow::watchingSearch(const ViewState& state) const { return open() && impl_->ui.watchingSearch(state); }
 uint64_t DesktopWindow::presentedSequence() const { return impl_->presented_sequence; }
-void DesktopWindow::paint(const ViewState& state) {
+void DesktopWindow::paint(const ViewState& state, bool preview_due) {
     impl_->receiveNotice();
-    impl_->paint(state);
+    impl_->paint(state, preview_due);
     impl_->canPresentNotice = impl_->ui.canShowAccessNotice();
+}
+void DesktopWindow::waitForInput(int timeout_ms) {
+    if (timeout_ms <= 0) return;
+    auto& ui = *impl_;
+    using namespace std::chrono;
+    if (!ui.software_cursor) {
+        std::this_thread::sleep_for(milliseconds(timeout_ms));
+        return;
+    }
+    constexpr auto input_interval = milliseconds(16);
+    const auto deadline = steady_clock::now() + milliseconds(timeout_ms);
+    pollfd connection{ConnectionNumber(ui.display), POLLIN, 0};
+    if (!ui.XPending_fn(ui.display) && ::poll(&connection, 1, timeout_ms) <= 0) return;
+    // Keep motion bursts near display cadence without delaying the next scheduled preview.
+    std::this_thread::sleep_until(std::min(deadline, ui.last_input_wake + input_interval));
+    ui.last_input_wake = steady_clock::now();
 }
 void DesktopWindow::smokePage(unsigned index) { impl_->ui.pageForSmoke(index); impl_->redraw = true; }
 std::vector<Command> DesktopWindow::events(const ViewState& state) {
@@ -716,7 +775,8 @@ std::vector<Command> DesktopWindow::events(const ViewState& state) {
     constexpr int events_per_frame = 128;
     for (int handled = 0; handled < events_per_frame && ui.XPending_fn(ui.display); ++handled) {
         XEvent event{}; ui.XNextEvent_fn(ui.display, &event); if (ui.XFilterEvent_fn(&event, ui.window)) continue;
-        ui.redraw = true;
+        if (event.type != MotionNotify || !ui.software_cursor || (event.xmotion.state & Button1Mask))
+            ui.redraw = true;
         if (event.type == ClientMessage && static_cast<Atom>(event.xclient.data.l[0]) == ui.delete_window) ui.ui.requestClose(state);
         if (event.type == DestroyNotify) { ui.window = 0; break; }
         if (event.type == FocusIn || (event.type == MapNotify && ui.embedded)) ui.foreground = true;

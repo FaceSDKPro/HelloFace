@@ -34,7 +34,7 @@ inline constexpr Page feature_pages[] = {Page::Detection, Page::Recognition,
 // Short home captions keep navigation distinct from detailed feature headers.
 struct HomeInfo { const wchar_t* title; const wchar_t* description; };
 inline constexpr HomeInfo home_info[] = {
-    {L"人脸检测", L"实时检测与关键点"},
+    {L"人脸检测", L"实时检测人脸多个关键点、轮廓和头部姿态，人脸遮挡检测Beta中"},
     {L"人脸识别", L"参考人脸验证与活体"},
     {L"人脸搜索", L"在本机人脸库中搜索"},
     {L"图片比对", L"两张照片，快速比对"},
@@ -44,6 +44,11 @@ inline constexpr HomeInfo home_info[] = {
 static_assert(sizeof(home_info) / sizeof(HomeInfo) == kFeatureCount);
 inline constexpr Page recognition_pages[] = {Page::Verification, Page::Liveness};
 inline bool menuPage(Page page) { return page == Page::Home || page == Page::Recognition; }
+// A new page can supersede the pending return home while the worker closes the camera.
+inline bool canNavigate(Page page, bool busy, bool importing) {
+    if (page == Page::Home) return !importing;
+    return !busy || page == Page::ImageSearch;
+}
 // Route inventory for validation, not a global navigation sidebar.
 //
 // 完整路由用于检查，不生成全局侧栏。

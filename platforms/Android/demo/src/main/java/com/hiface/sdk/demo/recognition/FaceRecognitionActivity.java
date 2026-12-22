@@ -201,7 +201,7 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
             photoSdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
         }
         referenceHint.setText(R.string.image_search_processing);
-        photoRequest = photoSdk.capture().facesFromBitmap(photo, result -> {
+        photoRequest = photoSdk.capture().facesFromBitmap(photo, true, result -> {
             photoRequest = null;
             if (result.isFailure()) {
                 finishPhotoSelection(DemoErrorUi.messageFor(this, result.requireError()));
