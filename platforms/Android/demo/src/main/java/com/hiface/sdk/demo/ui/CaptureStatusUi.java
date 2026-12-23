@@ -52,6 +52,8 @@ public final class CaptureStatusUi {
                 return R.string.capture_status_no_face;
             case MULTIPLE_FACES:
                 return R.string.capture_status_multiple_faces;
+            case FACE_TOO_BLURRY:
+                return R.string.capture_status_blurry;
             case FACE_TOO_LARGE:
                 return R.string.search_ui_move_back;
             case FACE_TOO_SMALL:

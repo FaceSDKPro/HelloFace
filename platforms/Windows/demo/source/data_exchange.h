@@ -42,6 +42,7 @@ struct ImportProgress {
     size_t bytes = 0, total_bytes = 0;
     // One-based position in the input list.
     size_t first_failed_row = 0;
+    size_t blurry = 0;
     std::string first_error;
     ImportPhase phase = ImportPhase::Reading;
     bool stopped = false;

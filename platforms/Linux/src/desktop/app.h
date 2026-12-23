@@ -71,7 +71,7 @@ struct ViewState {
     std::shared_ptr<Image> search_photo;
     std::shared_ptr<const ImageSearchReport> photo_search;
     std::string search_photo_path;
-    uint32_t import_saved = 0, import_failed = 0, import_processed = 0, import_total = 0;
+    uint32_t import_saved = 0, import_failed = 0, import_blurry = 0, import_processed = 0, import_total = 0;
     std::string status = "Starting SDK...", camera, device = "/dev/video0", reference, data_directory, demo_features;
     char mode = 'D';
     uint64_t count = 0, filtered_count = 0;

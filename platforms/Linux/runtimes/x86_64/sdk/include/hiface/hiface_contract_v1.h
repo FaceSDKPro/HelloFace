@@ -116,6 +116,8 @@ enum {
     /* 新增记录将超过单库 50,000 条上限，整批未写入。 */
     HIFACE_STATUS_GALLERY_FULL = 20,
     HIFACE_STATUS_NOT_FOUND = 9,
+    /* 录入图片的最大脸清晰度不足，未提取特征。 */
+    HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY = 21,
     HIFACE_STATUS_IMAGE_NO_FACE = 11,
     HIFACE_STATUS_IMAGE_FACE_TOO_SMALL = 12,
     /* 平台已配置，但当前进程尚未成功导入授权；需导入厂商签名的离线许可证。 */
@@ -267,6 +269,8 @@ enum {
  *
  * 取值 <= 0 表示该项停用（不是「立即超时」）；引导采集就是把时限置 0 得到的。
  */
+#define HIFACE_DEFAULT_MIN_SHARPNESS 2.0f
+#define HIFACE_MAX_MIN_SHARPNESS 6.0f
 #define HIFACE_FLOW_DEFAULT_ACTION_TIMEOUT_MS 3000
 #define HIFACE_FLOW_DEFAULT_FACE_ACQUISITION_TIMEOUT_MS 10000
 #define HIFACE_FLOW_DEFAULT_FACE_LOST_TIMEOUT_MS 300
@@ -284,7 +288,7 @@ enum {
 #define HIFACE_VERIFICATION_SAMPLE_INTERVAL_MS 150
 
 /* 静默活体分数大于等于该阈值时通过，小于该阈值时拒绝。 */
-#define HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD 0.90f
+#define HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD 0.88f
 
 #define HIFACE_SEARCH_RGB_LIVENESS_MIN 0.80f
 #define HIFACE_SEARCH_RGB_LIVENESS_MAX 0.99f
@@ -304,6 +308,14 @@ enum {
     HIFACE_ACTION_NOD_HEAD = 1,
     HIFACE_ACTION_BLINK = 2,
     HIFACE_ACTION_MOUTH_OPEN = 3
+};
+
+/* 录入输出。仅取图无需特征模型，仅取特征不返回对齐图。 */
+typedef int32_t HiFaceCaptureOutputV1;
+enum {
+    HIFACE_CAPTURE_ALIGNED_ONLY = 1,
+    HIFACE_CAPTURE_FEATURE_ONLY = 2,
+    HIFACE_CAPTURE_BOTH = 3
 };
 
 typedef int32_t HiFaceFlowModeV1;
@@ -329,7 +341,9 @@ enum {
     HIFACE_STAGE_HOLD_STILL = 5,
     HIFACE_STAGE_FACE_FORWARD = 6,
     HIFACE_STAGE_FACE_UNSTABLE = 7,
-    HIFACE_STAGE_FACE_TOO_LARGE = 8
+    HIFACE_STAGE_FACE_TOO_LARGE = 8,
+    /* 引导录入本轮抓拍模糊，重新判断稳定性并倒计时。 */
+    HIFACE_STAGE_FACE_TOO_BLURRY = 9
 };
 
 /** 一次原子相机帧调用产生的 flow 事件；内部采样命令不跨 ABI。 */

@@ -32,6 +32,7 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.hiface.sdk.HiFaceSdk;
+import com.hiface.sdk.capture.FaceCaptureConfig;
 import com.hiface.sdk.common.FaceRequest;
 import com.hiface.sdk.demo.R;
 import com.hiface.sdk.demo.comparison.FacePhotoPicker;
@@ -190,30 +191,18 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
     }
 
     /**
-     * Extract an album candidate through the page-owned SDK, require exactly one detection, and show
-     * ReferenceConfirmation only for a successful sample. Extraction does not save the feature; the
-     * confirmation component owns that explicit action.
+     * Check only the largest face. A blurry target fails without selecting a smaller face.
+     * Save the reference only after the user confirms the selected crop.
      *
-     * 通过页面持有的 SDK 提取相册候选，要求检测结果恰有一张脸，且仅成功样本进入 ReferenceConfirmation；提取不保存特征，保存由确认组件明确执行。
+     * 只检查最大脸，模糊时拒绝本次录入，不改选小脸。用户确认裁剪图后才保存。
      */
     private void extractReference(Bitmap photo) {
         if (photoSdk == null) {
             photoSdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
         }
         referenceHint.setText(R.string.image_search_processing);
-        photoRequest = photoSdk.capture().facesFromBitmap(photo, true, result -> {
+        photoRequest = photoSdk.capture().captureImage(photo, FaceCaptureConfig.enrollment(), captured -> {
             photoRequest = null;
-            if (result.isFailure()) {
-                finishPhotoSelection(DemoErrorUi.messageFor(this, result.requireError()));
-                return;
-            }
-            var faces = result.requireValue();
-            // Count all detections before inspecting their individual extraction results.
-            if (faces.size() != 1) {
-                finishPhotoSelection(getString(R.string.enroll_single_photo));
-                return;
-            }
-            var captured = faces.get(0).getCapture();
             if (captured.isFailure()) {
                 finishPhotoSelection(DemoErrorUi.messageFor(this, captured.requireError()));
                 return;

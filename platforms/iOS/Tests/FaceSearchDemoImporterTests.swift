@@ -3,7 +3,7 @@ import Foundation
 enum FacePhotoStore { static func remove(faceIDs: [String]) async {} }
 
 struct HiFaceError: Error {
-    enum Code { case invalidArgument, processingFailed }
+    enum Code { case invalidArgument, processingFailed, imageFaceTooBlurry }
     let code: Code
     let message: String
 }
@@ -43,13 +43,25 @@ actor FaceSearchDatabase {
         writes.append(batch.map(\.faceID))
     }
 }
+struct FaceCaptureConfig {
+    enum Output { case featureOnly }
+    static func enrollment(output: Output) -> Self { Self() }
+}
+struct TestEnrollmentResult { let feature: String? }
 final class HiFaceSDK: Sendable {
     let extract: @Sendable () async -> Result<String, HiFaceError>
     init(extract: @escaping @Sendable () async -> Result<String, HiFaceError>) { self.extract = extract }
-    func extractFeature(from image: Int) async -> Result<String, HiFaceError> { await extract() }
+    func captureImage(_ image: Int, config: FaceCaptureConfig) async -> Result<TestEnrollmentResult, HiFaceError> {
+        if image == 255 { return .failure(HiFaceError(code: .imageFaceTooBlurry, message: "blur")) }
+        return await extract().map { TestEnrollmentResult(feature: $0) }
+    }
 }
+typealias HiFaceRGBAImage = Int
 enum StaticPhotoDecoder {
-    static func decode(data: Data) -> Result<Int, HiFaceError> { .success(0) }
+    static func decode(data: Data) -> Result<Int, HiFaceError> {
+        guard let byte = data.first else { return .failure(HiFaceError(code: .processingFailed, message: "decode")) }
+        return .success(Int(byte))
+    }
 }
 final class Counter: @unchecked Sendable {
     private let lock = NSLock()
@@ -60,6 +72,8 @@ final class Counter: @unchecked Sendable {
 @main struct FaceSearchDemoImporterTests {
     @MainActor static func main() async throws {
         try prepareResources()
+        try await blurryImageDoesNotEnterBatch()
+        try await failedDownloadsAndDecodesDoNotBlockLaterImages()
         try await stoppedExtractionSavesTail()
         try await stoppedDownloadIsNotFailure()
         try await stoppedBatchCommitIsNotDuplicated()
@@ -76,6 +90,33 @@ final class Counter: @unchecked Sendable {
         let features = (0..<10_000).map { ["faceId": "\($0)", "feature": "HF1:test", "group": "A", "tag": "", "updateTimeMillis": 0] as [String: Any] }
         try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "imageFormat": "url", "entryCount": images.count, "entries": images]).write(to: folder.appendingPathComponent("images_200.json"))
         try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "featureFormat": "HF1", "featureSpaceId": "test-space", "entryCount": 10_000, "entries": features]).write(to: folder.appendingPathComponent("features_10000.json"))
+    }
+    @MainActor static func blurryImageDoesNotEnterBatch() async throws {
+        // Tag the source by ID because downloads finish out of order.
+        let database = FaceSearchDatabase()
+        let sdk = HiFaceSDK { .success("HF1:test") }
+        let summary = try await FaceSearchDemoImporter.importImages(sdk: sdk, database: database,
+            control: FaceSearchImportControl(), downloadImage: { url in Data([url.hasSuffix("/0") ? 255 : 1]) },
+            progress: { _ in })
+        let writes = await database.writes
+        precondition(summary.imported == 199 && summary.failed == 1 && summary.blurry == 1)
+        precondition(Set(writes.joined()) == Set((1..<200).map(String.init)))
+    }
+    @MainActor static func failedDownloadsAndDecodesDoNotBlockLaterImages() async throws {
+        let database = FaceSearchDatabase()
+        var processed: [Int] = []
+        let summary = try await FaceSearchDemoImporter.importImages(
+            sdk: HiFaceSDK { .success("HF1:test") }, database: database, control: FaceSearchImportControl(),
+            downloadImage: { url in
+                if url.hasSuffix("/0") { throw URLError(.timedOut) }
+                if url.hasSuffix("/1") { return Data() }
+                return Data([url.hasSuffix("/2") ? 255 : 1])
+            }, progress: { processed.append($0.processed) })
+        let writes = await database.writes
+        precondition(summary.imported == 197 && summary.failed == 3 && summary.blurry == 1)
+        precondition(writes.map(\.count) == [100, 97])
+        precondition(Set(writes.joined()) == Set((3..<200).map(String.init)))
+        precondition(processed == Array(1...200))
     }
     @MainActor static func stoppedExtractionSavesTail() async throws {
         let control = FaceSearchImportControl(), count = Counter()

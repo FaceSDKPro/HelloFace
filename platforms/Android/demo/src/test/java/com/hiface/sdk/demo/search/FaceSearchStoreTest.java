@@ -6,6 +6,8 @@ import com.hiface.sdk.common.HiFaceResult;
 import com.hiface.sdk.search.FaceSearchDatabase;
 import com.hiface.sdk.search.FaceSearchEntry;
 import com.hiface.sdk.search.FaceSearchFeatureEntry;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.net.HttpURLConnection;
@@ -29,10 +31,94 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 public final class FaceSearchStoreTest {
+    @Test
+    public void imagePrefetchUsesFiveOrSixDownloadsBasedOnHeapLimit() {
+        long boundary = 256L * 1024 * 1024;
+        assertEquals(5, FaceSearchStore.imagePrefetchCount(boundary - 1));
+        assertEquals(6, FaceSearchStore.imagePrefetchCount(boundary));
+        assertEquals(6, FaceSearchStore.imagePrefetchCount(2 * boundary));
+    }
+
+    @Test
+    public void imageDownloadsHandlePartialReadsAndUnknownLength() throws Exception {
+        byte[] bytes = {1, 2, 3, 4};
+        for (int length : new int[]{-1, bytes.length}) {
+            ByteArrayInputStream input = new ByteArrayInputStream(bytes) {
+                @Override
+                public synchronized int read(byte[] target, int offset, int count) {
+                    return super.read(target, offset, Math.min(1, count));
+                }
+            };
+            assertArrayEquals(bytes, FaceSearchStore.readImage(input, length, new FaceSearchStore.Request<>()));
+        }
+    }
+
+    @Test
+    public void imageDownloadsRejectMismatchedLengths() {
+        byte[] bytes = {1, 2, 3};
+        for (int length : new int[]{2, 4}) {
+            assertThrows(IOException.class, () -> FaceSearchStore.readImage(
+                    new ByteArrayInputStream(bytes), length, new FaceSearchStore.Request<>()));
+        }
+    }
+
+    @Test
+    public void imageDownloadsEnforceFifteenMiBWithOrWithoutAContentLength() throws IOException {
+        int limit = 15 * 1024 * 1024;
+        byte[] bytes = new byte[limit + 1];
+        for (int length : new int[]{limit, -1}) {
+            assertEquals(limit, FaceSearchStore.readImage(new ByteArrayInputStream(bytes, 0, limit),
+                    length, new FaceSearchStore.Request<>()).length);
+        }
+        for (int length : new int[]{limit + 1, -1}) {
+            ByteArrayInputStream input = new ByteArrayInputStream(bytes);
+            IOException error = assertThrows(IOException.class, () -> FaceSearchStore.readImage(
+                    input, length, new FaceSearchStore.Request<>()));
+            assertEquals("Image exceeds 15 MiB", error.getMessage());
+            if (length > 0) assertEquals(bytes.length, input.available());
+        }
+    }
+
+    @Test
+    public void imageDownloadsStopWithOrWithoutAContentLength() {
+        FaceSearchStore.Request<?> request = new FaceSearchStore.Request<>();
+        request.stop();
+        byte[] bytes = {1, 2, 3};
+        for (int length : new int[]{-1, bytes.length}) {
+            ByteArrayInputStream input = new ByteArrayInputStream(bytes);
+            assertThrows(IOException.class, () -> FaceSearchStore.readImage(input, length, request));
+            assertEquals(bytes.length, input.available());
+        }
+    }
+
+    @Test
+    public void stoppingOnLastChunkSkipsTheNextNetworkRead() {
+        byte[] bytes = {1, 2, 3};
+        for (int length : new int[]{-1, bytes.length}) {
+            FaceSearchStore.Request<?> request = new FaceSearchStore.Request<>();
+            ByteArrayInputStream input = new ByteArrayInputStream(bytes) {
+                @Override
+                public synchronized int read(byte[] target, int offset, int count) {
+                    assertTrue("Unexpected extra chunk read", available() > 0);
+                    int read = super.read(target, offset, count);
+                    request.stop();
+                    return read;
+                }
+
+                @Override
+                public int read() {
+                    throw new AssertionError("Unexpected trailing read after stop");
+                }
+            };
+            assertThrows(IOException.class, () -> FaceSearchStore.readImage(input, length, request));
+        }
+    }
+
     @Test
     public void photoIdsUseBatchFolderOrProviderAndStripOnlyFinalExtension() throws Exception {
         assertEquals("研发部_张三.正面", FaceSearchStore.localPhotoId("", "研发部", "张三.正面.JPEG"));
@@ -259,7 +345,7 @@ public final class FaceSearchStoreTest {
         FaceSearchStore.Request<?> request = new FaceSearchStore.Request<>();
         request.stop();
         HiFaceResult<FaceSearchStore.ImportSummary> result = FaceSearchStore.finishImport(
-                db, request, batch, 100, 2, 139, 1000, true);
+                db, request, batch, 100, 2, 139, 1000, null);
         assertTrue(result.isSuccess());
         assertEquals(137, result.requireValue().imported);
         assertEquals(2, result.requireValue().failed);
@@ -267,6 +353,46 @@ public final class FaceSearchStoreTest {
         assertEquals(137, request.savedCount());
         assertTrue(batch.isEmpty());
         assertEquals(Collections.singletonList(37), writes);
+    }
+
+    @Test
+    public void completedImportCountsTheSavedTailAndFailedImagesOnce() {
+        FaceSearchStore.Request<?> request = new FaceSearchStore.Request<>();
+        List<FaceSearchFeatureEntry> batch = new ArrayList<>(Collections.singletonList(
+                new FaceSearchFeatureEntry("last", "HF1:test", 0, "", "image")));
+        List<Integer> writes = new ArrayList<>();
+        FaceSearchDatabase db = database((method, args) -> {
+            assertEquals("saveFeatures", method);
+            writes.add(((List<?>) args[0]).size());
+            return HiFaceResult.success(true);
+        });
+        HiFaceResult<FaceSearchStore.ImportSummary> result = FaceSearchStore.finishImport(
+                db, request, batch, 100, 2, 103, 103, null);
+        FaceSearchStore.ImportSummary summary = result.requireValue();
+        assertFalse(summary.stopped);
+        assertEquals(101, summary.imported);
+        assertEquals(2, summary.failed);
+        assertEquals(101, request.savedCount());
+        assertEquals(Collections.singletonList(1), writes);
+        assertTrue(batch.isEmpty());
+    }
+
+    @Test
+    public void cancellationAfterStopDiscardsThePendingBatch() {
+        FaceSearchStore.Request<?> request = new FaceSearchStore.Request<>();
+        request.postProgress(100, 200, 100, 0);
+        request.stop();
+        request.cancel();
+        List<FaceSearchFeatureEntry> batch = new ArrayList<>(Collections.singletonList(
+                new FaceSearchFeatureEntry("last", "HF1:test", 0, "", "image")));
+        FaceSearchDatabase db = database((method, args) -> {
+            throw new AssertionError("Cancelled import attempted " + method);
+        });
+        HiFaceResult<FaceSearchStore.ImportSummary> result = FaceSearchStore.finishImport(
+                db, request, batch, 100, 0, 101, 200, null);
+        assertTrue(result.isFailure());
+        assertEquals(HiFaceErrorCode.CLOSED, result.requireError().getCode());
+        assertEquals(100, request.savedCount());
     }
 
     @Test
@@ -278,7 +404,7 @@ public final class FaceSearchStoreTest {
                 new FaceSearchFeatureEntry("tail", "HF1:test", 0, "", "image")));
         FaceSearchDatabase db = database((method, args) -> HiFaceResult.failure(
                 new HiFaceError(HiFaceErrorCode.DATABASE_ERROR, "disk full", null)));
-        assertTrue(FaceSearchStore.finishImport(db, request, batch, 100, 1, 104, 1000, true).isFailure());
+        assertTrue(FaceSearchStore.finishImport(db, request, batch, 100, 1, 104, 1000, null).isFailure());
         assertEquals(100, request.savedCount());
         assertEquals(1, batch.size());
     }
@@ -288,7 +414,7 @@ public final class FaceSearchStoreTest {
         FaceSearchStore.Request<?> request = new FaceSearchStore.Request<>();
         request.stop();
         HiFaceResult<FaceSearchStore.ImportSummary> result = FaceSearchStore.finishImport(
-                null, request, new ArrayList<>(), 1000, 0, 1000, 1000, true);
+                null, request, new ArrayList<>(), 1000, 0, 1000, 1000, null);
         assertEquals(1000, result.requireValue().imported);
         assertFalse(result.requireValue().stopped);
     }

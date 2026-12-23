@@ -52,7 +52,67 @@ cmake --build build --target hiface_sdk_image_search
 
 ### 人脸录入与照片采集
 
-包含 `<hiface/hiface_result_envelope.h>`。相机引导录入、活体和验证统一通过 `hiface_session_face_flow_copy_result_with_media_v1` 返回同一结束采样的完整 JPEG。读取 `HiFaceFlowMediaV1.jpeg`、`jpeg_size`、`width` 和 `height`；由共享 Core 以质量 95 编码，等比缩小且不放大，宽高均不超过 720。无图或编码失败时为 NULL/0，特征和 333×333 对齐图继续按原结果返回。结果字节在停止或下一轮开始后仍有效，使用完调用 `hiface_flow_media_release_v1`；不落盘、不复用历史画面。静态照片可按需返回对齐图、特征或两者，不生成相机结束帧。
+包含 `<hiface/hiface_result_envelope.h>`。需要对齐图的相机引导录入、活体和验证可通过 `hiface_session_face_flow_copy_result_with_media_v1` 返回同一结束采样的完整 JPEG。读取 `HiFaceFlowMediaV1.jpeg`、`jpeg_size`、`width` 和 `height`；由共享 Core 以质量 95 编码，等比缩小且不放大，宽高均不超过 720。无图或编码失败时为 NULL/0，特征和 333×333 对齐图继续按原结果返回。结果字节在停止或下一轮开始后仍有效，使用完调用 `hiface_flow_media_release_v1`；不落盘、不复用历史画面。静态照片可按需返回对齐图、特征或两者，不生成相机结束帧。
+
+#### 人脸库和 1:1 基准录入
+
+用 `HIFACE_CAPTURE_ENROLLMENT_INIT` 初始化 `HiFaceCaptureConfigV1`。默认 `HIFACE_CAPTURE_BOTH` 同时返回对齐图和特征。`HIFACE_CAPTURE_ALIGNED_ONLY` 只取图，无需特征模型。`HIFACE_CAPTURE_FEATURE_ONLY` 只取特征，不返回对齐图或场景 JPEG。不请求的缓冲区传 `NULL, 0`。以下示例适合批量导入。
+
+```c
+HiFaceCaptureConfigV1 config = HIFACE_CAPTURE_ENROLLMENT_INIT;
+config.output = HIFACE_CAPTURE_FEATURE_ONLY;
+HiFaceCaptureQualityV1 quality = {0};
+float feature[HIFACE_FACE_FEATURE_DIMENSION];
+HiFaceStatus status = hiface_session_capture_image_v1(
+    session, rgba, rgba_size, width, height, &config, &quality,
+    feature, HIFACE_FACE_FEATURE_DIMENSION, NULL, 0);
+```
+
+`min_sharpness` 指定录入人脸所需的最低清晰度分数。**当人脸清晰度分数低于设定值时，SDK 会过滤该照片，不予录入。** 分数等于或高于设定值时，通过清晰度检查。
+
+默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时仅关闭清晰度检测，其他录入条件不变。仅提取特征时也应用相同的阈值。
+
+`quality` 包含框坐标、检测置信度和实际阈值。检测置信度和清晰度是两个独立指标。仅在 `has_sharpness` 为 1 时读取 `sharpness`，分数可以超过 `6`。
+
+评分会降低噪声和运动拖影对清晰度判断的干扰。评分过程不会改变头像或用于提取特征的图像。建议先用默认值 2，在目标设备上用清晰、失焦、运动模糊和暗光样本验证后再调整。
+
+- 图片只检查最大有效脸。只有 `HIFACE_STATUS_OK` 可以保存特征。`HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY` 时可读取质量信息，批量导入应累计模糊数并跳过本图，保留同 ID 的旧记录和头像。
+- 通用图片采集、特征提取、搜索、比对、活体和已有特征编码导入都不执行录入清晰度检查。
+
+**相机引导录入**
+
+以下示例同时请求对齐图和特征，使用已就绪的 `session`。`now_ms` 和后续相机帧的时间戳取自同一单调时钟，单位为毫秒。
+
+```c
+HiFaceCaptureConfigV1 enrollment = HIFACE_CAPTURE_ENROLLMENT_INIT;
+HiFaceFlowConfigV1 flow = {0};
+flow.struct_size = sizeof(flow);
+flow.api_version = HIFACE_C_API_VERSION_V1;
+flow.mode = HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE;
+flow.capture = enrollment;
+flow.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
+flow.frontal_hold_ms = HIFACE_CAPTURE_FRONTAL_HOLD_MS;
+HiFaceStatus started = hiface_session_face_flow_start_v1(session, &flow, now_ms);
+```
+
+- 只取图时将 `flow.mode` 改为 `HIFACE_FLOW_GUIDED_CAPTURE`，并将 `flow.capture.output` 设为 `HIFACE_CAPTURE_ALIGNED_ONLY`。只取特征时保留示例的模式，改用 `HIFACE_CAPTURE_FEATURE_ONLY`。
+- `flow.capture` 全为零时，SDK 根据模式选择输出，清晰度阈值仍为 2。要关闭评分，保留有效的 `output`，设置 `flow.capture.min_sharpness = 0`。
+- 示例显式设置了 `HIFACE_CAPTURE_FRONTAL_HOLD_MS`（700 ms）。直接调用 C 接口时，`frontal_hold_ms = 0` 会跳过保持时长，仍须通过稳定性检查。
+
+启动成功后持续调用 `hiface_session_process_camera_yuv420_v1`。默认要求一张合格人脸，SDK 在最近 500 ms 内至少收集 3 帧人脸框判断稳定性。检查 `out_event.kind` 和 `out_event.stage` 来更新界面。
+
+| 进度或结果 | 应用处理 |
+|---|---|
+| `HIFACE_STAGE_FACE_UNSTABLE` | 样本不足或人脸晃动，清除界面倒计时。 |
+| `HIFACE_STAGE_HOLD_STILL` | 按 `frontal_hold_ms` 显示倒计时。启用评分时，每轮仅在保持结束后对抓拍帧评分一次。 |
+| `HIFACE_STAGE_FACE_TOO_BLURRY` | 这是 `HIFACE_FLOW_EVENT_PROGRESS`。提示人脸模糊，清除界面倒计时，继续向同一请求送帧。SDK 从下一帧重新判断人脸、姿态和稳定性，再完整倒计时。本轮不提取特征，不复制结果。 |
+| `HIFACE_FLOW_EVENT_RESULT_AVAILABLE` | 复制结果并检查 `outcome`。仅在 `HIFACE_FLOW_OUTCOME_PASSED` 时读取 `HiFaceFlowResultV1.capture` 和所请求的输出。确认保存时不再评分。 |
+
+抓拍模糊后，SDK 会在 800 ms 内暂缓“人脸不稳定”和“请保持不动”两类提示。采样和倒计时照常进行。收到其他引导、结果或超时通知时，请立即更新界面。
+
+示例中采集时限为 0，持续模糊时会一直等待。无需重新启动流程或定时重试。退出时调用 `hiface_session_face_flow_stop_v1`。如果设置了 `final_capture_timeout_ms`，模糊不会延长该时限。
+
+#### 通用图片采集
 
 - `hiface_session_capture_rgba_v1` 采集最大人脸，按需返回对齐图、特征或两者。无人脸或人脸过小分别返回 `HIFACE_STATUS_IMAGE_NO_FACE` 或 `HIFACE_STATUS_IMAGE_FACE_TOO_SMALL`。
 - `hiface_session_capture_faces_rgba_v1` 采集多张脸。调用方提供容量 1–10，逐张读取状态，无人脸时成功返回 `count=0`。
@@ -64,8 +124,6 @@ C 接口通过采集模式和输出缓冲控制是否提取特征。静态图片
 - 只取对齐图时，静态图片提供预览缓冲，单脸传 `out_feature=NULL`、`out_feature_count=0`，多脸传 `out_features=NULL`。引导采集选择 `HIFACE_FLOW_GUIDED_CAPTURE`。
 
 照片采集使用方向已归正的连续 RGBA8888 像素，宽高均为 2–4096 像素，支持 999 × 999 等奇数尺寸，检测框使用原图坐标。人脸框的宽和高均需达到 100 像素。特征输出容量以 `HIFACE_FACE_FEATURE_DIMENSION` 个 `float` 为单位，预览容量以 `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` 字节为单位。只提取特征时传 `NULL/0`，SDK 会跳过预览生成。批量处理照片时，在启动阶段加载模型，复用 Session 和调用方的输出缓冲。
-
-严格单人录入可用多脸接口，容量设为 2。先检查整体状态，再要求 `count == 1` 且该条状态为 `OK`。`count == 2` 表示检测到至少两张脸，业务应拒绝。多脸接口的特征和预览缓冲均须按容量分配，即使最后只有一张有效人脸。允许合照选最大脸时可直接用 `hiface_session_capture_rgba_v1`。
 
 服务端应在解码前限制上传字节数和解码像素数。对同一份输入完成格式检查、EXIF 归正和解码。限制并发工作量，日志只记录请求标识与错误码，避免记录照片、路径、裁剪图或特征。处理此类数据的进程应禁用崩溃转储。SDK 不改变宿主进程的转储设置。
 
@@ -81,7 +139,7 @@ C 接口通过采集模式和输出缓冲控制是否提取特征。静态图片
 |---|---|---|
 | `action_count` | 0–4，录入必须为 0 | 动作数量，独立活体设 0 时仅执行静默活体。 |
 | `verification_threshold` | 建议 0.75–0.85，推荐 0.80（须显式填写） | 完成比对且低于门槛时返回身份不匹配。验证还须传入 `verification_reference` 与特征长度。 |
-| `rgb_liveness_threshold` | 0.80–0.99，默认 0.90，C 接口传 0 取默认值 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
+| `rgb_liveness_threshold` | 0.80–0.99，默认 0.88，C 接口传 0 取默认值 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
 | `action_timeout_ms` | 推荐 3,000 ms | 单个动作时限；小于等于 0 时停用该计时。 |
 | `face_acquisition_timeout_ms` | 推荐 10,000 ms | 首次取脸时限；小于等于 0 时停用该计时。 |
 | `face_lost_timeout_ms` | 推荐 300 ms，小于等于 0 时停用 | 已锁定的人脸离开画面的最长等待时间。 |
@@ -91,7 +149,7 @@ C 接口通过采集模式和输出缓冲控制是否提取特征。静态图片
 | `min_face_size_pixels` | 必须为有限值且大于 0，建议 100 px | 采集所需的最小人脸宽、高；最终动态验证仍可采样较小的人脸。必须显式填写。 |
 | `frontal_hold_ms` | 大于等于 0，建议 1,000 ms | 静默活体先保持正脸 400 ms，再按此时长均匀采集 7 帧。1:1 加静默活体且无动作时，计划采样跨度至少为 1,150 ms，最快在正脸合格后 1,550 ms 完成。 |
 
-示例使用已就绪的 `session`。`now_ms` 与后续送帧使用同一单调时钟，单位为毫秒。示例将 RGB 静默活体阈值设为 0.92。若保留 `rgb_liveness_threshold` 的初始值 0，则使用默认值 0.90。
+示例使用已就绪的 `session`。`now_ms` 与后续送帧使用同一单调时钟，单位为毫秒。示例将 RGB 静默活体阈值设为 0.92。若保留 `rgb_liveness_threshold` 的初始值 0，则使用默认值 0.88。
 
 ```c
 HiFaceFlowConfigV1 config = {0};
@@ -180,7 +238,7 @@ HiFaceStatus status = hiface_search_update_metadata_with_extra_v1(
 |---|---|---|
 | `multi_face` | 0 或 1，推荐 0 | 0 为单人搜索，只处理最大人脸；1 为多人搜索，按 `max_faces` 限制处理人数。 |
 | `need_liveness` | 0 或 1，单人推荐 1 | 1 开启 RGB 静默活体，0 关闭；多人搜索必须为 0。 |
-| `rgb_liveness_threshold` | 0.80–0.99，0 表示默认 0.90 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
+| `rgb_liveness_threshold` | 0.80–0.99，0 表示默认 0.88 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
 | `return_frame_jpeg` | 默认 `0` | 设为 `1` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
 | `threshold` | 必填，0.75–0.85（含端点），推荐 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
 | `max_faces` | 1–5，多人可从 3 开始 | 多人模式每帧处理上限。单人仅处理最大脸。 |

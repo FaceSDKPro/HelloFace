@@ -33,10 +33,10 @@ public final class FaceLivenessActivity extends BaseFaceFlowActivity {
         // To encrypt results independently of recording, call resultEncryption(sessionId, encryptionKey, site)
         // with a backend-issued session ID and key. The reserved site parameter accepts "reserved".
         config = FaceLivenessConfig.builder().actions(FaceFlowContract.actions(getIntent()))
-                // Standalone liveness always checks RGB, after any actions. The default is 0.90 (0.80–0.99 inclusive).
+                // Standalone liveness always checks RGB, after any actions. The default is 0.88 (0.80–0.99 inclusive).
                 //
-                // 独立活体始终执行静默检测，有动作时先完成动作。阈值默认 0.90，范围 0.80–0.99，含边界。
-                .rgbLivenessThreshold(0.90f)
+                // 独立活体始终执行静默检测，有动作时先完成动作。阈值默认 0.88，范围 0.80–0.99，含边界。
+                .rgbLivenessThreshold(0.88f)
                 .recordVideo(getIntent().getBooleanExtra(FaceFlowContract.RECORD_VIDEO, false))
                 .allowMultipleFaces(false).build();
         return config.getActionTimeoutMillis();

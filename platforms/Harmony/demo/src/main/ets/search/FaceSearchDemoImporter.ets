@@ -3,6 +3,8 @@ import { util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
+  FaceCaptureConfig,
+  FaceCaptureOutput,
   FaceSearchDatabase,
   FaceSearchFeatureEntry,
   FaceFeatureFormat,
@@ -80,6 +82,12 @@ interface DownloadedImage {
   bytes?: ArrayBuffer;
 }
 
+interface PreparedImage {
+  token: number;
+  entry: ImageJsonEntry;
+  rgba?: RgbaImage;
+}
+
 /**
  * Request token and download Promise retained until ordered importer consumption or cancellation.
  *
@@ -120,9 +128,12 @@ export class FaceSearchImportSummary {
   readonly failed: number;
   readonly stopped: boolean;
 
+  readonly blurry: number;
   readonly singlePhotoId: string;
 
-  constructor(imported: number, failed: number, stopped: boolean = false, singlePhotoId: string = '') {
+  constructor(imported: number, failed: number, stopped: boolean = false, singlePhotoId: string = '',
+    blurry: number = 0) {
+    this.blurry = blurry;
     this.singlePhotoId = singlePhotoId;
     this.imported = imported;
     this.failed = failed;
@@ -237,7 +248,7 @@ export class FaceSearchDemoImporter {
   private async savePhoto(uri: string, id: string): Promise<HiFaceResult<boolean>> {
     const image = await FacePhotoPicker.decodeUri(uri).catch((): undefined => undefined);
     if (image === undefined || this.stopRequested) return HiFaceResult.success(false);
-    const result = await this.sdk.capture().fromRgba(image, true);
+    const result = await this.sdk.capture().captureImage(image);
     if (result.isFailure()) {
       const error = result.requireError();
       if (error.code === HiFaceErrorCode.IMAGE_NO_FACE || error.code === HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) {
@@ -270,6 +281,7 @@ export class FaceSearchDemoImporter {
   async importPhotos(photos: string[], folder: string, progress: (value: FaceSearchImportProgress) => void):
     Promise<HiFaceResult<FaceSearchImportSummary>> {
     let saved = 0;
+    let blurry = 0;
     let processed = 0;
     let singlePhotoId = '';
     for (const uri of photos) {
@@ -278,8 +290,10 @@ export class FaceSearchDemoImporter {
       if (this.stopRequested) break;
       if (id.length > 0) {
         const write = await this.savePhoto(uri, id);
-        if (write.isFailure()) return this.failure(write.requireError());
-        if (write.requireValue()) {
+        if (write.isFailure()) {
+          if (write.requireError().code !== HiFaceErrorCode.IMAGE_FACE_TOO_BLURRY) return this.failure(write.requireError());
+          blurry++;
+        } else if (write.requireValue()) {
           saved++;
           if (photos.length === 1) singlePhotoId = id;
         } else if (this.stopRequested) break;
@@ -287,7 +301,7 @@ export class FaceSearchDemoImporter {
       processed++;
       progress(new FaceSearchImportProgress(processed, photos.length, saved, processed - saved));
     }
-    return HiFaceResult.success(new FaceSearchImportSummary(saved, processed - saved, processed < photos.length, singlePhotoId));
+    return HiFaceResult.success(new FaceSearchImportSummary(saved, processed - saved, processed < photos.length, singlePhotoId, blurry));
   }
 
   async importImages(progress: (value: FaceSearchImportProgress) => void):
@@ -297,6 +311,8 @@ export class FaceSearchDemoImporter {
       let processed: number = 0;
       let imported: number = 0;
       let failed: number = 0;
+      let blurry: number = 0;
+      const config = FaceCaptureConfig.enrollment(FaceCaptureOutput.FEATURE_ONLY);
       let batch: FaceSearchFeatureEntry[] = [];
       const pending: PendingDownload[] = [];
       let nextToken: number = 0;
@@ -309,25 +325,38 @@ export class FaceSearchDemoImporter {
           encoded = reader.next();
         }
       };
-      prefetch();
-      while (pending.length > 0) {
-        if (!this.isActive()) return this.cancelled();
-        if (this.stopRequested) break;
+      // Decode at most one image ahead. Only the consumer changes the queue, runs capture and writes batches.
+      //
+      // 最多提前解码一张。只有消费循环可以修改队列、录入和写库。
+      const prepareNext = async (): Promise<PreparedImage | undefined> => {
+        if (pending.length === 0 || !this.isActive() || this.stopRequested) return undefined;
         const tasks: Promise<DownloadedImage>[] = pending.map(
           (value: PendingDownload): Promise<DownloadedImage> => value.task);
         const downloaded: DownloadedImage | undefined = await Promise.race([...tasks, this.stopSignal]);
+        if (!this.isActive() || this.stopRequested || downloaded === undefined) return undefined;
+        const image: PreparedImage = { token: downloaded.token, entry: downloaded.entry };
+        if (downloaded.bytes !== undefined) {
+          try {
+            image.rgba = await FacePhotoPicker.decode(downloaded.bytes);
+          } catch (_) {
+            // Resolve failures too, even if a stop or database error discards this pending image.
+          }
+        }
+        return image;
+      };
+      prefetch();
+      let next = prepareNext();
+      while (pending.length > 0) {
+        const image = await next;
         if (!this.isActive()) return this.cancelled();
-        if (this.stopRequested || downloaded === undefined) break;
+        if (this.stopRequested || image === undefined) break;
         const completedIndex: number = pending.findIndex(
-          (value: PendingDownload): boolean => value.token === downloaded.token);
+          (value: PendingDownload): boolean => value.token === image.token);
         if (completedIndex < 0) throw new Error('Completed image download is not pending');
         pending.splice(completedIndex, 1);
-        // Consume in completion order and replenish before decoding, preventing a slow request from blocking
-        // later images.
-        //
-        // 按完成顺序消费，并在解码前补位，避免慢请求阻塞后续图片。
         prefetch();
-        if (downloaded.bytes === undefined) {
+        next = prepareNext();
+        if (image.rgba === undefined) {
           failed += 1;
           processed += 1;
           // Update after each image; report the final image only after its batch is saved to avoid duplicate
@@ -338,16 +367,16 @@ export class FaceSearchDemoImporter {
           continue;
         }
         try {
-          const rgba: RgbaImage = await FacePhotoPicker.decode(downloaded.bytes);
+          const rgba: RgbaImage = image.rgba;
+          const result = await this.sdk.capture().captureImage(rgba, config);
           if (!this.isActive()) return this.cancelled();
-          if (this.stopRequested) break;
-          const feature: HiFaceResult<string> = await this.sdk.capture().extractFeature(rgba);
-          if (!this.isActive()) return this.cancelled();
-          if (feature.isSuccess()) {
-            const value: ImageJsonEntry = downloaded.entry;
-            batch.push(new FaceSearchFeatureEntry(value.faceId, feature.requireValue(), value.updateTimeMillis,
+          const feature = result.isSuccess() ? result.requireValue().feature : undefined;
+          if (feature !== undefined) {
+            const value: ImageJsonEntry = image.entry;
+            batch.push(new FaceSearchFeatureEntry(value.faceId, feature, value.updateTimeMillis,
               value.tag ?? '', value.group ?? '', FaceFeatureFormat.FEATURE_SPACE_ID, value.extra ?? undefined));
           } else {
+            if (result.isFailure() && result.requireError().code === HiFaceErrorCode.IMAGE_FACE_TOO_BLURRY) blurry++;
             failed += 1;
           }
         } catch (_) {
@@ -375,7 +404,7 @@ export class FaceSearchDemoImporter {
       if (!this.stopRequested && processed !== IMAGE_COUNT) return this.invalid('Image JSON entry count is invalid');
       progress(new FaceSearchImportProgress(processed, IMAGE_COUNT, imported, failed));
       return HiFaceResult.success(new FaceSearchImportSummary(imported, failed,
-        this.stopRequested && processed < IMAGE_COUNT));
+        this.stopRequested && processed < IMAGE_COUNT, '', blurry));
     } catch (error) {
       return this.invalid(`Invalid bundled image JSON: ${error}`);
     } finally {

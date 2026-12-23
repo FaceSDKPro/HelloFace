@@ -30,7 +30,7 @@ struct FaceSearchEntry: Sendable {
     }
 }
 struct HiFaceError: Error {
-    enum Code { case notFound, internalError, databaseError, imageNoFace, imageFaceTooSmall }
+    enum Code { case notFound, internalError, databaseError, imageNoFace, imageFaceTooBlurry, imageFaceTooSmall }
     let code: Code
     let message: String
 }
@@ -79,6 +79,7 @@ final class DatabaseOpener: @unchecked Sendable {
     }
 }
 
+struct FaceCaptureConfig { static func enrollment() -> Self { Self() } }
 final class HiFaceSDK: @unchecked Sendable {
     @MainActor static var instances: [HiFaceSDK] = []
     static let opener = DatabaseOpener()
@@ -87,8 +88,8 @@ final class HiFaceSDK: @unchecked Sendable {
     @MainActor init() { Self.instances.append(self) }
     var isClosed: Bool { lock.withLock { closed } }
     static func openSearchDatabase() throws -> FaceSearchDatabase { try opener.open() }
-    func capture(_ image: HiFaceRGBAImage, includeFeature: Bool = false) async -> Result<TestPhotoCapture, HiFaceError> {
-        .success(TestPhotoCapture(feature: includeFeature ? "test-feature" : nil, alignedFace: image))
+    func captureImage(_ image: HiFaceRGBAImage, config: FaceCaptureConfig) async -> Result<TestPhotoCapture, HiFaceError> {
+        .success(TestPhotoCapture(feature: "test-feature", alignedFace: image))
     }
     func close() { lock.withLock { closed = true } }
 }
@@ -98,7 +99,7 @@ enum FacePhotoPicker {
     typealias Loader = @MainActor (FaceSearchImportControl) async -> LibraryPhoto?
 }
 enum FaceSearchDemoImportKind { case features, images, local; var title: String { "import" } }
-struct FaceSearchDemoImportSummary { let imported: Int; let failed: Int; var stopped = false }
+struct FaceSearchDemoImportSummary { let imported: Int; let failed: Int; var stopped = false; var blurry = 0 }
 struct FaceSearchDemoImportProgress { let processed: Int; let total: Int; let imported: Int; let failed: Int }
 @MainActor enum FaceSearchDemoImporter {
     static var pending: [CheckedContinuation<FaceSearchDemoImportSummary, Error>] = []

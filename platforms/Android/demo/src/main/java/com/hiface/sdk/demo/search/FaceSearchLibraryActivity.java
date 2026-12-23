@@ -309,6 +309,7 @@ public final class FaceSearchLibraryActivity extends AppCompatActivity {
             String message = getString(
                     summary.stopped ? R.string.search_ui_import_stopped : R.string.search_ui_import_done,
                     summary.imported, summary.failed);
+            if (summary.blurry > 0) message += "\n" + getString(R.string.capture_import_blurry, summary.blurry);
             if (exitAfterImport) {
                 dialog = SearchUi.dialog(this).setTitle(R.string.search_ui_import_saved_title)
                         .setMessage(message).setCancelable(false)

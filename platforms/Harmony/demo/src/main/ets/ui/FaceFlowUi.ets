@@ -40,6 +40,9 @@ export class FaceFlowUi {
       case FaceFlowStage.FACE_FORWARD:
         title = DemoL10n.text(capture ? "请摆正人脸" : "请正对屏幕");
         break;
+      case FaceFlowStage.FACE_TOO_BLURRY:
+        title = DemoL10n.text("人脸模糊，请保持稳定");
+        break;
       case FaceFlowStage.HOLD_STILL:
       case FaceFlowStage.FACE_UNSTABLE:
         title = DemoL10n.text(capture ? "请保持不动" : "请正对屏幕");

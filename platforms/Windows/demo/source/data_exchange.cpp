@@ -281,16 +281,19 @@ ImportProgress importImageDataset(Gallery& database, const std::filesystem::path
             if (callback && !callback(progress)) { progress.stopped = true; break; }
             std::optional<Person> person;
             const char* image_error = nullptr;
+            bool blurry = false;
             try {
                 auto feature = extract(entry.url); decodeFeature(feature);
                 person = Person{entry.id, entry.group, entry.tag, std::move(feature), entry.updated, entry.extra};
             } catch (const std::bad_alloc&) { throw; }
             catch (const SdkError& error) {
-                if (error.status != HIFACE_STATUS_IMAGE_NO_FACE && error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL &&
+                blurry = error.status == HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY;
+                if (!blurry && error.status != HIFACE_STATUS_IMAGE_NO_FACE && error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL &&
                     error.status != HIFACE_STATUS_INVALID_ARGUMENT && error.status != HIFACE_STATUS_UNSUPPORTED_FORMAT) throw;
-                image_error = uiText(u8"图片或人脸特征无效");
+                image_error = blurry ? uiText(u8"人脸模糊，请更换清晰照片") : uiText(u8"图片或人脸特征无效");
             } catch (const std::exception&) { image_error = uiText(u8"图片读取或提取失败"); }
             if (callback && !callback(progress)) { progress.stopped = true; break; }
+            if (blurry) ++progress.blurry;
             if (image_error) progress.failRow(progress.processed + 1, image_error);
             // Database errors escape: an inaccessible/corrupt library is not a bad image to skip.
             if (person) {

@@ -8807,19 +8807,19 @@
         }
       }
     },
-    "0.80–0.99，默认 0.90。数值越高，活体要求越严格。": {
+    "0.80–0.99，默认 0.88。数值越高，活体要求越严格。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "0.80–0.99. Default 0.90. A higher value is stricter."
+            "value": "0.80–0.99. Default 0.88. A higher value is stricter."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "0.80–0.99，默认 0.90。数值越高，活体要求越严格。"
+            "value": "0.80–0.99，默认 0.88。数值越高，活体要求越严格。"
           }
         }
       }
@@ -10673,6 +10673,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "人脸模型加载失败"
+          }
+        }
+      }
+    },
+    "人脸模糊，请保持稳定": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face is blurry. Hold still."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "人脸模糊，请保持稳定"
+          }
+        }
+      }
+    },
+    "人脸模糊，请更换清晰照片": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face is blurry. Choose a clearer photo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "人脸模糊，请更换清晰照片"
+          }
+        }
+      }
+    },
+    "，模糊图片 {0} 张": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", {0} blurry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "，模糊图片 {0} 张"
           }
         }
       }

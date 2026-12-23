@@ -17,15 +17,15 @@
 
 ## 人脸识别页的静默活体阈值
 
-[FaceLivenessActivity](../demo/src/main/java/com/hiface/sdk/demo/liveness/FaceLivenessActivity.java) 和 [FaceVerificationActivity](../demo/src/main/java/com/hiface/sdk/demo/verification/FaceVerificationActivity.java) 分别通过 `.rgbLivenessThreshold(0.90f)` 设置本次请求的阈值。1:1 的静默活体开关是 `enableSilentLiveness`。
+[FaceLivenessActivity](../demo/src/main/java/com/hiface/sdk/demo/liveness/FaceLivenessActivity.java) 和 [FaceVerificationActivity](../demo/src/main/java/com/hiface/sdk/demo/verification/FaceVerificationActivity.java) 分别通过 `.rgbLivenessThreshold(0.88f)` 设置本次请求的阈值。1:1 的静默活体开关是 `enableSilentLiveness`。
 
-Demo 使用 SDK 默认值 0.90，可在代码中改为 0.80–0.99，含边界。独立活体始终执行静默检测，1:1 仅在开启静默活体时检查。SDK 从 7 帧中各去掉一个最高分和最低分，其余 5 帧均分达到阈值即通过活体检测。1:1 还须满足身份相似度阈值（默认 0.80）。搜索页的 1:N 设置独立生效。
+Demo 使用 SDK 默认值 0.88，可在代码中改为 0.80–0.99，含边界。独立活体始终执行静默检测，1:1 仅在开启静默活体时检查。SDK 从 7 帧中各去掉一个最高分和最低分，其余 5 帧均分达到阈值即通过活体检测。1:1 还须满足身份相似度阈值（默认 0.80）。搜索页的 1:N 设置独立生效。
 
 要体验无动作的 1:1 静默活体，请关闭动作活体并保留静默活体。人脸尺寸、关键点和姿态合格后才开始 3 秒最终采样计时。持续保持正脸时，最早在 400 毫秒采集第 1 帧，约 1.55 秒采齐 7 帧。调整分数阈值不会延长采样时间。
 
 ## 1:1 参考录入
 
-在人脸识别页选择有序动作与 1:1 静默活体开关后再进入相机。左右滑动已录入人员的头像列表，点击 Face ID 直接验证。独立活体始终执行静默检测，可叠加动作。验证与活体结果返回本页展示，不再弹出结果对话框。新录入的 Face ID 排在最前面，更新同一 ID 的头像会保留原位置。确认采集后保存私有头像，参考记录缺少头像时显示占位图。点击「相册添加」直接打开系统相册，点击「相机录入」进入引导采集。所选照片须恰好检测到一张人脸。两种方式共用确认框，核对对齐头像并确认 Face ID 后才保存。
+在人脸识别页选择有序动作与 1:1 静默活体开关后再进入相机。左右滑动已录入人员的头像列表，点击 Face ID 直接验证。独立活体始终执行静默检测，可叠加动作。验证与活体结果返回本页展示，不再弹出结果对话框。新录入的 Face ID 排在最前面，更新同一 ID 的头像会保留原位置。确认采集后保存私有头像，参考记录缺少头像时显示占位图。点击「相册添加」直接打开系统相册，点击「相机录入」进入引导采集。合照选取最大脸，请核对头像。两种方式共用确认框，核对对齐头像并确认 Face ID 后才保存。
 
 [FaceRecognitionActivity](../demo/src/main/java/com/hiface/sdk/demo/recognition/FaceRecognitionActivity.java) 打开相册并调用 SDK 提取照片中的人脸。[CameraFlowActivity](../demo/src/main/java/com/hiface/sdk/demo/camera/CameraFlowActivity.java) 检查相机是否就绪，并在页面停止时取消请求。两种参考录入方式都通过 [ReferenceConfirmation](../demo/src/main/java/com/hiface/sdk/demo/verification/ReferenceConfirmation.java) 保存特征，并尝试保存对齐头像。
 
@@ -49,6 +49,8 @@ Demo 使用 SDK 默认值 0.90，可在代码中改为 0.80–0.99，含边界�
 
 `features_10000.json` 提供 1 万条离线特征；`images_200.json` 提供 200 张网络图片的地址。它们不进入 SDK AAR。
 
+Demo 录入本地和网络图片时，统一校正方向，仅在最长边超过 1080 像素时等比缩小。宽或高为奇数时，裁去最右一列或最下一行，保留其余像素的细节。默认使用 `minSharpness = 2`，低于该分数的照片会被过滤。下载失败的图片未参与评分，不计入模糊过滤数。
+
 从 `FaceSearchLibraryActivity` 的人脸库菜单进入，`importFeatureDemo` 和 `importImageDemo` 分别导入特征和网络图片。内置样例省略了 `extra`。自定义清单中，`entries` 的每条记录都可添加工号 `"extra": "staff-001"` 或昵称 `"extra": "小林"`。
 
 同时导入工号和昵称时，将 JSON 字符串中的双引号转义，例如 `"extra": "{\"staffId\":\"staff-001\",\"nickname\":\"小林\"}"`。长度按解析清单后得到的 `extra` 字符串计算，最多 1024 个 UTF-8 字节，不得含 NUL。此例占 43 字节。
@@ -63,7 +65,7 @@ Demo 使用 SDK 默认值 0.90，可在代码中改为 0.80–0.99，含边界�
 
 1. **导入本地人脸图** 可单选或多选，每次最多 100 张。Demo 在设备上逐张处理，提取最大人脸并保存头像，跳过无法读取或未检测到人脸的图片。
 2. **导入人脸特征编码** 离线导入 1 万条内置演示特征。
-3. **导入网络人脸图** 确认后下载 200 张图片，在设备上提取特征。每成功提取 100 条保存一次，最后不足 100 条也会保存。
+3. **导入网络人脸图** 确认后下载 200 张图片。Demo 最多并发预取 6 张图片，应用堆上限低于 256 MiB 时降为 5 张。单张下载上限为 15 MiB。录入逐张进行，最多提前解码下一张。默认跳过人脸清晰度分数低于 `2` 的照片，继续处理下一张。每累计 100 条成功结果保存一次，最后不足 100 条也会保存。
 
 本地图片的 Face ID 使用“文件夹名_去掉最后一个扩展名的文件名”。例如，`研发部/张三.正面.jpg` 生成 `研发部_张三.正面`。Android 能读取照片所在的文件夹时会自动使用它，手动填写的文件夹名优先。没有文件夹名时只用去掉扩展名的文件名。不同目录的同名照片请分批导入并填写不同的文件夹名。
 

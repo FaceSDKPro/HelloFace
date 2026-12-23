@@ -671,6 +671,39 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_capture_rgba_v1(
         uint8_t* out_preview_rgba, size_t out_preview_size);
 
 /**
+ * 图片和相机录入共用配置。HIFACE_CAPTURE_ENROLLMENT_INIT 默认同时返回对齐图和特征，阈值为 2。
+ * min_sharpness 指定录入人脸所需的最低清晰度分数，须为 [0, 6] 内的有限数。阈值越高，要求越严格。
+ * 分数低于设定值时，SDK 会过滤该照片，不予录入。分数等于或高于设定值时通过清晰度检查。
+ * 关闭评分时保留有效的 output，将 min_sharpness 设为 0。只取特征时也遵循同一阈值。
+ */
+typedef struct HiFaceCaptureConfigV1 {
+    HiFaceCaptureOutputV1 output;
+    float min_sharpness;
+} HiFaceCaptureConfigV1;
+#define HIFACE_CAPTURE_ENROLLMENT_INIT { HIFACE_CAPTURE_BOTH, HIFACE_DEFAULT_MIN_SHARPNESS }
+
+/** 最大脸左上角和宽高使用旋转后、未镜像的像素坐标。confidence 是检测置信度。
+ * has_sharpness 为 1 才能读取 sharpness。分数已考虑噪声和方向性模糊，可以大于 6。 */
+typedef struct HiFaceCaptureQualityV1 {
+    float x, y, width, height;
+    float confidence, sharpness, min_sharpness;
+    uint32_t has_sharpness;
+} HiFaceCaptureQualityV1;
+
+/**
+ * 图片录入只检查面积最大的有效人脸。config 传 NULL 使用 HIFACE_CAPTURE_ENROLLMENT_INIT。
+ * 缓冲区须与 output 一致，大小同 hiface_session_capture_rgba_v1。未请求的输出传 NULL 和 0。
+ * out_quality 可空。成功或 HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY 时可读取目标质量。
+ * 最大脸模糊时不改选其他人，也不交付图像或特征。批量导入应跳过此图并保留同 ID 的原记录。
+ */
+HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_capture_image_v1(
+        HiFaceSessionHandle session,
+        const uint8_t* rgba, size_t rgba_size, int32_t width, int32_t height,
+        const HiFaceCaptureConfigV1* config, HiFaceCaptureQualityV1* out_quality,
+        float* out_feature, size_t out_feature_count,
+        uint8_t* out_preview_rgba, size_t out_preview_size);
+
+/**
  * Detect once and capture up to capacity faces from a static RGBA image, largest first.
  * capacity must be 1..HIFACE_MAX_FACES. No faces is OK with out_count=0.
  * out_faces, out_face_statuses and out_features hold capacity, capacity and
@@ -716,8 +749,9 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_align_preview_v1(
  * ----------------------------------------------------------------------- */
 
 /**
- * mode 为 HIFACE_FLOW_GUIDED_CAPTURE 时返回对齐图，不提取人脸特征。
- * HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE 还会从采集的照片中提取人脸特征。
+ * mode 和 capture.output 必须匹配。HIFACE_FLOW_GUIDED_CAPTURE 只返回对齐图。
+ * HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE 可选 HIFACE_CAPTURE_BOTH 或 HIFACE_CAPTURE_FEATURE_ONLY。
+ * 仅取特征时不提供对齐图或整帧 JPEG。
  * 复制结果时，若 flags 包含 HIFACE_FLOW_RESULT_HAS_FEATURE，可调用 hiface_feature_encode_text_v1
  * 将 out_feature 中的浮点特征转为人脸特征编码。
  * 独立 RGB 活体无需特征模型，1:1 验证需要参考特征。
@@ -738,11 +772,14 @@ typedef struct HiFaceFlowConfigV1 {
     int64_t face_acquisition_timeout_ms;
     int64_t face_lost_timeout_ms;
     uint32_t multiple_faces_allowed;
-    /* 独立活体和启用静默活体的 1:1 共用。0 取默认 0.90，否则须在 [0.80, 0.99] 内。
+    /* 独立活体和启用静默活体的 1:1 共用。0 取默认 0.88，否则须在 [0.80, 0.99] 内。
      * 七帧去极值均分达到该值即通过活体检测。设置阈值不改变 mode。 */
     float rgb_liveness_threshold;
     int64_t multiple_faces_timeout_ms;
+    /* 引导录入通常设为 0。显式设置最终阶段时限后，抓拍模糊不会延长该时限。 */
     int64_t final_capture_timeout_ms;
+    /* 引导录入建议显式赋 HIFACE_CAPTURE_FRONTAL_HOLD_MS（700 ms）。
+     * 0 跳过保持时长，仍需先通过稳定性检查。 */
     int64_t frontal_hold_ms;
     /* 必须 > 0；动态验证最终阶段低于该值仍可采样。 */
     float min_face_size_pixels;
@@ -751,12 +788,15 @@ typedef struct HiFaceFlowConfigV1 {
     /* FaceVerification/FaceAuthentication only. Borrowed for start() and securely copied. */
     const float* verification_reference;
     size_t verification_reference_count;
+    /* 仅引导录入使用。capture 两个字段均为 0 时按 mode 选择输出，仍使用默认阈值 2。
+     * 若要关闭评分，请显式指定与 mode 匹配的 output，并将 min_sharpness 设为 0。 */
+    HiFaceCaptureConfigV1 capture;
 } HiFaceFlowConfigV1;
 
 #if UINTPTR_MAX == UINT64_MAX
-#  define HIFACE_FLOW_CONFIG_V1_MIN_SIZE 112u
+#  define HIFACE_FLOW_CONFIG_V1_MIN_SIZE 120u
 #else
-#  define HIFACE_FLOW_CONFIG_V1_MIN_SIZE 104u
+#  define HIFACE_FLOW_CONFIG_V1_MIN_SIZE 112u
 #endif
 
 /**
@@ -787,9 +827,11 @@ typedef struct HiFaceFlowResultV1 {
     float similarity;
     uint32_t preview_rgba_bytes;
     uint32_t feature_count;
+    /* 仅引导录入成功时有效，和图片录入使用同一评分口径。 */
+    HiFaceCaptureQualityV1 capture;
 } HiFaceFlowResultV1;
 
-#define HIFACE_FLOW_RESULT_V1_MIN_SIZE 32u
+#define HIFACE_FLOW_RESULT_V1_MIN_SIZE 64u
 
 /**
  * 开始一次流程；成功的重复调用会重置状态机，失败则保留原流程。
@@ -806,6 +848,12 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_face_flow_start_v1(
  * 唯一的实时 YUV 相机入口。在同一次 session 锁内完成检测，并在 flow 活跃时继续完成状态
  * 推进、本帧所需的静默活体、特征比对或抓拍。返回值只描述帧/检测；检测成功后发生的 flow
  * 技术错误通过 out_event 的 ERROR 事件返回，因此检测结果不会被一并丢弃。
+ *
+ * 引导录入只在稳定保持结束的抓拍帧评分一次。HIFACE_FLOW_EVENT_PROGRESS 中的
+ * HIFACE_STAGE_FACE_TOO_BLURRY 表示本轮抓拍已丢弃。复位界面倒计时，继续向同一请求送帧。
+ * SDK 会重新检查人脸、姿态、稳定性和完整保持时长。此时不要重新 start 或复制结果。
+ * 800 ms 内暂缓 FACE_UNSTABLE 和 HOLD_STILL 提示。采样、计时、其他引导及终态照常处理。
+ * 收到 HIFACE_FLOW_EVENT_RESULT_AVAILABLE 后再复制结果。退出时调用 hiface_session_face_flow_stop_v1。
  *
  * out_result 的容量不足时返回 RESOURCE_EXHAUSTED 且不会推进 flow，避免调用方收到失败
  * 返回却已经改变业务状态。
@@ -940,7 +988,7 @@ typedef struct HiFaceSearchCameraConfigV1 {
     uint32_t timeout_ms; /* 1000..3000; default 3000 */
     const char* group; /* null/empty = unrestricted, otherwise exact */
     const char* tag;
-    float rgb_liveness_threshold; /* 0 = default 0.90, otherwise [0.80, 0.99]. Only used with need_liveness. */
+    float rgb_liveness_threshold; /* 0 = default 0.88, otherwise [0.80, 0.99]. Only used with need_liveness. */
     uint32_t return_frame_jpeg; /* 0 = no scene (default), 1 = permit explicit terminal frame/JPEG copy */
 } HiFaceSearchCameraConfigV1;
 typedef struct HiFaceSearchCameraFaceV1 {

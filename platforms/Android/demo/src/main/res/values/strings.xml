@@ -129,7 +129,7 @@
     <string name="search_ui_move_back">Move back a little</string>
     <string name="search_ui_large_hint">Face too close. Move back.</string>
     <string name="search_ui_rgb_label">RGB liveness threshold</string>
-    <string name="search_ui_rgb_help">0.80–0.99. Default 0.90. A higher value is stricter.</string>
+    <string name="search_ui_rgb_help">0.80–0.99. Default 0.88. A higher value is stricter.</string>
     <string name="search_ui_rgb_error">Enter a value from 0.80 to 0.99.</string>
     <string name="search_ui_move_closer">Move closer</string>
     <string name="search_ui_size_hint">Face too small. Move closer.</string>
@@ -317,7 +317,6 @@
     <string name="recognition_canceled">Detection canceled</string>
     <string name="recognition_result_frame">Final camera frame</string>
     <string name="recognition_invalid_options">Invalid detection options. Return and select them again.</string>
-    <string name="enroll_single_photo">Choose a photo with exactly one face.</string>
     <string name="recognition_video_save_failed">Could not save the video.</string>
     <string name="recognition_video_saved_prompt">Video recorded. Choose an action.</string>
     <string name="recognition_video_preview">Preview</string>
@@ -327,4 +326,6 @@
     <string name="recognition_video_share_failed">Could not share the video.</string>
     <string name="recognition_video_preview_failed">Could not play the video.</string>
     <string name="detection_shutter">Take photo</string>
+    <string name="capture_status_blurry">Face is blurry. Hold still.</string>
+    <string name="capture_import_blurry">Blurry photos %1$d</string>
 </resources>

@@ -136,11 +136,9 @@ void runSelfTest() {
         update.paused = true;
         require(bestSearchScoreCaption(update, true).empty(), "Paused search must clear diagnostic captions");
         require(searchStatusText(update).find(u8"暂停") != std::string::npos, "Paused search must not claim continued recognition");
-        EnrollmentDraft::requireSingleFace(1);
-        for (size_t count : {size_t{0}, size_t{2}, size_t{10}}) {
-            bool rejected = false; try { EnrollmentDraft::requireSingleFace(count); } catch (const std::exception&) { rejected = true; }
-            require(rejected, "Photo enrollment must reject zero or multiple faces");
-        }
+        const auto capture = flowConfig(FlowOptions{});
+        require(capture.capture.output == HIFACE_CAPTURE_BOTH && capture.capture.min_sharpness == 2,
+                "Default enrollment must check sharpness and request both outputs");
     }
     TemporaryDirectory temporary;
     const auto database = temporary.path / std::filesystem::u8path("人脸库.db");

@@ -733,7 +733,7 @@ void App::run() {
                             const auto progress = importImageDataset(gallery, task.files.at(0), [&](const std::string& url) {
                                 const auto encoded = downloadImage(url, current);
                                 if (!current()) throw std::runtime_error("Image import cancelled");
-                                return encodeFeature(ensure().capture(readImageBytes(encoded)));
+                                return encodeFeature(ensure().captureEnrollmentFeature(readImageBytes(encoded)));
                             }, report_import, imported_person);
                             refresh();
                             state.update.message = std::string(importTitle(progress, false)) + " | " + importCounts(progress);
@@ -753,10 +753,12 @@ void App::run() {
                                     id = localPhotoId(path);
                                     EnrollmentDraft::validateMetadata(id, "", "");
                                     const auto image = readImage(path, true, 1080);
-                                    capture = ensure().captureWithPreview(image);
+                                    capture = ensure().captureEnrollmentImage(image);
                                 } catch (const SdkError& error) {
                                     if (error.status != HIFACE_STATUS_IMAGE_NO_FACE &&
-                                        error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) throw;
+                                        error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL &&
+                                        error.status != HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY) throw;
+                                    if (error.status == HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY) ++progress.blurry;
                                     progress.failRow(++progress.processed, error.what());
                                     continue;
                                 } catch (const std::runtime_error& error) {

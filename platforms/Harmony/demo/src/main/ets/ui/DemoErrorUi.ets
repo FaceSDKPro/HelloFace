@@ -19,6 +19,7 @@ export class DemoErrorUi {
     if (error.code === HiFaceErrorCode.INVALID_ARGUMENT) return DemoL10n.text("输入无效");
     if (error.code === HiFaceErrorCode.UNSUPPORTED_FORMAT) return DemoL10n.text("图片或视频帧格式不支持");
     if (error.code === HiFaceErrorCode.IMAGE_NO_FACE) return DemoL10n.text("未检测到人脸");
+    if (error.code === HiFaceErrorCode.IMAGE_FACE_TOO_BLURRY) return DemoL10n.text("人脸模糊，请更换清晰照片");
     if (error.code === HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) return DemoL10n.text("人脸过小");
     if (error.code === HiFaceErrorCode.PROCESSING_FAILED) return DemoL10n.text("处理失败，请重试");
     if (error.code === HiFaceErrorCode.RESOURCE_EXHAUSTED) return DemoL10n.text("内存或存储空间不足");

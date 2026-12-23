@@ -1,6 +1,6 @@
 [English](API.md) | **简体中文**
 
-# HiFace iOS 0.8.52 SDK API 指南
+# HiFace iOS 0.8.60 SDK API 指南
 
 ## 快速开始
 
@@ -75,22 +75,49 @@ struct ContentView: View {
 | `await sdk.extractFeature(from: image)` | 提取最大人脸的特征，无人脸返回 `.imageNoFace`，人脸宽或高不足 100 像素返回 `.imageFaceTooSmall`。 |
 | `await sdk.capture(image, includeFeature: false)` | 返回最大人脸的对齐图 `alignedFace`。只取图时 `feature` 为 `nil`。 |
 | `await sdk.captureFaces(image, includeFeature: false)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
-| `sdk.startCameraCapture(includeFeature: true, callbacks: callbacks)` | 引导用户采集人脸，通过回调交付结果。 |
+| `await sdk.captureImage(image, config: config)` | 图片录入，选取面积最大的有效人脸，返回 `FaceCaptureResult`。 |
+| `sdk.startCameraCapture(config: config, callbacks: callbacks)` | 相机引导录入，持续提交帧，成功后通过回调取得结果。 |
 
-`includeFeature` 控制是否从照片中提取人脸特征编码。`capture` 和使用 `FaceCaptureCallbacks` 的 `startCameraCapture` 成功时均返回包含对齐图的 `FaceCaptureResult`。
+人脸库和 1:1 基准录入共用 `FaceCaptureConfig.enrollment()`。默认 `.both` 同时返回 333×333 对齐图和人脸特征编码。`.alignedOnly` 只取图，无需特征模型。`.featureOnly` 只取特征，不返回对齐图或相机整帧 JPEG。批量只取特征可用 `FaceCaptureConfig.enrollment(output: .featureOnly)`。
 
-- `true` 提取人脸特征编码，通过 `FaceCaptureResult.feature` 读取。
-- `false`（默认）不提取编码，`feature` 为 `nil`，`alignedFace` 仍提供对齐图。
+`minSharpness` 指定录入人脸所需的最低清晰度分数。**当人脸清晰度分数低于设定值时，SDK 会过滤该照片，不予录入。** 分数等于或高于设定值时，通过清晰度检查。
 
-使用通用回调 `FaceFlowCallbacks` 时，从 `FaceFlowResult.feature` 读取编码。
+默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时仅关闭清晰度检测，其他录入条件不变。
 
-相机录入回调的 `FaceCaptureResult` 同时提供 `frameJPEG`、`frameWidth` 和 `frameHeight`。
-JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等比缩小且宽高均不超过 720。
-静态图片入口、无有效帧或编码失败时 JPEG 为 `nil`，宽高为 0；有效特征与对齐图仍可使用。SDK 不落盘或缓存历史画面。
+自定义阈值示例为 `try FaceCaptureConfig(output: .both, minSharpness: 2.5)`。
+
+录入结果的 `quality` 包含目标框、检测置信度、实际阈值和清晰度分数。检测置信度和清晰度是两个独立指标。清晰度分数可以超过 `6`。关闭清晰度检测时，分数为空。`.featureOnly` 同样默认检查清晰度。
+
+评分会降低噪声和运动拖影对清晰度判断的干扰。评分过程不会改变头像或用于提取特征的图像。建议先用默认值 2，在目标设备上用清晰、失焦、运动模糊和暗光样本验证后再调整。
+
+- 图片只检查最大脸，模糊时返回 `.imageFaceTooBlurry`（1204），不切换到其他人。本地和网络批量导入都应跳过该图、累计模糊数并继续，保留同 ID 的旧记录和头像。
+- 普通图片采集、特征提取、搜索、比对和活体沿用原规则。导入已有的人脸特征编码不检查清晰度。
 
 照片调用前先处理图像方向。每个 SDK 的静态队列可同时处理一个任务，另有四个等待名额。批量处理时逐张提交。照片接口无需相机权限，无活体判定。
 
-`HiFaceRGBAImage(rgba:width:height:)` 接受连续 RGBA8888，字节数须等于 `width * height * 4`，构造时固定像素快照；也可直接传 `CGImage`。展示对齐图用 `alignedFace?.makeCGImage()`。严格单人录入须检查 `captureFaces` 恰好一条且该条 `capture` 成功，最大脸接口不会拒绝多人照片。
+**相机录入的进度与取消**
+
+在 `onProgress` 中读取 `progress.stage`。默认要求画面中只有一张合格人脸。尺寸和姿态合格后，SDK 用最近 500 ms 内至少 3 帧的人脸框判断稳定性。样本足够即可判断，无需固定等待 500 ms。
+
+| 阶段 | 界面与送帧处理 |
+|---|---|
+| `.faceUnstable` | 样本不足或人脸晃动。提示保持稳定，清除界面倒计时。 |
+| `.holdStill` | 人脸稳定，开始显示 700 ms 倒计时并继续送帧。期间失去稳定性会重新计时。 |
+| `.faceTooBlurry` | 本轮抓拍未达阈值。提示“人脸模糊，请保持稳定”，清除倒计时并继续向原请求送帧。SDK 从下一帧重新检查人脸、姿态和稳定性，达标后重新开始完整倒计时。 |
+
+抓拍模糊后，SDK 会在 800 ms 内暂缓“人脸不稳定”和“请保持不动”两类提示。采样和倒计时照常进行。收到其他引导、结果或超时通知时，请立即更新界面。
+
+启用清晰度检查时，每轮仅在倒计时结束后对抓拍帧评分一次。预览和倒计时期间不评分。模糊只触发进度回调，本轮不提取特征、不交付结果。无需再次调用 `startCameraCapture` 或定时重试。收到 `onResult` 后再展示确认界面，确认时直接保存本次结果。
+
+引导录入默认没有超时或次数上限。持续模糊时可提示用户改善光线或检查对焦。用户退出时调用 `request.cancel()`，相机资源由应用释放。
+
+相机可使用 `FaceCaptureCallbacks` 或 `FaceFlowCallbacks`。两个回调的结果都包含 `quality`。
+
+相机录入回调的 `FaceCaptureResult` 同时提供 `frameJPEG`、`frameWidth` 和 `frameHeight`。
+JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等比缩小且宽高均不超过 720。
+仅取特征、静态图片入口、无有效帧或编码失败时 JPEG 为 `nil`，宽高为 0；有效特征与对齐图仍可使用。SDK 不落盘或缓存历史画面。
+
+`HiFaceRGBAImage(rgba:width:height:)` 接受连续 RGBA8888，字节数须等于 `width * height * 4`，构造时固定像素快照；也可直接传 `CGImage`。展示对齐图用 `alignedFace?.makeCGImage()`。
 
 ### 活体与 1:1 验证
 
@@ -102,7 +129,7 @@ JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等�
 |---|---|---|
 | `referenceFeature` | 1:1 验证必填 | 传入已录入的人脸特征。 |
 | `threshold` | 建议 0.75–0.85，默认 0.80 | 1:1 相似度门槛。低于门槛时，完成比对的流程返回身份不匹配。 |
-| `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
+| `rgbLivenessThreshold` | 0.80–0.99，默认 0.88 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
 | `actions` | 0–4 步，默认空 | 活体接口空动作时执行静默活体。 |
 | `requiresSilentLiveness` | 布尔值，1:1 验证默认关闭 | 开启后还要求静默活体通过。 |
 | `allowsMultipleFaces` | 布尔值，默认关闭 | 控制流程是否允许画面中出现多人。 |
@@ -115,7 +142,7 @@ JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等�
 
 独立活体和 1:1 验证分别设置 RGB 静默活体阈值。7 帧去掉最高分和最低分后，其余 5 帧的平均分达到阈值即通过活体检测。1:1 的身份相似度阈值、相机搜索阈值及红外阈值独立设置。
 
-以下示例将两种流程的活体阈值都设为 0.92，保持 1:1 相似度阈值为 0.80。省略 `rgbLivenessThreshold` 时使用默认值 0.90。
+以下示例将两种流程的活体阈值都设为 0.92，保持 1:1 相似度阈值为 0.80。省略 `rgbLivenessThreshold` 时使用默认值 0.88。
 
 ```swift
 let live = try FaceLivenessConfiguration(rgbLivenessThreshold: 0.92)
@@ -182,7 +209,7 @@ try await database.updateMetadata(faceID: "face-001", extra: "staff-001")
 |---|---|---|
 | `mode` | `.singleFace` / `.multiFace`，默认 `.singleFace` | 单人模式只处理最大人脸；多人模式按 `maxFacesPerFrame` 限制处理人数。 |
 | `needsLiveness` | `true` / `false`；单人默认 `true`，多人默认 `false` | 是否开启 RGB 静默活体；多人模式不能设为 `true`。 |
-| `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
+| `rgbLivenessThreshold` | 0.80–0.99，默认 0.88 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
 | `returnFrameJPEG` | 默认 `false` | 设为 `true` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
 | `threshold` | 0.75–0.85（含端点），默认 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
 | `searchIntervalMilliseconds` | 200–5,000 ms，默认 200 ms | 仅匹配成功后等待，期间继续检测人脸。低于 200（含 0）按 200 处理，高于 5,000 按 5,000 处理。 |

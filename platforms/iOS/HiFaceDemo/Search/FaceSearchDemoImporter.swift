@@ -21,6 +21,7 @@ struct FaceSearchDemoImportSummary: Sendable {
     let imported: Int
     let failed: Int
     var stopped: Bool = false
+    var blurry: Int = 0
 }
 
 /// Import progress separating processed inputs from successfully committed entries and failed inputs.
@@ -113,68 +114,57 @@ enum FaceSearchDemoImporter {
         }
         var processed = 0
         var imported = 0
-        var failed = 0
+        var failed = 0, blurry = 0
         var batch: [FaceSearchFeatureEntry] = []
-        var nextToStart = 0
-        try await withThrowingTaskGroup(of: DownloadedImage.self) { downloads in
-            while nextToStart < min(imagePrefetchCount, manifest.entries.count) {
-                let value = manifest.entries[nextToStart]
-                downloads.addTask {
-                    await controlledDownload(value, control: control, downloadImage: downloadImage)
-                }
-                nextToStart += 1
+        let config = FaceCaptureConfig.enrollment(output: .featureOnly)
+        // At most five downloads can be outstanding. Only the consumer replenishes the window.
+        // The next decode overlaps capture without blocking progress on a slow URL.
+        //
+        // 消费一张才补一个下载任务。仅提前解码下一张，慢下载不阻塞当前图片的进度回调。
+        let (completed, sink) = AsyncStream.makeStream(of: DownloadedImage.self)
+        try await withThrowingTaskGroup(of: Void.self) { downloads in
+            defer { sink.finish() }
+            let fetch: @Sendable (ImageManifestEntry) async -> Void = { entry in
+                let item = await controlledDownload(entry, control: control, downloadImage: downloadImage)
+                sink.yield(item)
             }
-
-            while let downloaded = try await downloads.next() {
+            for entry in manifest.entries.prefix(imagePrefetchCount) {
+                downloads.addTask { await fetch(entry) }
+            }
+            var current = await prepareNext(completed, control: control)
+            while let prepared = current {
                 try Task.checkCancellation()
-                if control.isStopped { downloads.cancelAll(); break }
-                // Consume in completion order and replenish before decoding, preventing a slow request from blocking
-                // later images.
-                //
-                // 按完成顺序消费，并在解码前补位，避免慢请求阻塞后续图片。
-                if nextToStart < manifest.entries.count {
-                    let value = manifest.entries[nextToStart]
-                    downloads.addTask {
-                        await controlledDownload(value, control: control, downloadImage: downloadImage)
-                    }
-                    nextToStart += 1
+                if control.isStopped { break }
+                let nextIndex = processed + imagePrefetchCount
+                if nextIndex < imageCount {
+                    let entry = manifest.entries[nextIndex]
+                    downloads.addTask { await fetch(entry) }
                 }
-                guard let data = downloaded.data else {
-                    failed += 1
-                    processed += 1
-                    // Update after each image; report the final image only after its batch is saved to avoid duplicate
-                    // terminal progress.
-                    //
-                    // 每张结束立即更新；最后一张在尾批写库完成后报告，避免重复终值。
-                    if processed < imageCount { await progress(FaceSearchDemoImportProgress(
-                        processed: processed, total: imageCount, imported: imported, failed: failed)) }
-                    continue
-                }
-
-                try Task.checkCancellation()
-                do {
-                    let image = try StaticPhotoDecoder.decode(data: data).get()
-                    if control.isStopped { downloads.cancelAll(); break }
-                    // Bulk import needs only the HF1 feature. extractFeature skips the aligned preview.
-                    //
-                    // 批量入库只需 HF1 特征，extractFeature 可省去生成对齐预览图的开销。
-                    switch await sdk.extractFeature(from: image) {
-                    case .success(let feature):
-                        try Task.checkCancellation()
-                        let value = downloaded.entry
-                        batch.append(try FaceSearchFeatureEntry(
+                let hasNext = processed + 1 < imageCount
+                async let next = hasNext ? prepareNext(completed, control: control) : nil
+                if let image = prepared.image {
+                    // Quality is checked inside Core before extraction. No preview crosses the bridge.
+                    let result = await sdk.captureImage(image, config: config)
+                    try Task.checkCancellation()
+                    switch result {
+                    case .success(let capture):
+                        let value = prepared.entry
+                        if let feature = capture.feature, let entry = try? FaceSearchFeatureEntry(
                             faceID: value.faceID,
                             feature: feature,
                             updateTimeMilliseconds: value.updateTimeMillis,
                             tag: value.tag,
                             group: value.group, extra: value.extra
-                        ))
-                    case .failure:
+                        ) {
+                            batch.append(entry)
+                        } else {
+                            failed += 1
+                        }
+                    case .failure(let error):
+                        if error.code == .imageFaceTooBlurry { blurry += 1 }
                         failed += 1
                     }
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
+                } else {
                     failed += 1
                 }
                 processed += 1
@@ -187,8 +177,11 @@ enum FaceSearchDemoImporter {
                 }
                 if processed < imageCount { await progress(FaceSearchDemoImportProgress(
                     processed: processed, total: imageCount, imported: imported, failed: failed)) }
-                if control.isStopped { downloads.cancelAll(); break }
+                if control.isStopped { break }
+                current = await next
             }
+            try Task.checkCancellation()
+            if control.isStopped { downloads.cancelAll() }
         }
         if !batch.isEmpty {
             try Task.checkCancellation()
@@ -199,7 +192,20 @@ enum FaceSearchDemoImporter {
         await progress(FaceSearchDemoImportProgress(processed: processed, total: imageCount,
                                                     imported: imported, failed: failed))
         return FaceSearchDemoImportSummary(imported: imported, failed: failed,
-                                           stopped: control.isStopped && processed < imageCount)
+                                           stopped: control.isStopped && processed < imageCount, blurry: blurry)
+    }
+
+    private struct PreparedImage: Sendable {
+        let entry: ImageManifestEntry
+        let image: HiFaceRGBAImage?
+    }
+
+    private static func prepareNext(_ completed: AsyncStream<DownloadedImage>,
+                                    control: FaceSearchImportControl) async -> PreparedImage? {
+        var iterator = completed.makeAsyncIterator()
+        guard let item = await iterator.next(), !control.isStopped, !Task.isCancelled else { return nil }
+        let image = item.data.flatMap { try? StaticPhotoDecoder.decode(data: $0).get() }
+        return PreparedImage(entry: item.entry, image: image)
     }
 
     private static func controlledDownload(_ entry: ImageManifestEntry,

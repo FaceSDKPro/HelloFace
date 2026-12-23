@@ -1,4 +1,4 @@
-# HiFace Windows · 0.8.52
+# HiFace Windows · 0.8.60
 
 English | [简体中文](README.zh-CN.md)
 
@@ -13,7 +13,7 @@ During the interval, the Demo shows “Search successful” without a countdown.
 
 ## Passive liveness in Face Recognition
 
-In `demo/source/main.cpp`, `readSettings()` sets `FlowOptions.rgb_liveness_threshold` to the SDK default of 0.90. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always checks RGB. For 1:1, `silent_liveness` enables the check. The SDK drops the highest and lowest of seven scores. The other five must average at least the configured threshold. The identity threshold (default 0.80) and 1:N search settings are independent.
+In `demo/source/main.cpp`, `readSettings()` sets `FlowOptions.rgb_liveness_threshold` to the SDK default of 0.88. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always checks RGB. For 1:1, `silent_liveness` enables the check. The SDK drops the highest and lowest of seven scores. The other five must average at least the configured threshold. The identity threshold (default 0.80) and 1:N search settings are independent.
 
 For 1:1 with passive liveness and no actions, the three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 

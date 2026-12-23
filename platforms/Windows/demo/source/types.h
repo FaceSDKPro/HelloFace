@@ -19,6 +19,7 @@ inline std::string accessMessage(HiFaceStatus status) {
 
 // Keep the SDK error for diagnostics and use one prompt for unavailable features.
 inline std::string demoErrorMessage(const SdkError& error, const char* prefix = "") {
+    if (error.status == HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY) return uiText(u8"人脸模糊，请更换清晰照片");
     if (error.status == HIFACE_STATUS_GALLERY_FULL) return uiText(u8"本次写入将超过人脸库 5 万条容量上限，整批未写入。");
     if (auto message = accessMessage(error.status); !message.empty()) return message;
     return std::string(prefix) + error.what();

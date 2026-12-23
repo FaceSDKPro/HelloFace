@@ -35,6 +35,7 @@ public final class DemoErrorUi {
         switch (error.getCode()) {
             case NOT_READY:
             case IMAGE_NO_FACE:
+            case IMAGE_FACE_TOO_BLURRY:
             case IMAGE_FACE_TOO_SMALL:
             case BUSY:
             case PROCESSING_FAILED:

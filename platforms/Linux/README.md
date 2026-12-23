@@ -7,7 +7,7 @@ Ubuntu 22.04 / glibc 2.35 baseline; Ubuntu 24.04 compatibility target. X11 or Wa
 **Please keep the SDK version up to date. The current model does not support face recognition for people under 12 and must not be used in financial scenarios.**
 Target-device desktop, fonts, USB camera and recognition acceptance remains pending; cross-builds are not device acceptance.
 
-Face Recognition offers direct 1:1 verification from the enrolled portraits and a separate **Start liveness check** button. Set liveness options directly in each card. Verification lets you toggle passive liveness, and independent liveness always uses it. Use **Action liveness** to select actions for each mode. Each launch uses that card’s choices. Both flows require a single face in view. 1:1 verification uses a fixed similarity threshold of 0.80. Capture, enrollment, verification and liveness previews show guidance above the circle. The verification result shows the selected Face ID. Both flows show the latest result at the top of Face Recognition. Retry an available result to repeat the same check. Confirmed captures save a private portrait; older references without photos show a placeholder. On Face Recognition, select Add from Album on the left to open the file picker directly, or Use Camera on the right for guided capture. The photo must contain exactly one detected face. Review the portrait and confirm the Face ID to save. Capture new references from Face Recognition; Home has no separate capture card.
+Face Recognition offers direct 1:1 verification from the enrolled portraits and a separate **Start liveness check** button. Set liveness options directly in each card. Verification lets you toggle passive liveness, and independent liveness always uses it. Use **Action liveness** to select actions for each mode. Each launch uses that card’s choices. Both flows require a single face in view. 1:1 verification uses a fixed similarity threshold of 0.80. Capture, enrollment, verification and liveness previews show guidance above the circle. The verification result shows the selected Face ID. Both flows show the latest result at the top of Face Recognition. Retry an available result to repeat the same check. Confirmed captures save a private portrait; older references without photos show a placeholder. On Face Recognition, select Add from Album on the left to open the file picker directly, or Use Camera on the right for guided capture. The largest face is selected from the photo. Review the portrait and confirm the Face ID to save. Capture new references from Face Recognition; Home has no separate capture card.
 
 In **SDK Settings**, choose the default camera, resolution, mirroring, rotation and digital zoom from 1× to 2×. All cameras default to 1.0× with no digital crop. Higher values use the same centered crop for preview and recognition. Set the match threshold, liveness and post-match interval separately on the Face Search page. A fixed board camera takes precedence over the saved selection.
 
@@ -15,9 +15,9 @@ During the interval, the Demo shows “Search successful” without a countdown.
 
 ## Passive liveness in Face Recognition
 
-In [FaceWorkflow::startFlow](src/desktop/workflow.cpp), `HiFaceFlowConfigV1.rgb_liveness_threshold` uses `HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD` (0.90). In C, zero also selects the default. Use `HIFACE_FLOW_ACTION_LIVENESS` for standalone liveness or `HIFACE_FLOW_FACE_AUTHENTICATION` for 1:1 with passive liveness.
+In [FaceWorkflow::startFlow](src/desktop/workflow.cpp), `HiFaceFlowConfigV1.rgb_liveness_threshold` uses `HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD` (0.88). In C, zero also selects the default. Use `HIFACE_FLOW_ACTION_LIVENESS` for standalone liveness or `HIFACE_FLOW_FACE_AUTHENTICATION` for 1:1 with passive liveness.
 
-The Demo uses the SDK default of 0.90. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
+The Demo uses the SDK default of 0.88. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
 
 To try 1:1 with passive liveness alone, turn off action liveness and keep passive liveness on. The three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 
@@ -244,7 +244,7 @@ runtime=runtimes/x86_64  # ARM64: runtimes/arm64
 ./build/hiface_demo self-test --builtin
 ```
 
-Manual photo enrollment and CLI `enroll` require exactly one detected face. A second face is rejected even if it is too small to extract.
+Photo enrollment and CLI `enroll` check the largest face with a default sharpness threshold of 2. Use a clearer photo if it fails. Local and downloaded batches count and skip blurry photos, keeping the existing record. Guided capture scores only after the countdown and repeats the full stability check and hold if the captured face is blurry.
 
 Enrollment and import update matching Face IDs. For repeated IDs in a batch, the last entry supplies the feature, timestamp, group and tag. An invalid record or a write failure rolls back that batch and preserves earlier commits.
 

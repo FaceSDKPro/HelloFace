@@ -31,6 +31,7 @@ import com.facesdkpro.uvccamera.PreviewTransform;
 import com.facesdkpro.uvccamera.StreamConfig;
 import com.facesdkpro.uvccamera.UvcCameraManager;
 import com.hiface.sdk.HiFaceSdk;
+import com.hiface.sdk.capture.FaceCaptureConfig;
 import com.hiface.sdk.capture.FaceCaptureListener;
 import com.hiface.sdk.capture.FaceCaptureResult;
 import com.hiface.sdk.common.FaceRequest;
@@ -267,11 +268,8 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
         overlay.resetCountdown();
         show(R.string.uvc_enroll_opening, false);
         try {
-            // With includeFeature=true, FaceCaptureResult.getFeature() returns the face feature code from the photo.
-            //
-            // true 表示从采集的照片中提取人脸特征编码，通过 FaceCaptureResult.getFeature() 返回。
-            // false 仍返回对齐图，getFeature() 为 null。
-            captureRequest = sdk.capture().startCameraCapture(true, captureListener(epoch));
+            // Score the final frame once. Save the aligned face and its feature only after confirmation.
+            captureRequest = sdk.capture().startCameraCapture(FaceCaptureConfig.enrollment(), captureListener(epoch));
             Surface surface = surfaces.open(preview);
             manager = new UvcCameraManager(this, cameraListener(epoch));
             actualConfig = settings.streamConfig();

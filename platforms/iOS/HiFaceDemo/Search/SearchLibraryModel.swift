@@ -149,16 +149,17 @@ final class SearchLibraryModel: ObservableObject {
                             progress: (FaceSearchDemoImportProgress) -> Void) async throws -> (FaceSearchDemoImportSummary, String?) {
         let sdk = HiFaceSDK()
         defer { sdk.close() }
-        var saved = 0, processed = 0
+        var saved = 0, processed = 0, blurry = 0
         var singleID: String?
         for load in photos {
             if control.isStopped { break }
             if let photo = await load(control), !control.isStopped, let id = photo.faceID(folder: folder) {
-                let result = await sdk.capture(photo.image, includeFeature: true)
+                let result = await sdk.captureImage(photo.image, config: .enrollment())
                 if control.isStopped { break }
                 switch result {
                 case .failure(let error):
-                    if error.code != .imageNoFace && error.code != .imageFaceTooSmall { throw error }
+                    if error.code == .imageFaceTooBlurry { blurry += 1 }
+                    else if error.code != .imageNoFace && error.code != .imageFaceTooSmall { throw error }
                 case .success(let face):
                     guard let feature = face.feature else { throw HiFaceError(code: .internalError, message: "Missing face feature") }
                     try await database.saveFeature(faceID: id, feature: feature)
@@ -170,7 +171,7 @@ final class SearchLibraryModel: ObservableObject {
             processed += 1
             progress(.init(processed: processed, total: photos.count, imported: saved, failed: processed - saved))
         }
-        return (.init(imported: saved, failed: processed - saved, stopped: processed < photos.count), singleID)
+        return (.init(imported: saved, failed: processed - saved, stopped: processed < photos.count, blurry: blurry), singleID)
     }
 
     /// Prefetch when the final ten rows become visible, checking only that small window.
@@ -317,6 +318,7 @@ final class SearchLibraryModel: ObservableObject {
                     )
                 }
                 message = DemoL10n.text("{0}：已保存 {1} 条，失败 {2} 条", [summary.stopped ? DemoL10n.text("已停止") : DemoL10n.text("导入完成"), String(summary.imported), String(summary.failed)])
+                    + (summary.blurry > 0 ? DemoL10n.text("，模糊图片 {0} 张", [String(summary.blurry)]) : "")
                 failed = false
             } catch is CancellationError {
                 finish(generation)

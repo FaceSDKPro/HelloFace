@@ -21,6 +21,7 @@ std::string progressText(const HiFaceFlowEventV1& event, FlowKind kind) {
     switch (event.stage) {
         case HIFACE_STAGE_MULTIPLE_FACES: return uiText(u8"请保持画面中只有一人");
         case HIFACE_STAGE_FACE_TOO_LARGE: return uiText(u8"请后退一点");
+        case HIFACE_STAGE_FACE_TOO_BLURRY: return uiText(u8"人脸模糊，请保持稳定");
         case HIFACE_STAGE_FACE_TOO_SMALL: return uiText(u8"请靠近摄像头");
         case HIFACE_STAGE_HOLD_STILL:
         case HIFACE_STAGE_FACE_UNSTABLE:
@@ -94,11 +95,11 @@ std::string detectionLabel(const HiFaceFaceV1& face) {
 }
 
 CaptureResult DemoService::captureEnrollmentImage(const Image& image) {
-    auto faces = client_.captureFaces(image, 2, true, true);
-    EnrollmentDraft::requireSingleFace(faces.size());
-    check(faces.front().status, uiText(u8"图片录入采集失败，请选择清晰、足够大的正脸照片"));
-    if (!faces.front().capture) throw std::runtime_error(uiText(u8"未取得录入预览，请重新选择图片"));
-    return std::move(*faces.front().capture);
+    return client_.captureImage(image);
+}
+Feature DemoService::captureEnrollmentFeature(const Image& image) {
+    const auto config = hiface::FaceCaptureConfig::enrollment(hiface::FaceCaptureOutput::FEATURE_ONLY);
+    return client_.captureImage(image, config).feature.value();
 }
 DemoService::DemoService(const std::filesystem::path& database)
     : client_(database), database_(database) {}
@@ -106,10 +107,8 @@ void DemoService::startFlow(const FlowOptions& options) {
     auto configured = options;
     if (configured.kind == FlowKind::Capture) {
         configured.frontal_hold_ms = kCaptureHoldMs;
-        // Both registration pages use the face feature code from the photo in FlowResult::feature.
-        //
-        // true 表示从照片中提取人脸特征编码，通过 FlowResult::feature 返回。false 时该字段为空字符串。
-        configured.include_feature = true;
+        // Both pages stage a preview and a feature from the same qualified frame.
+        configured.capture = hiface::FaceCaptureConfig::enrollment();
     }
     client_.beginFlow(configured);
     progress_ = {};

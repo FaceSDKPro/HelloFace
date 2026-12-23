@@ -11,6 +11,7 @@ import android.widget.LinearLayout;
 import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.lifecycle.Lifecycle;
+import com.hiface.sdk.capture.FaceCaptureConfig;
 import com.hiface.sdk.capture.FaceCaptureListener;
 import com.hiface.sdk.capture.FaceCaptureResult;
 import com.hiface.sdk.common.HiFaceError;
@@ -59,11 +60,8 @@ public final class FaceSearchEnrollmentActivity extends CameraFlowActivity {
         if (pending != null || captureError != null) {
             return;
         }
-        // With includeFeature=true, FaceCaptureResult.getFeature() returns the face feature code from the photo.
-        //
-        // true 表示从采集的照片中提取人脸特征编码，通过 FaceCaptureResult.getFeature() 返回。
-        // false 仍返回对齐图，getFeature() 为 null。
-        startCameraFlowRequest(() -> hiFaceSdk.capture().startCameraCapture(true, new FaceCaptureListener() {
+        // Score the final frame once. Save the aligned face and its feature only after confirmation.
+        startCameraFlowRequest(() -> hiFaceSdk.capture().startCameraCapture(FaceCaptureConfig.enrollment(), new FaceCaptureListener() {
             @Override
             public void onProgress(FaceFlowProgress progress) {
                 if (isCameraFlowRunning()) {

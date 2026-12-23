@@ -1,6 +1,6 @@
 **English** | [简体中文](API.zh-CN.md)
 
-# HiFace iOS 0.8.52 SDK API Guide
+# HiFace iOS 0.8.60 SDK API Guide
 
 ## Quick start
 
@@ -75,22 +75,49 @@ For a Live Detection photo, call `try frame.toDetectionPhoto()` before reusing t
 | `await sdk.extractFeature(from: image)` | Extracts a feature for the largest face. Returns `.imageNoFace` if no face is found, or `.imageFaceTooSmall` if either face dimension is under 100 pixels. |
 | `await sdk.capture(image, includeFeature: false)` | Returns the aligned image of the largest face in `alignedFace`. For image-only capture, `feature` is `nil`. |
 | `await sdk.captureFaces(image, includeFeature: false)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
-| `sdk.startCameraCapture(includeFeature: true, callbacks: callbacks)` | Guides the user through camera enrollment and delivers the result to the callback. |
+| `await sdk.captureImage(image, config: config)` | Enrolls the largest valid face in a photo and returns a `FaceCaptureResult`. |
+| `sdk.startCameraCapture(config: config, callbacks: callbacks)` | Starts guided enrollment. Continue submitting frames until the callback delivers a result. |
 
-The `includeFeature` argument controls whether the SDK extracts a face feature code from the photo. On success, `capture` and `startCameraCapture` with `FaceCaptureCallbacks` both deliver a `FaceCaptureResult` with the aligned image.
+Use `FaceCaptureConfig.enrollment()` for gallery entries and 1:1 references. The default `.both` returns a 333×333 aligned image and a face feature code. `.alignedOnly` needs no feature model. `.featureOnly` omits the aligned image and camera JPEG. For feature-only imports use `FaceCaptureConfig.enrollment(output: .featureOnly)`.
 
-- `true` extracts the face feature code. Read it from `FaceCaptureResult.feature`.
-- `false` (default) skips extraction. `feature` is `nil` and `alignedFace` still contains the aligned image.
+`minSharpness` sets the minimum face sharpness score for enrollment. **The SDK filters out photos with a face sharpness score below this threshold.** A score at or above the threshold passes the sharpness check.
 
-With `FaceFlowCallbacks`, read the code from `FaceFlowResult.feature`.
+The default is `2`. The threshold accepts finite values in `[0, 6]`, including decimals. Higher values require sharper photos. Setting the threshold to `0` disables only the sharpness check. All other enrollment requirements still apply.
 
-The camera enrollment callback's `FaceCaptureResult` also exposes `frameJPEG`, `frameWidth`, and `frameHeight`.
-The JPEG contains the full scene from the same terminal frame as the 333×333 aligned crop, at quality 95, scaled proportionally to at most 720 pixels on either side.
-Static-image APIs, missing frames, or encoding failures produce a `nil` JPEG and zero dimensions; valid features and aligned crops remain usable. The SDK creates no files or frame history.
+To change the threshold, use `try FaceCaptureConfig(output: .both, minSharpness: 2.5)`.
+
+The result's `quality` contains the face box, detection confidence, applied threshold and the sharpness score. Detection confidence and sharpness are separate measures. The score can exceed `6` and is absent when scoring is disabled. The same threshold applies to `.featureOnly`.
+
+Scoring accounts for noise and motion blur. It leaves the portrait and the image used for feature extraction unchanged. Start with the default of 2 and test sharp, out-of-focus, motion-blurred and low-light images on your target devices before adjusting it.
+
+- A blurry photo returns `.imageFaceTooBlurry` (1204). The SDK checks only the largest face. For local and downloaded batches, count and skip blurry photos, keep any existing record and portrait for that ID, and continue.
+- General photo capture, feature extraction, search, comparison and liveness keep their existing behavior. Importing an existing feature code skips scoring.
 
 Apply photo orientation first. Each SDK has one active static-image job and room for four waiting jobs. Submit batch photos one at a time. Photo APIs require no camera permission and perform no liveness check.
 
-`HiFaceRGBAImage(rgba:width:height:)` accepts tightly packed RGBA8888 with exactly `width * height * 4` bytes and snapshots pixels on construction; the convenience APIs also accept `CGImage`. Display an aligned preview with `alignedFace?.makeCGImage()`. Strict single-face enrollment requires exactly one `captureFaces` entry with successful `capture`; largest-face APIs do not reject multi-person photos.
+**Camera progress and cancellation**
+
+Read `progress.stage` in `onProgress`. Guided enrollment requires one qualifying face by default. Once size and pose qualify, the SDK checks stability using at least three face boxes from the last 500 ms. The window does not add a fixed 500 ms delay.
+
+| Stage | How to respond |
+|---|---|
+| `.faceUnstable` | The face moved or the SDK needs more samples. Clear the countdown and ask the person to hold still. |
+| `.holdStill` | Show a 700 ms countdown and keep submitting frames. Movement can reset the countdown. |
+| `.faceTooBlurry` | The capture fell below the threshold. Ask the person to hold still, clear the countdown and keep feeding the same request. Starting with the next frame, the SDK checks the face, pose and stability again before a new full countdown. |
+
+After a blurry capture, the SDK holds back the unstable-face and hold-still prompts for 800 ms. Sampling and the countdown continue. Show other guidance, results and timeouts as soon as they arrive.
+
+When scoring is enabled, the SDK checks only the captured frame, once per countdown. Preview and countdown frames are never scored. A blurry capture produces only a progress callback. The SDK skips feature extraction and delivers no result for that capture. There is no need to call `startCameraCapture` again or schedule retries. Ask for confirmation after `onResult` and save that result without rescoring.
+
+Guided enrollment has no default timeout or attempt limit. If blur persists, suggest checking focus or lighting. Call `request.cancel()` when the user leaves and release the camera in your app.
+
+Use `FaceCaptureCallbacks` or `FaceFlowCallbacks`. Both result types expose `quality`.
+
+The camera enrollment callback's `FaceCaptureResult` also exposes `frameJPEG`, `frameWidth`, and `frameHeight`.
+The JPEG contains the full scene from the same terminal frame as the 333×333 aligned crop, at quality 95, scaled proportionally to at most 720 pixels on either side.
+Feature-only output, static-image APIs, missing frames, or encoding failures produce a `nil` JPEG and zero dimensions; valid features and aligned crops remain usable. The SDK creates no files or frame history.
+
+`HiFaceRGBAImage(rgba:width:height:)` accepts tightly packed RGBA8888 with exactly `width * height * 4` bytes and snapshots pixels on construction; the convenience APIs also accept `CGImage`. Display an aligned preview with `alignedFace?.makeCGImage()`.
 
 ### Liveness and 1:1 verification
 
@@ -102,7 +129,7 @@ Start `sdk.startCameraLiveness(configuration:callbacks:)` or `sdk.startCameraVer
 |---|---|---|
 | `referenceFeature` | Required for 1:1 verification | The enrolled face feature. |
 | `threshold` | Recommended 0.75–0.85; default 0.80 | Minimum 1:1 similarity. A completed comparison below this threshold returns a mismatch. |
-| `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
+| `rgbLivenessThreshold` | 0.80–0.99, default 0.88 | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
 | `actions` | 0–4 actions, empty by default | An empty action list still runs passive liveness in the liveness flow. |
 | `requiresSilentLiveness` | Boolean, off by default for 1:1 verification | Also requires passive liveness when enabled. |
 | `allowsMultipleFaces` | Boolean, off by default | Controls whether the flow accepts more than one face in view. |
@@ -115,7 +142,7 @@ The recommended similarity range is 0.75–0.85, with 0.80 as the default config
 
 Set the RGB liveness threshold separately for standalone liveness and for 1:1 verification. After discarding the highest and lowest of seven scores, the average of the other five must meet the threshold. Identity matching, camera search and infrared checks have separate thresholds.
 
-These examples set the liveness threshold to 0.92 for each flow and keep the 1:1 identity threshold at 0.80. Omit `rgbLivenessThreshold` to use the default of 0.90.
+These examples set the liveness threshold to 0.92 for each flow and keep the 1:1 identity threshold at 0.80. Omit `rgbLivenessThreshold` to use the default of 0.88.
 
 ```swift
 let live = try FaceLivenessConfiguration(rgbLivenessThreshold: 0.92)
@@ -182,7 +209,7 @@ Use `sdk.startCameraSearch(configuration:callbacks:)` for continuous search. It 
 |---|---|---|
 | `mode` | `.singleFace` / `.multiFace`; default `.singleFace` | Single-face mode selects the largest face. Multi-face mode processes up to `maxFacesPerFrame` faces. |
 | `needsLiveness` | `true` / `false`; default `true` in single-face mode and `false` in multi-face mode | Enables RGB passive liveness. Multi-face mode rejects `true`. |
-| `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
+| `rgbLivenessThreshold` | 0.80–0.99, default 0.88 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
 | `returnFrameJPEG` | Defaults to `false` | Set to `true` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
 | `threshold` | 0.75–0.85 inclusive, default 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
 | `searchIntervalMilliseconds` | 200–5,000 ms, default 200 ms | Only a successful match delays the next search. Detection continues. Values below 200, including 0, become 200. Values above 5,000 become 5,000. |

@@ -17,15 +17,15 @@ Camera verification and standalone liveness use system text-to-speech for face-p
 
 ## Passive liveness in Face Recognition
 
-In [FaceLivenessActivity](../demo/src/main/java/com/hiface/sdk/demo/liveness/FaceLivenessActivity.java) and [FaceVerificationActivity](../demo/src/main/java/com/hiface/sdk/demo/verification/FaceVerificationActivity.java), each builder sets `.rgbLivenessThreshold(0.90f)` for its own request. The 1:1 switch is `enableSilentLiveness`.
+In [FaceLivenessActivity](../demo/src/main/java/com/hiface/sdk/demo/liveness/FaceLivenessActivity.java) and [FaceVerificationActivity](../demo/src/main/java/com/hiface/sdk/demo/verification/FaceVerificationActivity.java), each builder sets `.rgbLivenessThreshold(0.88f)` for its own request. The 1:1 switch is `enableSilentLiveness`.
 
-The Demo uses the SDK default of 0.90. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
+The Demo uses the SDK default of 0.88. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
 
 To try 1:1 with passive liveness alone, turn off action liveness and keep passive liveness on. The three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 
 ## 1:1 reference enrollment
 
-In Face Recognition, select actions and set **Passive liveness** for 1:1 verification. Swipe the enrolled reference portraits and tap a Face ID to verify. **Liveness Only** always runs a passive check. Actions are optional. Verification and liveness return their result to this page without a result dialog. New Face IDs appear first. Updating the portrait for an existing ID keeps its position. Confirmed captures save a private portrait. A placeholder appears when the portrait is unavailable. Choose **Add from Album** to open the system picker directly or **Use Camera** to start guided capture. A photo must contain exactly one detected face. Both paths show the same confirmation before saving the reference under the entered Face ID.
+In Face Recognition, select actions and set **Passive liveness** for 1:1 verification. Swipe the enrolled reference portraits and tap a Face ID to verify. **Liveness Only** always runs a passive check. Actions are optional. Verification and liveness return their result to this page without a result dialog. New Face IDs appear first. Updating the portrait for an existing ID keeps its position. Confirmed captures save a private portrait. A placeholder appears when the portrait is unavailable. Choose **Add from Album** to open the system picker directly or **Use Camera** to start guided capture. For a group photo, review the largest face before confirming. Both paths show the same confirmation before saving the reference under the entered Face ID.
 
 [FaceRecognitionActivity](../demo/src/main/java/com/hiface/sdk/demo/recognition/FaceRecognitionActivity.java) opens the picker and invokes SDK photo capture. [CameraFlowActivity](../demo/src/main/java/com/hiface/sdk/demo/camera/CameraFlowActivity.java) checks camera readiness and cancels active requests on stop. Both reference capture paths use [ReferenceConfirmation](../demo/src/main/java/com/hiface/sdk/demo/verification/ReferenceConfirmation.java) to save the feature and attempt to store its aligned portrait.
 
@@ -49,6 +49,8 @@ In Face Recognition, select actions and set **Passive liveness** for 1:1 verific
 
 `features_10000.json` provides 10,000 offline features; `images_200.json` provides 200 online image URLs. They are not included in SDK AARs.
 
+For enrollment, the Demo corrects the orientation of both local and downloaded photos and scales them down only if the longer side exceeds 1080 pixels. It crops the rightmost column or bottom row for odd dimensions to preserve detail. The default `minSharpness = 2` filters out photos with a lower score. Failed downloads are never scored and do not count as blurry photos.
+
 The library menu in `FaceSearchLibraryActivity` calls `importFeatureDemo` for features and `importImageDemo` for online images. The bundled samples omit `extra`. In a custom manifest, each object in `entries` can include an employee ID (`"extra": "staff-001"`) or a nickname (`"extra": "Lin"`).
 
 To import an employee ID and a nickname together, escape the quotes inside the JSON string, as in `"extra": "{\"staffId\":\"staff-001\",\"nickname\":\"Lin\"}"`. The decoded `extra` string must fit in 1024 UTF-8 bytes and contain no NUL. This example uses 40 bytes.
@@ -63,7 +65,7 @@ The face library menu offers three actions. All three update records with matchi
 
 1. **Import Local Face Photos** lets you select 1–100 photos. The Demo processes them on the device, saves the largest face and its thumbnail, and skips unreadable photos and photos without a face.
 2. **Import Face Feature Encodings** imports 10,000 bundled features offline.
-3. **Import Online Face Photos** downloads 200 images after confirmation. The Demo extracts features on the device and saves up to 100 successful entries per batch.
+3. **Import Online Face Photos** downloads 200 images after confirmation. The Demo prefetches up to 6 photos, or 5 when the app heap limit is below 256 MiB. Each download is limited to 15 MiB. The Demo enrolls one photo at a time and decodes at most one photo ahead. By default, it skips photos with a face sharpness score below `2` and continues with the next photo. It saves every 100 successful entries and any remaining entries at the end.
 
 Local Face IDs combine the folder name and the filename without its final extension. For example, `Team/Alex.front.jpg` becomes `Team_Alex.front`. Android uses the folder supplied by the photo provider when available. An entered folder name overrides it. With no folder name, the ID is the filename without its final extension. To keep identically named photos separate, import them in batches with different folder names.
 

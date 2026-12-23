@@ -13,6 +13,7 @@ const char* statusName(HiFaceStatus status) {
         case HIFACE_STATUS_GALLERY_FULL: return "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved.";
         case HIFACE_STATUS_NOT_FOUND: return "record not found";
         case HIFACE_STATUS_IMAGE_NO_FACE: return "no face in image";
+        case HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY: return "face too blurry, choose a clearer photo";
         case HIFACE_STATUS_IMAGE_FACE_TOO_SMALL: return "face too small; move closer";
         case HIFACE_STATUS_LICENSE_MISSING: return "SDK authorization missing; update the SDK or contact support";
         case HIFACE_STATUS_LICENSE_INVALID: return "SDK authorization invalid; check the application package and contact support";

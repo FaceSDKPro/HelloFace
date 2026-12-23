@@ -18,6 +18,7 @@ enum DemoErrorPresentation {
         case .unsupportedFormat: DemoL10n.text("图片或视频帧格式不支持")
         case .modelLoadFailed: DemoL10n.text("人脸模型加载失败")
         case .imageNoFace: DemoL10n.text("未检测到人脸")
+        case .imageFaceTooBlurry: DemoL10n.text("人脸模糊，请更换清晰照片")
         case .imageFaceTooSmall: DemoL10n.text("人脸过小")
         case .busy: DemoL10n.text("引擎正忙，请稍后重试")
         case .processingFailed: DemoL10n.text("处理失败，请重试")
@@ -47,7 +48,7 @@ enum DemoErrorPresentation {
     /// 配置、模型、数据库和生命周期错误需要先修复原因，重复执行同一请求没有意义。
     static func isRetryable(_ error: HiFaceError) -> Bool {
         switch error.code {
-        case .notReady, .imageNoFace, .imageFaceTooSmall, .busy, .processingFailed:
+        case .notReady, .imageNoFace, .imageFaceTooSmall, .imageFaceTooBlurry, .busy, .processingFailed:
             true
         default:
             false

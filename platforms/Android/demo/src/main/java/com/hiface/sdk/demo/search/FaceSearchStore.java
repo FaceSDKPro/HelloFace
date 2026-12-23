@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.res.AssetManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,6 +18,8 @@ import androidx.annotation.MainThread;
 import androidx.annotation.Nullable;
 import com.hiface.sdk.HiFaceSdk;
 import com.hiface.sdk.capture.FaceCaptureApi;
+import com.hiface.sdk.capture.FaceCaptureConfig;
+import com.hiface.sdk.capture.FaceCaptureOutput;
 import com.hiface.sdk.capture.FaceCaptureResult;
 import com.hiface.sdk.common.HiFaceError;
 import com.hiface.sdk.common.HiFaceErrorCode;
@@ -77,10 +78,10 @@ public final class FaceSearchStore implements AutoCloseable {
     // Rows per database transaction; image imports flush smaller batches while extracting serially.
     private static final int WRITE_BATCH_SIZE = 1_000;
     private static final int IMAGE_WRITE_BATCH_SIZE = 100;
-    // Bound concurrent downloads independently of the single extraction/database worker.
-    private static final int IMAGE_PREFETCH_COUNT = 5;
-    private static final int MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-    private static final int MAX_IMAGE_DIMENSION = 1_080;
+    private static final int IMAGE_PREFETCH_COUNT = imagePrefetchCount(Runtime.getRuntime().maxMemory());
+    private static final int MAX_IMAGE_MIB = 15;
+    private static final int MAX_IMAGE_BYTES = MAX_IMAGE_MIB * 1024 * 1024;
+    private static final String IMAGE_TOO_LARGE = "Image exceeds " + MAX_IMAGE_MIB + " MiB";
     private static final String TAG = "FaceSearchImport";
 
     /**
@@ -141,6 +142,7 @@ public final class FaceSearchStore implements AutoCloseable {
      * 使旧任务失效：跳过尚未开始的工作并抑制结果回调；已提交的数据库批次保持有效。
      */
     public static final class Request<T> {
+        private int blurry;
         // Cancellation suppresses delivery. A graceful import stop still publishes its final summary.
         private volatile boolean cancelled;
         private volatile boolean stopRequested;
@@ -309,8 +311,13 @@ public final class FaceSearchStore implements AutoCloseable {
             }
         }
 
+        // Both signals stop new input. Only a graceful stop can commit the pending batch.
+        private boolean isStopping() {
+            return cancelled || stopRequested;
+        }
+
         synchronized boolean trackDownload(HttpURLConnection connection) {
-            if (cancelled || stopRequested || downloadsStopped) {
+            if (isStopping() || downloadsStopped) {
                 return false;
             }
             connections.add(connection);
@@ -404,6 +411,7 @@ public final class FaceSearchStore implements AutoCloseable {
         final int imported;
         final int failed;
         final boolean stopped;
+        final int blurry;
         @Nullable final String singlePhotoId;
 
         ImportSummary(int imported, int failed) {
@@ -415,6 +423,11 @@ public final class FaceSearchStore implements AutoCloseable {
         }
 
         ImportSummary(int imported, int failed, boolean stopped, @Nullable String singlePhotoId) {
+            this(imported, failed, stopped, singlePhotoId, 0);
+        }
+
+        ImportSummary(int imported, int failed, boolean stopped, @Nullable String singlePhotoId, int blurry) {
+            this.blurry = blurry;
             this.singlePhotoId = singlePhotoId;
             this.imported = imported;
             this.failed = failed;
@@ -437,19 +450,15 @@ public final class FaceSearchStore implements AutoCloseable {
         long updateTimeMillis;
     }
 
-    /**
-     * One download outcome pairing the manifest record with encoded bytes or a download error.
-     *
-     * 将清单记录与编码字节或下载错误配对的一次下载结果。
-     */
-    private static final class DownloadedImage {
+    /** One completed request. Only a successful result owns the decoder's pending bitmap. */
+    private static final class PreparedImage {
         final ImageEntry entry;
-        final byte[] encoded;
+        final Bitmap bitmap;
         final IOException error;
 
-        DownloadedImage(ImageEntry entry, byte[] encoded, IOException error) {
+        PreparedImage(ImageEntry entry, Bitmap bitmap, IOException error) {
             this.entry = entry;
-            this.encoded = encoded;
+            this.bitmap = bitmap;
             this.error = error;
         }
     }
@@ -587,10 +596,9 @@ public final class FaceSearchStore implements AutoCloseable {
     }
 
     /**
-     * Download images from the bundled manifest and extract features synchronously, retaining at most one
-     * Bitmap at a time.
+     * Prefetch images from the bundled manifest and decode at most one image ahead of feature extraction.
      *
-     * 按内置清单逐张下载图片并同步提取特征，任何时刻只持有一张 Bitmap。
+     * 按内置清单并发预取图片，最多提前解码一张，逐张提取特征。
      */
     @MainThread
     Request<ImportSummary> importImageDemo(FaceCaptureApi capture, ProgressCallback progress,
@@ -638,7 +646,7 @@ public final class FaceSearchStore implements AutoCloseable {
             int saved = 0, processed = 0;
             String singlePhotoId = null;
             for (Uri uri : photos) {
-                if (request.stopRequested) break;
+                if (request.isStopping()) break;
                 Bitmap bitmap;
                 String id;
                 try {
@@ -651,15 +659,16 @@ public final class FaceSearchStore implements AutoCloseable {
                 }
                 HiFaceResult<FaceCaptureResult> result;
                 try {
-                    if (request.stopRequested) break;
-                    result = capture.fromBitmapBlocking(bitmap, true);
+                    if (request.isStopping()) break;
+                    result = capture.captureImageBlocking(bitmap, FaceCaptureConfig.enrollment());
                 } finally {
                     bitmap.recycle();
                 }
-                if (request.stopRequested) break;
+                if (request.isStopping()) break;
                 if (result.isFailure()) {
                     HiFaceErrorCode code = result.requireError().getCode();
-                    if (code != HiFaceErrorCode.IMAGE_NO_FACE && code != HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) {
+                    if (code == HiFaceErrorCode.IMAGE_FACE_TOO_BLURRY) request.blurry++;
+                    else if (code != HiFaceErrorCode.IMAGE_NO_FACE && code != HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) {
                         return HiFaceResult.failure(result.requireError());
                     }
                 } else {
@@ -675,7 +684,7 @@ public final class FaceSearchStore implements AutoCloseable {
                 processed++;
                 request.postProgress(processed, photos.size(), saved, processed - saved);
             }
-            return HiFaceResult.success(new ImportSummary(saved, processed - saved, processed < photos.size(), singlePhotoId));
+            return HiFaceResult.success(new ImportSummary(saved, processed - saved, processed < photos.size(), singlePhotoId, request.blurry));
         }, callback, progress, true);
     }
 
@@ -717,7 +726,7 @@ public final class FaceSearchStore implements AutoCloseable {
     }
 
     private static HiFaceResult<Boolean> saveBatch(FaceSearchDatabase db, List<FaceSearchFeatureEntry> batch,
-            Context context, Request<?> request) {
+            @Nullable Context context, Request<?> request) {
         synchronized (LIBRARY_WRITES) {
             if (request.cancelled) {
                 return HiFaceResult.failure(HiFaceErrorCode.CLOSED, "Import cancelled");
@@ -818,12 +827,9 @@ public final class FaceSearchStore implements AutoCloseable {
                 entriesFound = true;
                 reader.beginArray();
                 while (reader.hasNext()) {
-                    if (request.cancelled) {
-                        return cancelledImport();
-                    }
-                    if (request.stopRequested) {
+                    if (request.isStopping()) {
                         return finishImport(db, request, batch, imported, 0, imported + batch.size(),
-                                FEATURE_DEMO_COUNT, true, photoContext);
+                                FEATURE_DEMO_COUNT, photoContext);
                     }
                     batch.add(readFeatureEntry(reader));
                     if (batch.size() == WRITE_BATCH_SIZE) {
@@ -873,9 +879,10 @@ public final class FaceSearchStore implements AutoCloseable {
         int imported = 0;
         int failed = 0;
         List<FaceSearchFeatureEntry> batch = new ArrayList<>(IMAGE_WRITE_BATCH_SIZE);
+        FaceCaptureConfig config = FaceCaptureConfig.enrollment(FaceCaptureOutput.FEATURE_ONLY);
         ExecutorService downloads = Executors.newFixedThreadPool(IMAGE_PREFETCH_COUNT,
                 task -> new Thread(task, "HiFaceDemo-ImageDownload"));
-        try (JsonReader reader = reader(IMAGE_DEMO_ASSET)) {
+        try (ImageDecoder decoder = new ImageDecoder(); JsonReader reader = reader(IMAGE_DEMO_ASSET)) {
             reader.beginObject();
             int schemaVersion = -1;
             int entryCount = -1;
@@ -908,29 +915,20 @@ public final class FaceSearchStore implements AutoCloseable {
                 }
                 entriesFound = true;
                 reader.beginArray();
-                CompletionService<DownloadedImage> completed =
+                CompletionService<PreparedImage> completed =
                         new ExecutorCompletionService<>(downloads);
-                int pending = prefetchImages(reader, completed, 0, request);
-                while (pending > 0) {
-                    if (request.cancelled) {
-                        return cancelledImport();
-                    }
-                    if (request.stopRequested) {
-                        return finishImport(db, request, batch, imported, failed, processed, IMAGE_DEMO_COUNT, true,
-                                photoContext);
-                    }
-                    DownloadedImage downloaded;
+                int pending = prefetchImages(reader, completed, decoder, 0, request);
+                while (pending > 0 && !request.isStopping()) {
+                    PreparedImage prepared;
                     try {
-                        // Check cancellation periodically so the screen can read the library again without waiting
-                        // for a slow-
-                        // download timeout.
+                        // Check cancellation without waiting for a slow download to time out.
                         //
                         // 定时检查取消，不能等慢下载超时后才允许页面重新读库。
-                        Future<DownloadedImage> ready = completed.poll(200, TimeUnit.MILLISECONDS);
+                        Future<PreparedImage> ready = completed.poll(200, TimeUnit.MILLISECONDS);
                         if (ready == null) {
                             continue;
                         }
-                        downloaded = ready.get();
+                        prepared = ready.get();
                     } catch (InterruptedException error) {
                         Thread.currentThread().interrupt();
                         return cancelledImport();
@@ -938,68 +936,34 @@ public final class FaceSearchStore implements AutoCloseable {
                         return HiFaceResult.failure(HiFaceErrorCode.PROCESSING_FAILED,
                                 "Demo image download failed", error);
                     }
-                    if (request.cancelled) {
-                        return cancelledImport();
+                    // Refill the download window before handing the current bitmap to the SDK.
+                    pending = prefetchImages(reader, completed, decoder, pending - 1, request);
+                    if (request.isStopping()) {
+                        break;
                     }
-                    if (request.stopRequested) {
-                        return finishImport(db, request, batch, imported, failed, processed, IMAGE_DEMO_COUNT, true,
-                                photoContext);
-                    }
-                    // Consume in completion order and replenish before decoding, preventing a slow request from
-                    // blocking
-                    // later images.
-                    //
-                    // 按完成顺序消费，并在解码前补位，避免慢请求阻塞后续图片。
-                    pending = prefetchImages(reader, completed, pending - 1, request);
-                    ImageEntry entry = downloaded.entry;
-                    if (downloaded.error != null) {
+                    if (prepared.error != null) {
                         failed++;
-                        processed++;
-                        Log.w(TAG, "Unable to download " + entry.faceId, downloaded.error);
-                        // Update after each image; report the final image only after its batch is saved to avoid
-                        // duplicate
-                        // terminal progress.
-                        //
-                        // 每张结束立即更新；最后一张在尾批写库完成后报告，避免重复终值。
-                        if (processed < IMAGE_DEMO_COUNT) {
-                            request.postProgress(processed, IMAGE_DEMO_COUNT, imported, failed);
-                        }
-                        continue;
-                    }
-                    if (request.cancelled) {
-                        return cancelledImport();
-                    }
-                    Bitmap bitmap = null;
-                    try {
-                        bitmap = decodeBitmap(downloaded.encoded);
-                        if (request.stopRequested) {
-                            return finishImport(db, request, batch, imported, failed, processed, IMAGE_DEMO_COUNT, true,
-                                    photoContext);
-                        }
-                        HiFaceResult<String> feature = capture.extractFeatureBlocking(bitmap);
-                        if (request.cancelled) {
-                            return cancelledImport();
-                        }
-                        if (feature.isSuccess()) {
-                            batch.add(new FaceSearchFeatureEntry(entry.faceId,
-                                    feature.requireValue(), entry.updateTimeMillis,
-                                    entry.tag, entry.group, FaceFeatureFormat.FEATURE_SPACE_ID, entry.extra));
-                        } else {
-                            failed++;
-                            Log.w(TAG, entry.faceId + ": " + feature.requireError());
-                        }
-                    } catch (IOException | RuntimeException error) {
-                        failed++;
-                        Log.w(TAG, "Unable to decode or extract " + entry.faceId, error);
-                    } finally {
-                        if (bitmap != null) {
+                        Log.w(TAG, "Unable to prepare " + prepared.entry.faceId, prepared.error);
+                    } else {
+                        Bitmap bitmap = decoder.take(prepared);
+                        try {
+                            if (request.isStopping()) {
+                                break;
+                            }
+                            FaceSearchFeatureEntry feature = extractImageFeature(
+                                    capture, config, bitmap, prepared.entry, request);
+                            if (feature == null) {
+                                failed++;
+                            } else {
+                                batch.add(feature);
+                            }
+                        } finally {
                             bitmap.recycle();
                         }
                     }
                     processed++;
-                    if (request.stopRequested) {
-                        return finishImport(db, request, batch,
-                                imported, failed, processed, IMAGE_DEMO_COUNT, true, photoContext);
+                    if (request.isStopping()) {
+                        break;
                     }
                     if (batch.size() >= IMAGE_WRITE_BATCH_SIZE) {
                         HiFaceResult<Boolean> saved = saveBatch(db, batch, photoContext, request);
@@ -1009,9 +973,16 @@ public final class FaceSearchStore implements AutoCloseable {
                         imported += batch.size();
                         batch.clear();
                     }
+                    // Only finishImport reports the final progress, after the last write.
                     if (processed < IMAGE_DEMO_COUNT) {
                         request.postProgress(processed, IMAGE_DEMO_COUNT, imported, failed);
                     }
+                }
+                // Stopping during prefetch can leave unread entries even when pending is zero.
+                // Let finishImport distinguish cancellation from a stop before closing the array.
+                if (request.isStopping()) {
+                    return finishImport(db, request, batch, imported, failed, processed,
+                            IMAGE_DEMO_COUNT, photoContext);
                 }
                 reader.endArray();
             }
@@ -1019,19 +990,10 @@ public final class FaceSearchStore implements AutoCloseable {
             if (!entriesFound) {
                 return invalidImport("Image JSON has no entries");
             }
-            if (!batch.isEmpty()) {
-                HiFaceResult<Boolean> saved = saveBatch(db, batch, photoContext, request);
-                if (saved.isFailure()) {
-                    return HiFaceResult.failure(saved.requireError());
-                }
-                imported += batch.size();
-            }
             if (processed != IMAGE_DEMO_COUNT) {
                 return invalidImport("Image JSON entry count does not match its header");
             }
-            request.postProgress(processed, IMAGE_DEMO_COUNT, imported, failed);
-            return HiFaceResult.success(
-                    new ImportSummary(imported, failed, request.stopRequested && processed < IMAGE_DEMO_COUNT));
+            return finishImport(db, request, batch, imported, failed, processed, IMAGE_DEMO_COUNT, photoContext);
         } catch (IOException | IllegalStateException | IllegalArgumentException error) {
             return HiFaceResult.failure(HiFaceErrorCode.INVALID_ARGUMENT,
                     "Invalid bundled image JSON", error);
@@ -1041,21 +1003,35 @@ public final class FaceSearchStore implements AutoCloseable {
         }
     }
 
+    /** A bad image counts as one failure. Keep processing the remaining inputs. */
+    @Nullable
+    private static FaceSearchFeatureEntry extractImageFeature(FaceCaptureApi capture, FaceCaptureConfig config,
+            Bitmap bitmap, ImageEntry entry, Request<?> request) {
+        try {
+            HiFaceResult<FaceCaptureResult> result = capture.captureImageBlocking(bitmap, config);
+            if (result.isSuccess()) {
+                return new FaceSearchFeatureEntry(entry.faceId, result.requireValue().getFeature(),
+                        entry.updateTimeMillis, entry.tag, entry.group, FaceFeatureFormat.FEATURE_SPACE_ID, entry.extra);
+            }
+            HiFaceError error = result.requireError();
+            if (error.getCode() == HiFaceErrorCode.IMAGE_FACE_TOO_BLURRY) {
+                request.blurry++;
+            }
+            Log.w(TAG, entry.faceId + ": " + error);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to extract " + entry.faceId, error);
+        }
+        return null;
+    }
+
     /**
-     * Save results completed before stopping; a write failure still reports the previously committed
-     * count.
+     * Save the tail on completion or graceful stop. Cancellation discards unsaved entries.
      *
-     * 保存停止前已完成的结果；写库失败仍报告原有已提交数量。
+     * 正常结束和主动停止都保存尾批。取消时丢弃未写入的记录。
      */
     static HiFaceResult<ImportSummary> finishImport(FaceSearchDatabase db, Request<?> request,
             List<FaceSearchFeatureEntry> batch, int imported, int failed, int processed,
-            int total, boolean stopped) {
-        return finishImport(db, request, batch, imported, failed, processed, total, stopped, null);
-    }
-
-    private static HiFaceResult<ImportSummary> finishImport(FaceSearchDatabase db, Request<?> request,
-            List<FaceSearchFeatureEntry> batch, int imported, int failed, int processed,
-            int total, boolean stopped, Context context) {
+            int total, @Nullable Context context) {
         if (request.cancelled) {
             return cancelledImport();
         }
@@ -1068,19 +1044,69 @@ public final class FaceSearchStore implements AutoCloseable {
             batch.clear();
         }
         request.postProgress(processed, total, imported, failed);
-        return HiFaceResult.success(new ImportSummary(imported, failed, stopped && processed < total));
+        boolean stopped = request.stopRequested && processed < total;
+        return HiFaceResult.success(new ImportSummary(imported, failed, stopped, null, request.blurry));
+    }
+
+    /**
+     * Decode one image ahead on a download thread while the worker extracts the current face.
+     * The worker owns a bitmap only after take(). Closing recycles an unclaimed result on every exit.
+     *
+     * 下载线程只提前解码一张，特征提取和写入仍然串行。未交给导入线程的图片在退出时统一释放。
+     */
+    private static final class ImageDecoder implements AutoCloseable {
+        private Bitmap ready;
+        private boolean closed;
+
+        synchronized PreparedImage prepare(ImageEntry entry, byte[] encoded) throws IOException, InterruptedException {
+            while (ready != null && !closed) {
+                wait();
+            }
+            if (closed) {
+                throw new InterruptedException("Import closed");
+            }
+            try {
+                ready = FacePhotoPicker.decode(encoded);
+            } catch (RuntimeException error) {
+                throw new IOException("Unable to decode image", error);
+            }
+            return new PreparedImage(entry, ready, null);
+        }
+
+        synchronized Bitmap take(PreparedImage image) {
+            if (ready == null || ready != image.bitmap) {
+                throw new IllegalStateException("Unexpected image result");
+            }
+            ready = null;
+            notifyAll();
+            return image.bitmap;
+        }
+
+        @Override
+        public synchronized void close() {
+            closed = true;
+            if (ready != null) {
+                ready.recycle();
+                ready = null;
+            }
+            notifyAll();
+        }
+    }
+
+    static int imagePrefetchCount(long maxHeapBytes) {
+        return maxHeapBytes >= 256L * 1024 * 1024 ? 6 : 5;
     }
 
     private static int prefetchImages(JsonReader reader,
-            CompletionService<DownloadedImage> downloads, int pending,
+            CompletionService<PreparedImage> downloads, ImageDecoder decoder, int pending,
             Request<?> request) throws IOException {
-        while (!request.cancelled && !request.stopRequested && pending < IMAGE_PREFETCH_COUNT && reader.hasNext()) {
+        while (!request.isStopping() && pending < IMAGE_PREFETCH_COUNT && reader.hasNext()) {
             ImageEntry entry = readImageEntry(reader);
             downloads.submit(() -> {
                 try {
-                    return new DownloadedImage(entry, download(entry.imageUrl, request), null);
+                    return decoder.prepare(entry, download(entry.imageUrl, request));
                 } catch (IOException error) {
-                    return new DownloadedImage(entry, null, error);
+                    return new PreparedImage(entry, null, error);
                 }
             });
             pending++;
@@ -1200,31 +1226,12 @@ public final class FaceSearchStore implements AutoCloseable {
             if (status < 200 || status >= 300) {
                 throw new IOException("HTTP " + status);
             }
-            // getContentLengthLong() requires API 24. The download cap is only 20 MB,
-            // so the API 1 int variant is sufficient and keeps the Demo compatible with minSdk 23.
+            // The download cap fits in an int. getContentLengthLong() requires API 24.
             //
-            // getContentLengthLong() 要求 API 24；下载上限仅 20 MB，API 1 的 int 版本足够，并兼容 Demo 的 minSdk 23。
+            // 下载上限在 int 范围内，使用 getContentLength() 兼容 API 23。
             int contentLength = connection.getContentLength();
-            if (contentLength > MAX_IMAGE_BYTES) {
-                throw new IOException("Image exceeds 20 MB");
-            }
             try (InputStream input = connection.getInputStream()) {
-                ByteArrayOutputStream output = new ByteArrayOutputStream(
-                        contentLength > 0 ? contentLength : 16 * 1024);
-                byte[] buffer = new byte[16 * 1024];
-                int total = 0;
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    if (request.cancelled) {
-                        throw new IOException("Import cancelled");
-                    }
-                    total += read;
-                    if (total > MAX_IMAGE_BYTES) {
-                        throw new IOException("Image exceeds 20 MB");
-                    }
-                    output.write(buffer, 0, read);
-                }
-                return output.toByteArray();
+                return readImage(input, contentLength, request);
             }
         } finally {
             request.untrackDownload(connection);
@@ -1232,46 +1239,48 @@ public final class FaceSearchStore implements AutoCloseable {
         }
     }
 
-    /**
-     * Read dimensions before downsampling; send only even-sized Bitmaps with a longest side of at most
-     * 1080 px to the SDK.
-     *
-     * 先读尺寸再降采样，最终只把最长边不超过 1080px 的偶数尺寸 Bitmap 送入 SDK。
-     */
-    private static Bitmap decodeBitmap(byte[] encoded) throws IOException {
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(encoded, 0, encoded.length, bounds);
-        if (bounds.outWidth < 2 || bounds.outHeight < 2) {
-            throw new IOException("Unsupported image data");
+    static byte[] readImage(InputStream input, int contentLength, Request<?> request) throws IOException {
+        checkDownloadActive(request);
+        if (contentLength > MAX_IMAGE_BYTES) {
+            throw new IOException(IMAGE_TOO_LARGE);
         }
+        // Known lengths need just one array. Reject truncated responses before decoding.
+        // Content-Length may be absent, so also enforce the size cap on streamed responses.
+        if (contentLength > 0) {
+            byte[] bytes = new byte[contentLength];
+            int offset = 0;
+            while (offset < bytes.length) {
+                int count = input.read(bytes, offset, bytes.length - offset);
+                checkDownloadActive(request);
+                if (count < 0) {
+                    throw new IOException("Truncated image");
+                }
+                offset += count;
+            }
+            if (input.read() != -1) {
+                throw new IOException("Unexpected image length");
+            }
+            return bytes;
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream(16 * 1024);
+        byte[] buffer = new byte[16 * 1024];
+        int total = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            checkDownloadActive(request);
+            total += read;
+            if (total > MAX_IMAGE_BYTES) {
+                throw new IOException(IMAGE_TOO_LARGE);
+            }
+            output.write(buffer, 0, read);
+        }
+        return output.toByteArray();
+    }
 
-        int sampleSize = 1;
-        while (bounds.outWidth / sampleSize > MAX_IMAGE_DIMENSION * 2
-                || bounds.outHeight / sampleSize > MAX_IMAGE_DIMENSION * 2) {
-            sampleSize *= 2;
-        }
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        options.inSampleSize = sampleSize;
-        Bitmap decoded = BitmapFactory.decodeByteArray(encoded, 0, encoded.length, options);
-        if (decoded == null) {
-            throw new IOException("Unsupported image data");
-        }
-
-        int width = decoded.getWidth();
-        int height = decoded.getHeight();
-        float scale = Math.min(1.0f,
-                MAX_IMAGE_DIMENSION / (float) Math.max(width, height));
-        int targetWidth = Math.max(2, ((int) (width * scale)) & ~1);
-        int targetHeight = Math.max(2, ((int) (height * scale)) & ~1);
-        if (targetWidth == width && targetHeight == height) {
-            return decoded;
-        }
-        try {
-            return Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true);
-        } finally {
-            decoded.recycle();
+    // Avoid another blocking read (including the trailing length check) after the user stops.
+    private static void checkDownloadActive(Request<?> request) throws IOException {
+        if (request.isStopping()) {
+            throw new IOException("Import stopped");
         }
     }
 

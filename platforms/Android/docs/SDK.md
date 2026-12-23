@@ -6,11 +6,11 @@
 
 Requires Android 6.0 / API 23 or later and an ARM64 or ARMv7 device.
 
-Version `0.8.52` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
+Version `0.8.60` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.52")
+    implementation("io.github.facesdkpro:hiface-android:0.8.60")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -117,26 +117,57 @@ cameraPreview.setFrameListener(frame -> {
 | `capture().extractFeature(bitmap, callback)` | Extracts a feature for the largest face. Returns `IMAGE_NO_FACE` if no face is found, or `IMAGE_FACE_TOO_SMALL` if either face dimension is under 100 pixels. |
 | `capture().fromBitmap(bitmap, includeFeature, callback)` | Returns the aligned image of the largest face in `getAlignedFace()`. For image-only capture, `getFeature()` is `null`. |
 | `capture().facesFromBitmap(bitmap, includeFeature, callback)` | Returns positions and individual capture results for up to 10 faces. No faces returns an empty list; a small face only affects its own entry. |
-| `capture().startCameraCapture(includeFeature, listener)` | Guides the user through camera enrollment and delivers the result to the callback. |
+| `sdk.capture().captureImage(bitmap, config, callback)` | Enrolls the largest valid face in a photo and returns a `FaceCaptureResult`. |
+| `sdk.capture().startCameraCapture(config, listener)` | Starts guided enrollment. Continue submitting frames until the callback delivers a result. |
 
-The first argument of `startCameraCapture(includeFeature, listener)` is required. Both values deliver a `FaceCaptureResult` with the aligned image to `onResult` on success.
+Use `FaceCaptureConfig.enrollment()` for gallery entries and 1:1 references. The default `BOTH` returns a 333×333 aligned image and a face feature code. `ALIGNED_ONLY` needs no feature model. `FEATURE_ONLY` omits the aligned image and camera JPEG. For feature-only imports use `FaceCaptureConfig.enrollment(FaceCaptureOutput.FEATURE_ONLY)`.
 
-- `true` extracts the face feature code from the photo. Read it with `capture.getFeature()`.
-- `false` skips extraction. `capture.getFeature()` returns `null` and `capture.getAlignedFace()` still returns the aligned image.
+`minSharpness` sets the minimum face sharpness score for enrollment. **The SDK filters out photos with a face sharpness score below this threshold.** A score at or above the threshold passes the sharpness check.
 
-The camera enrollment callback's `FaceCaptureResult` also exposes `getFrameJpeg()`, `getFrameWidth()`, and `getFrameHeight()`.
-The JPEG contains the full scene from the same terminal frame as the 333×333 aligned crop, at quality 95, scaled proportionally to at most 720 pixels on either side. Each read returns an independent copy.
-Static-image APIs, missing frames, or encoding failures produce a `null` JPEG and zero dimensions; valid features and aligned crops remain usable. The SDK creates no files or frame history.
+The default is `2`. The threshold accepts finite values in `[0, 6]`, including decimals. Higher values require sharper photos. Setting the threshold to `0` disables only the sharpness check. All other enrollment requirements still apply.
+
+To change the threshold, use `new FaceCaptureConfig(FaceCaptureOutput.BOTH, 2.5f)`.
+
+The result's `getQuality()` contains the face box, detection confidence, applied threshold and the sharpness score. Detection confidence and sharpness are separate measures. The score can exceed `6` and is absent when scoring is disabled. The same threshold applies to `FEATURE_ONLY`.
+
+Scoring accounts for noise and motion blur. It leaves the portrait and the image used for feature extraction unchanged. Start with the default of 2 and test sharp, out-of-focus, motion-blurred and low-light images on your target devices before adjusting it.
+
+- A blurry photo returns `IMAGE_FACE_TOO_BLURRY` (1204). The SDK checks only the largest face. For local and downloaded batches, count and skip blurry photos, keep any existing record and portrait for that ID, and continue.
+- General photo capture, feature extraction, search, comparison and liveness keep their existing behavior. Importing an existing feature code skips scoring.
+
+For batch enrollment, call `sdk.capture().captureImageBlocking(bitmap, config)` sequentially on a worker. Keep the input alive until return. When an aligned image is requested, each `getAlignedFace()` call creates a separate `Bitmap`. Release it after use.
 
 Apply photo orientation first. Each SDK has one active static-image job and room for four waiting jobs. Submit batch photos one at a time. Photo APIs require no camera permission and perform no liveness check.
 
-Use `extractFeature` when no preview is needed. For bulk import, call `extractFeatureBlocking` sequentially on a worker and retain the input until return. Each `getAlignedFace()` allocates a separate `Bitmap`; release it when unused and avoid repeated reads. Strict single-face enrollment requires exactly one `facesFromBitmap` entry with successful `getCapture()`. The largest-face APIs do not reject multi-person photos.
+**Camera progress and cancellation**
+
+Read `progress.getStage()` in `onProgress`. Guided enrollment requires one qualifying face by default. Once size and pose qualify, the SDK checks stability using at least three face boxes from the last 500 ms. The window does not add a fixed 500 ms delay.
+
+| Stage | How to respond |
+|---|---|
+| `FACE_UNSTABLE` | The face moved or the SDK needs more samples. Clear the countdown and ask the person to hold still. |
+| `HOLD_STILL` | Show a 700 ms countdown and keep submitting frames. Movement can reset the countdown. |
+| `FACE_TOO_BLURRY` | The capture fell below the threshold. Ask the person to hold still, clear the countdown and keep feeding the same request. Starting with the next frame, the SDK checks the face, pose and stability again before a new full countdown. |
+
+After a blurry capture, the SDK holds back the unstable-face and hold-still prompts for 800 ms. Sampling and the countdown continue. Show other guidance, results and timeouts as soon as they arrive.
+
+When scoring is enabled, the SDK checks only the captured frame, once per countdown. Preview and countdown frames are never scored. A blurry capture produces only a progress callback. The SDK skips feature extraction and delivers no result for that capture. There is no need to call `startCameraCapture` again or schedule retries. Ask for confirmation after `onResult` and save that result without rescoring.
+
+Guided enrollment has no default timeout or attempt limit. If blur persists, suggest checking focus or lighting. Call `request.cancel()` when the user leaves and release the camera in your app.
+
+The camera enrollment callback's `FaceCaptureResult` also exposes `getFrameJpeg()`, `getFrameWidth()`, and `getFrameHeight()`.
+The JPEG contains the full scene from the same terminal frame as the 333×333 aligned crop, at quality 95, scaled proportionally to at most 720 pixels on either side. Each read returns an independent copy.
+Feature-only output, static-image APIs, missing frames, or encoding failures produce a `null` JPEG and zero dimensions; valid features and aligned crops remain usable. The SDK creates no files or frame history.
 
 ```java
-FaceRequest request = sdk.capture().startCameraCapture(true, new FaceCaptureListener() {
+FaceRequest request = sdk.capture().startCameraCapture(FaceCaptureConfig.enrollment(), new FaceCaptureListener() {
     @Override
     public void onProgress(@NonNull FaceFlowProgress progress) {
-        // Update the instructions.
+        if (progress.getStage() == FaceFlowStage.FACE_TOO_BLURRY) {
+            // Show the blur prompt, clear the countdown and keep sending frames.
+            return;
+        }
+        // Show the countdown only during HOLD_STILL.
     }
     @Override
     public void onResult(@NonNull FaceCaptureResult capture) {
@@ -159,7 +190,7 @@ Start `liveness().startCameraLiveness(config, listener)` or `verification().star
 |---|---|---|
 | `referenceFeature` | Required for 1:1 verification | The enrolled face feature. |
 | `threshold` | Recommended 0.75–0.85; default 0.80 | Minimum 1:1 similarity. A completed comparison below this threshold returns a mismatch. |
-| `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
+| `rgbLivenessThreshold` | 0.80–0.99, default 0.88 | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
 | `actions` | 0–4 actions, empty by default | An empty action list still runs passive liveness in the liveness flow. |
 | `enableSilentLiveness` | Boolean, off by default for 1:1 verification | Also requires passive liveness when enabled. |
 | `allowMultipleFaces` | Boolean, off by default | Controls whether the flow accepts more than one face in view. |
@@ -172,7 +203,7 @@ The recommended similarity range is 0.75–0.85, with 0.80 as the default config
 
 Set the RGB liveness threshold separately for standalone liveness and for 1:1 verification. After discarding the highest and lowest of seven scores, the average of the other five must meet the threshold. Identity matching, camera search and infrared checks have separate thresholds.
 
-These examples set the liveness threshold to 0.92 for each flow and keep the 1:1 identity threshold at 0.80. Omit `rgbLivenessThreshold` to use the default of 0.90.
+These examples set the liveness threshold to 0.92 for each flow and keep the 1:1 identity threshold at 0.80. Omit `rgbLivenessThreshold` to use the default of 0.88.
 
 ```java
 FaceLivenessConfig live = FaceLivenessConfig.builder()
@@ -263,7 +294,7 @@ Use `search().startCameraSearch(config, listener)` for continuous search. It man
 |---|---|---|
 | `mode` | `SINGLE_FACE` / `MULTI_FACE`; default `SINGLE_FACE` | Single-face mode selects the largest face. Multi-face mode processes up to `maxFacesPerFrame` faces. |
 | `needLiveness` | `true` / `false`; default `true` in single-face mode and `false` in multi-face mode | Enables RGB passive liveness. Multi-face mode rejects `true`. Paired IR search disables RGB liveness. |
-| `rgbLivenessThreshold` | 0.80–0.99, default 0.90 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
+| `rgbLivenessThreshold` | 0.80–0.99, default 0.88 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
 | `returnFrameJpeg` | Defaults to `false` | Set to `true` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
 | `threshold` | 0.75–0.85 inclusive, default 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
 | `searchIntervalMillis` | 200–5,000 ms, default 200 ms | Only a successful match delays the next search. Detection continues. Values below 200, including 0, become 200. Values above 5,000 become 5,000. |

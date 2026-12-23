@@ -173,7 +173,7 @@ public:
     std::string comparison_first_path, comparison_second_path, comparison_first_error, comparison_second_error;
     std::optional<float> comparison_similarity;
     std::shared_ptr<Image> image_first, image_second, aligned_preview;
-    uint32_t import_saved = 0, import_failed = 0, import_processed = 0, import_total = 0;
+    uint32_t import_saved = 0, import_failed = 0, import_blurry = 0, import_processed = 0, import_total = 0;
 private:
     // Consume and copy the terminal Core result before stopping its flow handle. Successful capture
     // becomes a draft; verification/liveness becomes a display result with optional JPEG and scores.

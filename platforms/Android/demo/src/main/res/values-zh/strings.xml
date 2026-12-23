@@ -129,7 +129,7 @@
     <string name="search_ui_move_back">请后退一点</string>
     <string name="search_ui_large_hint">人脸太大，请离摄像头远一点</string>
     <string name="search_ui_rgb_label">RGB 活体检测阈值</string>
-    <string name="search_ui_rgb_help">0.80–0.99，默认 0.90。数值越高，活体要求越严格。</string>
+    <string name="search_ui_rgb_help">0.80–0.99，默认 0.88。数值越高，活体要求越严格。</string>
     <string name="search_ui_rgb_error">请输入 0.80–0.99 之间的数值</string>
     <string name="search_ui_move_closer">请靠近摄像头</string>
     <string name="search_ui_size_hint">人脸太小，请靠近一些</string>
@@ -317,7 +317,6 @@
     <string name="recognition_canceled">检测已取消</string>
     <string name="recognition_result_frame">检测结束时的相机画面</string>
     <string name="recognition_invalid_options">检测参数无效，请返回重新选择。</string>
-    <string name="enroll_single_photo">请选择只有一张人脸的照片。</string>
     <string name="recognition_video_save_failed">视频保存失败。</string>
     <string name="recognition_video_saved_prompt">视频已录制，请选择操作</string>
     <string name="recognition_video_preview">预览</string>
@@ -327,4 +326,6 @@
     <string name="recognition_video_share_failed">视频分享失败。</string>
     <string name="recognition_video_preview_failed">视频无法播放。</string>
     <string name="detection_shutter">拍照</string>
+    <string name="capture_status_blurry">人脸模糊，请保持稳定</string>
+    <string name="capture_import_blurry">模糊图片 %1$d 张</string>
 </resources>

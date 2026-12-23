@@ -2089,8 +2089,8 @@
       "value": "RGB liveness threshold %.2f"
     },
     {
-      "name": "demo_6a20eb4c7f20",
-      "value": "0.80–0.99. Default 0.90. A higher value is stricter."
+      "name": "demo_0de761f4f6bc",
+      "value": "0.80–0.99. Default 0.88. A higher value is stricter."
     },
     {
       "name": "demo_336a5eb780ec",
@@ -2527,6 +2527,18 @@
     {
       "name": "demo_c10485d207fe",
       "value": "Could not load face models."
+    },
+    {
+      "name": "demo_8ceef9d47d79",
+      "value": "Face is blurry. Hold still."
+    },
+    {
+      "name": "demo_642e7808d4ef",
+      "value": "Face is blurry. Choose a clearer photo."
+    },
+    {
+      "name": "demo_39c5451c035b",
+      "value": ", {0} blurry"
     },
     {
       "name": "demo_c3898fbb4d92",

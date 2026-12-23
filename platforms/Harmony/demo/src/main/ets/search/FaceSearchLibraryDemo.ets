@@ -508,7 +508,8 @@ export struct FaceSearchLibraryDemo {
     this.stoppingImport = false;
     if (result.isFailure()) throw new Error(DemoErrorUi.describe(result.requireError()));
     const summary: FaceSearchImportSummary = result.requireValue();
-    const message: string = DemoL10n.text("{0}：已保存 {1} 条，失败 {2} 条", [String(summary.stopped ? DemoL10n.text("已停止") : DemoL10n.text("导入完成")), String(summary.imported), String(summary.failed)]);
+    const message: string = DemoL10n.text("{0}：已保存 {1} 条，失败 {2} 条", [String(summary.stopped ? DemoL10n.text("已停止") : DemoL10n.text("导入完成")), String(summary.imported), String(summary.failed)]) +
+      (summary.blurry > 0 ? DemoL10n.text("，模糊图片 {0} 张", [String(summary.blurry)]) : "");
     if (this.exitAfterImport) {
       this.importResultMessage = message;
       this.showImportResult();

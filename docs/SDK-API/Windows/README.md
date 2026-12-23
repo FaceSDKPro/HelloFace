@@ -1,6 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# HiFace Windows SDK · 0.8.52
+# HiFace Windows SDK · 0.8.60
 
 
 ## Quick start
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](example.html) loads the built-in CPU models and runs detection on a blank image. It prints `Built-in CPU models and blank RGBA detection passed without external model files` on success. The example build copies the DLLs next to the executable.
 
-For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.52 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
+For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.60 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
 
 ## API reference
 
@@ -49,7 +49,75 @@ The detection result contains face data and dimensions only. `image_width` and `
 
 ### Face enrollment and photo capture
 
-Include `<hiface/hiface_result_envelope.h>`. Camera enrollment, liveness, and verification return the full scene from the same terminal sample through `hiface_session_face_flow_copy_result_with_media_v1`. Read `HiFaceFlowMediaV1.jpeg`, `jpeg_size`, `width`, and `height`. The shared Core encodes JPEG at quality 95, preserving aspect ratio without upscaling and limiting both dimensions to 720. Missing images or encoding failures return NULL/0; features and the 333×333 aligned crop retain their existing result semantics. Bytes remain valid after stop or the next start; call `hiface_flow_media_release_v1` when finished. No files or image history are created. Static photos can return aligned images, features or both, without a camera frame JPEG.
+Include `<hiface/hiface_result_envelope.h>`. Camera enrollment with an aligned image, liveness, and verification can return the full scene from the same terminal sample through `hiface_session_face_flow_copy_result_with_media_v1`. Read `HiFaceFlowMediaV1.jpeg`, `jpeg_size`, `width`, and `height`. The shared Core encodes JPEG at quality 95, preserving aspect ratio without upscaling and limiting both dimensions to 720. Missing images or encoding failures return NULL/0; features and the 333×333 aligned crop retain their existing result semantics. Bytes remain valid after stop or the next start; call `hiface_flow_media_release_v1` when finished. No files or image history are created. Static photos can return aligned images, features or both, without a camera frame JPEG.
+
+#### Gallery enrollment and 1:1 reference photos
+
+Initialize `HiFaceCaptureConfigV1` with `HIFACE_CAPTURE_ENROLLMENT_INIT`. The default `HIFACE_CAPTURE_BOTH` returns an aligned image and a feature. `HIFACE_CAPTURE_ALIGNED_ONLY` needs no feature model. `HIFACE_CAPTURE_FEATURE_ONLY` omits the aligned image and scene JPEG. Pass `NULL, 0` for omitted buffers. For example, a batch importer can request only the feature.
+
+```c
+HiFaceCaptureConfigV1 config = HIFACE_CAPTURE_ENROLLMENT_INIT;
+config.output = HIFACE_CAPTURE_FEATURE_ONLY;
+HiFaceCaptureQualityV1 quality = {0};
+float feature[HIFACE_FACE_FEATURE_DIMENSION];
+HiFaceStatus status = hiface_session_capture_image_v1(
+    session, rgba, rgba_size, width, height, &config, &quality,
+    feature, HIFACE_FACE_FEATURE_DIMENSION, NULL, 0);
+```
+
+`min_sharpness` sets the minimum face sharpness score for enrollment. **The SDK filters out photos with a face sharpness score below this threshold.** A score at or above the threshold passes the sharpness check.
+
+The default is `2`. The threshold accepts finite values in `[0, 6]`, including decimals. Higher values require sharper photos. Setting the threshold to `0` disables only the sharpness check. All other enrollment requirements still apply. Feature-only enrollment uses the same threshold.
+
+`quality` contains the face box, detection confidence and applied threshold. Detection confidence and sharpness are separate measures. Read `sharpness` only if `has_sharpness` is 1. Scores can exceed `6`.
+
+Scoring accounts for noise and motion blur. It leaves the portrait and the image used for feature extraction unchanged. Start with the default of 2 and test sharp, out-of-focus, motion-blurred and low-light images on your target devices before adjusting it.
+
+- Only the largest valid face is checked. Save the feature only on `HIFACE_STATUS_OK`. On `HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY` you can inspect quality. Count and skip the image in local and downloaded batches and keep the existing record and portrait.
+- General image capture, extraction, search, comparison, liveness and feature-code imports skip this enrollment check.
+
+**Guided camera enrollment**
+
+This example requests both an aligned image and a feature from a prepared `session`. Read `now_ms` and all subsequent frame timestamps in milliseconds from the same monotonic clock.
+
+```c
+HiFaceCaptureConfigV1 enrollment = HIFACE_CAPTURE_ENROLLMENT_INIT;
+HiFaceFlowConfigV1 flow = {0};
+flow.struct_size = sizeof(flow);
+flow.api_version = HIFACE_C_API_VERSION_V1;
+flow.mode = HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE;
+flow.capture = enrollment;
+flow.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
+flow.frontal_hold_ms = HIFACE_CAPTURE_FRONTAL_HOLD_MS;
+HiFaceStatus started = hiface_session_face_flow_start_v1(session, &flow, now_ms);
+```
+
+- For an image only, set `flow.mode` to `HIFACE_FLOW_GUIDED_CAPTURE` and `flow.capture.output` to `HIFACE_CAPTURE_ALIGNED_ONLY`. For a feature only, keep the mode shown above and set the output to `HIFACE_CAPTURE_FEATURE_ONLY`.
+- If both fields of `flow.capture` are zero, the SDK chooses the output from the mode and still uses a threshold of 2. To disable scoring, keep a valid `output` and set `flow.capture.min_sharpness = 0`.
+- The example sets `HIFACE_CAPTURE_FRONTAL_HOLD_MS` (700 ms) explicitly. In C, `frontal_hold_ms = 0` skips the hold duration. The face still has to be stable.
+
+After startup succeeds, keep calling `hiface_session_process_camera_yuv420_v1`. By default the SDK requires one qualifying face and at least three face boxes from the last 500 ms to assess stability. Read `out_event.kind` and `out_event.stage` to update the UI.
+
+| Progress or result | How to respond |
+|---|---|
+| `HIFACE_STAGE_FACE_UNSTABLE` | The face moved or more samples are needed. Clear the countdown. |
+| `HIFACE_STAGE_HOLD_STILL` | Show the countdown for `frontal_hold_ms`. When enabled, scoring runs once on the frame captured at the end of the hold. |
+| `HIFACE_STAGE_FACE_TOO_BLURRY` | This is a `HIFACE_FLOW_EVENT_PROGRESS` event. Show a blur prompt, clear the countdown and keep feeding the same request. Starting with the next frame, the SDK checks the face, pose and stability again before a new full countdown. No feature is extracted and there is no result to copy. |
+| `HIFACE_FLOW_EVENT_RESULT_AVAILABLE` | Copy the result and check `outcome`. Read `HiFaceFlowResultV1.capture` and the requested outputs only on `HIFACE_FLOW_OUTCOME_PASSED`. Save after confirmation without rescoring. |
+
+After a blurry capture, the SDK holds back the unstable-face and hold-still prompts for 800 ms. Sampling and the countdown continue. Show other guidance, results and timeouts as soon as they arrive.
+
+The example sets all timeouts to zero, so enrollment can continue indefinitely if the image stays blurry. There is no need to restart the flow or schedule retries. Call `hiface_session_face_flow_stop_v1` when leaving. If you set `final_capture_timeout_ms`, blur does not extend that deadline.
+
+**Windows C++**
+
+Use `auto config = hiface::FaceCaptureConfig::enrollment();` and set `config.output` and `config.minSharpness` as needed. The SDK filters out photos with a face sharpness score below `config.minSharpness`.
+
+- For photos, call `client.captureImage(image, config)` and read `CaptureResult::quality` on success. Check `hiface::Error::status` on failure.
+- For the camera, call `client.startCameraCapture(config)`. Inspect `FrameUpdate::event` after `client.process(frame)` and read `FlowResult::quality()` from `FrameUpdate::result` on success. Call `client.cancelFlow()` when leaving.
+- The C++ default hold is 700 ms. To customize it, set `FlowOptions::capture` and `frontal_hold_ms` before calling `beginFlow`. The Windows Demo uses 1000 ms.
+
+#### General photo capture
 
 - `hiface_session_capture_rgba_v1` returns an aligned image, a feature, or both for the largest face. No face and a face that is too small return `HIFACE_STATUS_IMAGE_NO_FACE` and `HIFACE_STATUS_IMAGE_FACE_TOO_SMALL`, respectively.
 - `hiface_session_capture_faces_rgba_v1` handles multiple faces. Supply a capacity of 1–10 and check each face's status. No faces is a successful `count=0`.
@@ -60,14 +128,12 @@ In C, the capture mode and output buffers control feature extraction. Photo capt
 - To get a face feature code, supply `out_feature` (`out_features` for multiple faces) for photos or use `HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE` for guided capture. On success, pass each face's floating-point values to `hiface_feature_encode_text_v1`.
 - For aligned images only, supply preview buffers. Pass `out_feature=NULL` and `out_feature_count=0` for one face or `out_features=NULL` for multiple faces. For guided capture, use `HIFACE_FLOW_GUIDED_CAPTURE`.
 
-In C++, `include_feature` controls whether the SDK extracts a face feature code from the photo.
+For general C++ photo capture, `include_feature` controls whether the SDK extracts a face feature code from the photo.
 
 - `true` extracts the code. `client.capture(image, true)` returns a `CaptureResult` with the aligned image in `preview`, the face feature code in `text` and floating-point values in `feature`. `captureFaces` provides the same feature fields for each successful capture.
 - `false` (default) skips extraction. `client.capture(image)` still returns the aligned image, `text` is empty and `feature` is `std::nullopt`.
 
-For guided capture, set `FlowOptions::include_feature`. When `true`, read the code from `FlowResult::feature`. When `false`, that string is empty. Use `client.extractFeature(image)` for floating-point values alone.
-
-Feature capacity is measured in `HIFACE_FACE_FEATURE_DIMENSION` float elements; preview capacity is `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` bytes. To omit previews, pass `NULL/0`. Strict single-face enrollment uses the multi-face API with capacity 10 and requires one returned face with status `OK`; largest-face capture does not reject multi-person photos.
+Feature capacity is measured in `HIFACE_FACE_FEATURE_DIMENSION` float elements; preview capacity is `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` bytes. To omit previews, pass `NULL/0`.
 
 ### Liveness and 1:1 verification
 
@@ -81,7 +147,7 @@ Choose a mode with `hiface_session_face_flow_start_v1` and keep feeding frames. 
 |---|---|---|
 | `action_count` | 0–4; enrollment requires 0 | Action count. Standalone liveness with 0 actions still runs passive liveness. |
 | `verification_threshold` | Recommended 0.75–0.85; use 0.80 explicitly | A completed comparison below this score returns a mismatch. Also supply `verification_reference` and the reference feature length for verification. |
-| `rgb_liveness_threshold` | 0.80–0.99, default 0.90. In C, 0 selects the default | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
+| `rgb_liveness_threshold` | 0.80–0.99, default 0.88. In C, 0 selects the default | Applies to standalone liveness and 1:1 with passive liveness enabled. Equality passes. Setting it does not enable liveness. |
 | `action_timeout_ms` | Suggested 3,000 ms | Per-action timer; zero or less disables it. |
 | `face_acquisition_timeout_ms` | Suggested 10,000 ms | Initial face acquisition timer; zero or less disables it. |
 | `face_lost_timeout_ms` | Suggested 300 ms; zero or less disables it | Wait after the selected face leaves the frame. |
@@ -91,7 +157,7 @@ Choose a mode with `hiface_session_face_flow_start_v1` and keep feeding frames. 
 | `min_face_size_pixels` | Finite and greater than 0; suggested 100 px | Minimum capture face width and height; final verification may still sample smaller faces. Explicitly required. |
 | `frontal_hold_ms` | At least 0, suggested 1,000 ms | Passive liveness schedules seven samples over this duration after a 400 ms frontal hold. For 1:1 verification with passive liveness and no actions, the schedule spans at least 1,150 ms. The earliest possible completion is 1,550 ms after the first eligible frontal frame. |
 
-Use a prepared `session`. Read `now_ms` in milliseconds from the same monotonic clock used for subsequent frames. This example sets the RGB liveness threshold to 0.92. Leave `rgb_liveness_threshold` at zero to use 0.90.
+Use a prepared `session`. Read `now_ms` in milliseconds from the same monotonic clock used for subsequent frames. This example sets the RGB liveness threshold to 0.92. Leave `rgb_liveness_threshold` at zero to use 0.88.
 
 ```c
 HiFaceFlowConfigV1 config = {0};
@@ -117,7 +183,7 @@ Pass a null output buffer and zero capacity to `hiface_session_face_flow_copy_fr
 
 For identity matching, the recommended similarity range is 0.75–0.85. The 1:1 and feature-query APIs accept 0–1. Camera search accepts only 0.75–0.85. In C, set `verification_threshold` explicitly to 0.80 to match the default in the high-level APIs.
 
-Set the RGB liveness threshold separately for standalone liveness and for 1:1 verification. After discarding the highest and lowest of seven scores, the average of the other five must meet the threshold. Identity matching, camera search and infrared checks have separate thresholds. In C++, set `FlowOptions.rgb_liveness_threshold` to a value from 0.80 to 0.99. It defaults to 0.90.
+Set the RGB liveness threshold separately for standalone liveness and for 1:1 verification. After discarding the highest and lowest of seven scores, the average of the other five must meet the threshold. Identity matching, camera search and infrared checks have separate thresholds. In C++, set `FlowOptions.rgb_liveness_threshold` to a value from 0.80 to 0.99. It defaults to 0.88.
 
 Read `outcome` with `hiface_session_face_flow_copy_result_v1`, and check `flags` before using optional scores or data. For standalone infrared liveness, load the IR model with `hiface_windows_session_load_model_v1`, then call `hiface_session_evaluate_infrared_liveness_v1` with a real GRAY8 IR frame, its face box, and a required threshold calibrated on the target camera (recommended 0.80–0.99, starting at 0.90; the API accepts values greater than 0 and at most 1).
 
@@ -182,7 +248,7 @@ Start continuous search with `hiface_session_search_start_v1`. Use one monotonic
 |---|---|---|
 | `multi_face` | 0 or 1; suggested 0 | 0 selects the largest face. 1 processes multiple faces, up to `max_faces`. |
 | `need_liveness` | 0 or 1; suggested 1 for single-face mode | 1 enables RGB passive liveness; 0 disables it. Multi-face mode requires 0. |
-| `rgb_liveness_threshold` | 0.80–0.99, 0 selects 0.90 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
+| `rgb_liveness_threshold` | 0.80–0.99, 0 selects 0.88 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
 | `return_frame_jpeg` | Defaults to `0` | Set to `1` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
 | `threshold` | Required; 0.75–0.85 inclusive; suggested 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
 | `max_faces` | 1–5; start with 3 for multi-face search | Limits faces per frame in multi-face mode. Single-face mode selects the largest face. |

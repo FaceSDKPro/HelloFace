@@ -15,9 +15,9 @@
     <key>CFBundlePackageType</key>
     <string>FMWK</string>
     <key>CFBundleVersion</key>
-    <string>34</string>
+    <string>35</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.8.52</string>
+    <string>0.8.60</string>
     <key>MinimumOSVersion</key>
     <string>15.0</string>
     <key>CFBundleSupportedPlatforms</key>

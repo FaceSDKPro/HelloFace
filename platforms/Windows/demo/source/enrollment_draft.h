@@ -19,10 +19,6 @@ inline std::string normalizeMetadata(const std::string& value) {
 // 采集成功仅形成草稿，必须明确确认后才持久化；HF1 留在工作线程，不交给 UI 或诊断日志。
 class EnrollmentDraft {
 public:
-    static void requireSingleFace(size_t count) {
-        if (!count) throw SdkError(HIFACE_STATUS_IMAGE_NO_FACE, uiText(u8"图片中未检测到人脸，请选择清晰的单人正脸照片"));
-        if (count != 1) throw std::runtime_error(uiText(u8"图片中有多张人脸，请裁剪为单人照片后重新选择，避免录错人员"));
-    }
     static void validateMetadata(const std::string& id, const std::string& group, const std::string& tag) {
         if (id.find_first_not_of(" \t\r\n") == std::string::npos)
             throw std::runtime_error(uiText(u8"请填写人员 ID，不能只输入空格；当前预览会保留"));

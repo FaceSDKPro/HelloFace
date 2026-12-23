@@ -96,11 +96,8 @@ public:
     Image capturePreview(const Image& image) { return client_.capture(image).preview; }
     Feature capture(const Image& image) { return client_.extractFeature(image); }
     CaptureResult captureWithPreview(const Image& image) { return client_.capture(image, true); }
-    // Require exactly one detected face before accepting an album enrollment sample, including detections
-    // whose extraction failed. Return an owned capture preview/feature draft; explicit confirmation still
-    // controls persistence.
-    //
-    // 相册录入要求检测结果恰有一张脸，提取失败的人脸也计数；返回独立持有的预览/特征草稿，保存仍须明确确认。
+    // Stage the largest qualified face for confirmation. Batch imports can omit the preview.
+    Feature captureEnrollmentFeature(const Image& image);
     CaptureResult captureEnrollmentImage(const Image& image);
     void saveFeature(const std::string& id, const Feature& feature) { client_.saveFeature(id, feature); }
     std::vector<std::pair<std::string, float>> query(const Feature& feature) { return client_.query(feature); }

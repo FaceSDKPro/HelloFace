@@ -20,6 +20,25 @@ struct SearchOptions {
     float rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
     bool return_frame_jpeg = false;
 };
+/// 仅取特征时不返回对齐图或场景图。仅取图时不加载特征模型。
+enum class FaceCaptureOutput : int32_t {
+    ALIGNED_ONLY = HIFACE_CAPTURE_ALIGNED_ONLY,
+    FEATURE_ONLY = HIFACE_CAPTURE_FEATURE_ONLY,
+    BOTH = HIFACE_CAPTURE_BOTH
+};
+struct FaceCaptureConfig {
+    FaceCaptureOutput output = FaceCaptureOutput::BOTH;
+    /// 人脸录入的最低清晰度分数，默认为 2，须为 [0, 6] 内的有限数。阈值越高，要求越严格。
+    /// 分数低于设定值时，SDK 会过滤该照片，不予录入。分数等于或高于设定值时通过清晰度检查。
+    /// 设为 0 仅关闭清晰度检测，其他录入条件不变。
+    float minSharpness = HIFACE_DEFAULT_MIN_SHARPNESS;
+    static FaceCaptureConfig enrollment(FaceCaptureOutput output = FaceCaptureOutput::BOTH) {
+        return {output, HIFACE_DEFAULT_MIN_SHARPNESS};
+    }
+};
+/// 旋转后、未镜像的目标像素框和检测置信度。仅在 has_sharpness 为 1 时读取 sharpness。
+/// 清晰度分数已考虑噪声和方向性模糊，可以超过 6。
+using FaceCaptureQuality = HiFaceCaptureQualityV1;
 enum class FlowKind { Capture, Liveness, Verification };
 struct FlowOptions {
     FlowKind kind = FlowKind::Capture;
@@ -31,11 +50,10 @@ struct FlowOptions {
     /// 请在使用后及时删除录像。Demo 每次保存成功后自动删除专用目录内超过 31 天的录像。
     /// 接入方另存的副本由接入方自行清理。
     bool recordVideo = false;
-    // 未指定时沿用当前模式的 Core 默认值；显式值须为非负毫秒数。
+    /// 引导录入默认保持 700 ms。0 跳过保持时长，仍须通过人脸框稳定性检查。
     std::optional<int64_t> frontal_hold_ms;
-    /// 仅用于 FlowKind::Capture。true 从采集的照片中提取人脸特征编码，通过 FlowResult::feature 返回。
-    /// 默认为 false，此时仍返回对齐图，FlowResult::feature 为空字符串。
-    bool include_feature = false;
+    /// 仅用于引导录入。模糊抓拍只上报进度，沿用当前请求重新判断稳定性。
+    FaceCaptureConfig capture = FaceCaptureConfig::enrollment();
     /// 独立活体和启用静默活体的 1:1 使用，范围 0.80–0.99，等于阈值即通过活体检测。
     float rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
 };
@@ -44,6 +62,7 @@ struct DetailedFace {
     std::vector<HiFaceMeshPointV1> mesh;
 };
 struct CaptureResult {
+    FaceCaptureQuality quality{};
     std::optional<Feature> feature;
     Image preview;
     std::string text;
@@ -58,6 +77,8 @@ struct ImageFaceCapture {
 };
 struct FlowResult {
     HiFaceFlowResultV1 metadata{};
+    /// 仅在引导录入成功后读取。只取特征时仍返回质量信息，preview 和 frameJpeg 为空。
+    const FaceCaptureQuality& quality() const noexcept { return metadata.capture; }
     Image preview;
     std::string feature;
     // 活体/验证的可选 RGBA 显示适配；录入通过 frameJpeg 返回整图，避免再复制一份像素。
@@ -106,10 +127,13 @@ public:
     void pauseSearch(bool paused);
     void configureDetection(uint32_t max_faces, bool detailed);
     void useSearch(bool enabled);
-    // Starts one capture/action/verification flow; cancels search until completion.
-    //
-    // 启动一次采集/动作/验证，期间停止搜索；参考特征在调用内复制。
+    /// 引导录入仅在稳定保持结束后对抓拍帧评分。每次调用 process 后检查 FrameUpdate::event。
+    /// 收到 HIFACE_STAGE_FACE_TOO_BLURRY 时重置界面倒计时，继续送帧，等待 SDK 重新判断稳定性。
+    /// 默认没有采集超时。成功后从 FrameUpdate::result 取结果，提前退出调用 cancelFlow()。
+    void startCameraCapture(const FaceCaptureConfig& config = FaceCaptureConfig::enrollment());
+    /// 启动一次采集、活体或验证，期间停止搜索。参考特征在调用内复制。
     void beginFlow(const FlowOptions& options);
+    /// 取消当前流程。相机及其输入缓冲区仍由宿主管理。
     void cancelFlow();
     bool flowActive() const { return flow_active_; }
     // Feed one frame on the owning worker. current() suppresses a stale flow result
@@ -120,7 +144,10 @@ public:
     std::vector<HiFaceFaceV1> detect(const Image& image);
     FrameUpdate detectDetailed(const Image& image, uint32_t max_faces, bool detailed);
     Feature extractFeature(const Image& image);
-    /// 采集照片中最大的人脸，返回包含对齐图的 CaptureResult。
+    /// 图片录入只检查最大有效脸。低于阈值时抛出 Error，status 为 HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY。
+    /// 批量调用方可跳过该图并保留同 ID 的原记录，其他执行错误需单独处理。
+    CaptureResult captureImage(const Image& image, const FaceCaptureConfig& config = FaceCaptureConfig::enrollment());
+    /// 通用图片采集不做录入清晰度检查。采集照片中最大的人脸，返回包含对齐图的 CaptureResult。
     /// @param include_feature 为 true 时提取人脸特征，编码保存在 CaptureResult::text，浮点特征保存在 feature。
     /// 默认为 false，此时 text 为空字符串，feature 为 std::nullopt。
     CaptureResult capture(const Image& image, bool include_feature = false);
@@ -147,6 +174,7 @@ private:
     bool search_enabled_ = false, search_paused_ = false, flow_active_ = false;
     bool detailed_ = false;
     uint32_t detection_max_ = 1;
+    HiFaceCaptureConfigV1 flow_capture_{};
     HiFaceFlowModeV1 flow_mode_ = HIFACE_FLOW_GUIDED_CAPTURE;
     std::array<bool, 5> loaded_{};
     void stopFlow();

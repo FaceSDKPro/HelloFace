@@ -19,15 +19,15 @@ The Demo returns as soon as a camera flow completes and lets an already-playing 
 
 ## Passive liveness in Face Recognition
 
-In [FaceLivenessFlow](src/main/ets/liveness/FaceLivenessFlow.ets) and [FaceVerificationFlow](src/main/ets/verification/FaceVerificationFlow.ets), `rgbLivenessThreshold` is the final constructor argument after `recordVideo`. Both examples pass 0.90. The 1:1 switch is `silentLivenessEnabled`.
+In [FaceLivenessFlow](src/main/ets/liveness/FaceLivenessFlow.ets) and [FaceVerificationFlow](src/main/ets/verification/FaceVerificationFlow.ets), `rgbLivenessThreshold` is the final constructor argument after `recordVideo`. Both examples pass 0.88. The 1:1 switch is `silentLivenessEnabled`.
 
-The Demo uses the SDK default of 0.90. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
+The Demo uses the SDK default of 0.88. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
 
 To try 1:1 with passive liveness alone, turn off action liveness and keep passive liveness on. The three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 
 ## 1:1 reference enrollment
 
-In Face Recognition, select actions and set **Passive liveness** for 1:1 verification. Swipe through the enrolled portraits and select a Face ID to start verification directly. A thin indicator shows the scroll position while browsing the list. **Liveness Only** always runs a passive check. Actions are optional. Both camera flows return their outcomes to this page without a result dialog. Confirmed captures save a private portrait; older references without photos show a placeholder. Add from Album opens the system photo picker directly from Face Recognition. Cancel to return to the same page, or select a photo with exactly one face and confirm the preview and Face ID to save it. **Use Camera** starts guided capture. Both sources reuse the same confirmation before saving a reference.
+In Face Recognition, select actions and set **Passive liveness** for 1:1 verification. Swipe through the enrolled portraits and select a Face ID to start verification directly. A thin indicator shows the scroll position while browsing the list. **Liveness Only** always runs a passive check. Actions are optional. Both camera flows return their outcomes to this page without a result dialog. Confirmed captures save a private portrait; older references without photos show a placeholder. Add from Album opens the system photo picker directly from Face Recognition. Cancel to return to the same page, or select a photo and confirm the largest face and Face ID to save it. **Use Camera** starts guided capture. Both sources reuse the same confirmation before saving a reference.
 
 [Index](src/main/ets/pages/Index.ets) opens the picker and discards results after navigation. [RealtimeCameraDemo](src/main/ets/pages/RealtimeCameraDemo.ets) handles confirmation for both input sources.
 
@@ -57,7 +57,7 @@ The face library menu offers three actions. All three update records with matchi
 
 1. **Import Local Face Photos** lets you select 1–100 photos. The Demo processes them on the device, saves the largest face and its thumbnail, and skips unreadable photos and photos without a face.
 2. **Import Face Feature Encodings** imports 10,000 bundled features offline.
-3. **Import Online Face Photos** downloads 200 images after confirmation. The Demo extracts features on the device and saves up to 100 successful entries per batch.
+3. **Import Online Face Photos** downloads 200 images after confirmation. The Demo enrolls one photo at a time on the device and can decode the next photo in parallel. By default, it skips photos with a face sharpness score below `2` and continues with the next photo. It saves every 100 successful entries and any remaining entries at the end.
 
 Local Face IDs combine the folder name and the filename without its final extension. For example, `Team/Alex.front.jpg` becomes `Team_Alex.front`. The picker does not provide the original folder. You can enter one folder name for the batch. With no folder name, the ID is the filename without its final extension. To keep identically named photos separate, import them in batches with different folder names.
 

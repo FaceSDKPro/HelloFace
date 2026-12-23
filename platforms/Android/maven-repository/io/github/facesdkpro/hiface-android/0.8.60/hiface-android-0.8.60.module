@@ -3,7 +3,7 @@
   "component": {
     "group": "io.github.facesdkpro",
     "module": "hiface-android",
-    "version": "0.8.52",
+    "version": "0.8.60",
     "attributes": {
       "org.gradle.status": "release"
     }
@@ -40,13 +40,13 @@
       ],
       "files": [
         {
-          "name": "hiface-android-0.8.52.aar",
-          "url": "hiface-android-0.8.52.aar",
-          "size": 10790624,
-          "sha512": "efb5127f24edfa27a73447629333c8e1990d32ce792961233ebd0048595838251b82a8f2f0570c49b5530bc63b7b847c6ef3a43073a59584ba076e4adafc4a65",
-          "sha256": "110f8eef653bc46a33bf9ece38420e749d7d86d02a98ba5613f8fce71b65f890",
-          "sha1": "578ac43ac209296cb2e15e2fae30f9638798ed9d",
-          "md5": "6aaef4f2ad4a375a2b58ebc7aa22f359"
+          "name": "hiface-android-0.8.60.aar",
+          "url": "hiface-android-0.8.60.aar",
+          "size": 10804144,
+          "sha512": "dc1727fbcfc96cc2d1baa5a2368fc4867ce57bde84e719bbcc3e4223da1401bc0f07e1366f2d973e06e302a85e571cdda76e3dda09b92db77269ddfbf57d2bf9",
+          "sha256": "72097a495a8fe03ba0ea99a43fd2ea67cc0daec27e5c8c924fd03f00040c2524",
+          "sha1": "0ec315c80f6415caf57b3cfe10806d02d4619f38",
+          "md5": "c3a9dd612f25228aa5ff34d4b4624c1c"
         }
       ]
     },
@@ -76,13 +76,13 @@
       ],
       "files": [
         {
-          "name": "hiface-android-0.8.52.aar",
-          "url": "hiface-android-0.8.52.aar",
-          "size": 10790624,
-          "sha512": "efb5127f24edfa27a73447629333c8e1990d32ce792961233ebd0048595838251b82a8f2f0570c49b5530bc63b7b847c6ef3a43073a59584ba076e4adafc4a65",
-          "sha256": "110f8eef653bc46a33bf9ece38420e749d7d86d02a98ba5613f8fce71b65f890",
-          "sha1": "578ac43ac209296cb2e15e2fae30f9638798ed9d",
-          "md5": "6aaef4f2ad4a375a2b58ebc7aa22f359"
+          "name": "hiface-android-0.8.60.aar",
+          "url": "hiface-android-0.8.60.aar",
+          "size": 10804144,
+          "sha512": "dc1727fbcfc96cc2d1baa5a2368fc4867ce57bde84e719bbcc3e4223da1401bc0f07e1366f2d973e06e302a85e571cdda76e3dda09b92db77269ddfbf57d2bf9",
+          "sha256": "72097a495a8fe03ba0ea99a43fd2ea67cc0daec27e5c8c924fd03f00040c2524",
+          "sha1": "0ec315c80f6415caf57b3cfe10806d02d4619f38",
+          "md5": "c3a9dd612f25228aa5ff34d4b4624c1c"
         }
       ]
     }

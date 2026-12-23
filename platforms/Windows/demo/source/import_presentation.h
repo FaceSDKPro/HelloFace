@@ -12,7 +12,8 @@ inline const char* importTitle(const ImportProgress& progress, bool active, bool
 }
 inline std::string importCounts(const ImportProgress& p) {
     return uiText(u8"保存=") + std::to_string(p.saved)
-        + uiText(u8" | 失败=") + std::to_string(p.failed);
+        + uiText(u8" | 失败=") + std::to_string(p.failed)
+        + (p.blurry ? uiText(u8" | 模糊=") + std::to_string(p.blurry) : "");
 }
 inline std::string importDetails(const ImportProgress& p) {
     std::string value;

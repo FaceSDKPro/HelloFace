@@ -153,11 +153,12 @@ final class ModelResourceTests: XCTestCase {
             let image = try HiFaceRGBAImage(rgba: rgba, width: width, height: 224)
             do {
                 try await model.prepareAlbumReference(image)
-                XCTAssertEqual(count, 1)
-            } catch ReferencePhotoError.requiresSingleFace {
-                XCTAssertNotEqual(count, 1)
+                XCTAssertGreaterThan(count, 0)
+            } catch let error as HiFaceError {
+                XCTAssertEqual(count, 0)
+                XCTAssertEqual(error.code, .imageNoFace)
             }
-            XCTAssertEqual(model.pendingReferenceFeature != nil, count == 1)
+            XCTAssertEqual(model.pendingReferenceFeature != nil, count > 0)
             XCTAssertNil(try DemoFaceStore.feature(for: id))
         }
         model.enrollmentFaceID = id
@@ -169,20 +170,13 @@ final class ModelResourceTests: XCTestCase {
     }
 
     @MainActor
-    func testAlbumReferenceRequiresOneUsableFaceAndConfirmation() throws {
+    func testAlbumReferenceRequiresConfirmation() throws {
         let model = CameraDemoModel(mode: .capture)
-        let bounds = FaceBounds(x: 0, y: 0, width: 224, height: 224)
         let crop = try HiFaceAlignedImage(rgba: Data(repeating: 128, count: 333 * 333 * 4))
         let sample = FaceCaptureResult(feature: "HF1:" + String(repeating: "A", count: 600), alignedFace: crop)
-        let face = FaceImageCapture(bounds: bounds, capture: .success(sample))
-        let small = FaceImageCapture(bounds: bounds, capture: .failure(HiFaceError(code: .imageFaceTooSmall, message: "")))
         let id = "album-test-" + UUID().uuidString
         model.enrollmentFaceID = id
-        for invalid in [[], [small], [face, small], [face, face]] {
-            XCTAssertThrowsError(try model.stageAlbumReference(invalid))
-            XCTAssertFalse(model.canSaveCapturedReference)
-        }
-        try model.stageAlbumReference([face])
+        try model.stageAlbumReference(sample)
         XCTAssertNotNil(model.alignedFace)
         XCTAssertFalse(model.previewMirrored)
         XCTAssertNil(try DemoFaceStore.feature(for: id))

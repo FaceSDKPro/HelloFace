@@ -50,6 +50,7 @@ std::string stage(HiFaceFlowStageV1 value) {
     switch (value) {
         case HIFACE_STAGE_MULTIPLE_FACES: return "One person at a time";
         case HIFACE_STAGE_FACE_TOO_LARGE: return "Move back a little";
+        case HIFACE_STAGE_FACE_TOO_BLURRY: return "Face is blurry. Hold still.";
         case HIFACE_STAGE_FACE_TOO_SMALL: return "Move closer";
         case HIFACE_STAGE_FACE_NOT_FRONTAL: return "Face the camera";
         case HIFACE_STAGE_HOLD_STILL:
@@ -323,6 +324,7 @@ void FaceWorkflow::startFlow(char mode, bool record_video) {
     // 此模式同时返回对齐图和浮点特征，可用 hiface_feature_encode_text_v1 生成人脸特征编码。
     // 仅取图时使用 HIFACE_FLOW_GUIDED_CAPTURE。
     config.mode = HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE;
+    if (guided_capture) config.capture = HIFACE_CAPTURE_ENROLLMENT_INIT;
     if (verification) config.mode = passive_liveness ? HIFACE_FLOW_FACE_AUTHENTICATION : HIFACE_FLOW_FACE_VERIFICATION;
     else if (liveness) config.mode = HIFACE_FLOW_ACTION_LIVENESS;
     config.frontal_hold_ms = guided_capture ? HIFACE_CAPTURE_FRONTAL_HOLD_MS : HIFACE_LIVENESS_FRONTAL_HOLD_MS;
@@ -332,10 +334,10 @@ void FaceWorkflow::startFlow(char mode, bool record_video) {
     config.multiple_faces_allowed = false;
     if (verification || liveness) {
         // The flow mode enables passive RGB liveness for standalone checks and optionally for 1:1.
-        // The C API accepts 0.80–0.99 inclusive or 0 for the default 0.90. Search has its own setting.
+        // The C API accepts 0.80–0.99 inclusive or 0 for the default 0.88. Search has its own setting.
         //
         // 独立活体始终检查 RGB 静默活体，1:1 由上面的 mode 决定是否检查。
-        // C 接口允许 0.80–0.99，含边界，传 0 使用默认值 0.90。搜索页的阈值单独设置。
+        // C 接口允许 0.80–0.99，含边界，传 0 使用默认值 0.88。搜索页的阈值单独设置。
         config.rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
         const auto& actions = verification ? settings_.verification_actions : settings_.actions;
         config.action_count = actions.size();
@@ -835,7 +837,7 @@ void FaceWorkflow::startImport(const std::string& path, const std::string& kind,
     stop();
     import_entries_.clear();
     imported_photo_id.clear();
-    import_total = import_saved = import_failed = import_processed = 0;
+    import_total = import_saved = import_failed = import_blurry = import_processed = 0;
     if (kind == "local") {
         require(!photos.empty() && photos.size() <= localPhotoLimit, "Choose 1 to 100 photos");
         loadModels(session_, HIFACE_LINUX_LOAD_FEATURE);
@@ -867,10 +869,12 @@ void FaceWorkflow::stepImport() {
                         row.id.find_first_of("\r\n") == std::string::npos, "Invalid photo ID");
                 }
                 const auto photo = local ? readImage(import_photos_[import_processed].c_str()) : downloadDemoImage(import_processed);
-                row.feature = encodeFeature(captureFeature(session_, photo, local ? &preview.rgba : nullptr)).data();
+                row.feature = encodeFeature(captureEnrollmentPhoto(session_, photo, local ? &preview.rgba : nullptr)).data();
             } catch (const DemoError& error) {
                 if (error.sdk_status_known && error.status != HIFACE_STATUS_IMAGE_NO_FACE &&
-                    error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) throw;
+                    error.status != HIFACE_STATUS_IMAGE_FACE_TOO_SMALL &&
+                    error.status != HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY) throw;
+                if (error.sdk_status_known && error.status == HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY) ++import_blurry;
                 ++import_failed;
             }
             if (!row.feature.empty()) {
@@ -895,7 +899,8 @@ void FaceWorkflow::stepImport() {
             import_processed += count; import_saved += count;
         }
         recount();
-        status = "Import " + std::to_string(import_processed) + "/" + std::to_string(import_total) + " | saved " + std::to_string(import_saved) + " | failed " + std::to_string(import_failed);
+        status = "Import " + std::to_string(import_processed) + "/" + std::to_string(import_total) + " | saved " + std::to_string(import_saved) + " | failed " + std::to_string(import_failed)
+        + (import_blurry ? " | blurry " + std::to_string(import_blurry) : "");
         if (import_processed == import_total) { importing_ = false; import_entries_.clear(); import_photos_.clear(); status = "Completed: " + status; }
     } catch (...) {
         // Each completed batch already refreshed the count. Preserve the original failure.
@@ -906,6 +911,7 @@ void FaceWorkflow::stepImport() {
 void FaceWorkflow::cancelImport() {
     if (!importing_) return;
     importing_ = false; import_entries_.clear(); import_photos_.clear();
-    status = "Import stopped | saved " + std::to_string(import_saved) + " | failed " + std::to_string(import_failed); recount();
+    status = "Import stopped | saved " + std::to_string(import_saved) + " | failed " + std::to_string(import_failed)
+        + (import_blurry ? " | blurry " + std::to_string(import_blurry) : ""); recount();
 }
 }

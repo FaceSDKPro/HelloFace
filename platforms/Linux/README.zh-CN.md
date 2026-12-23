@@ -15,9 +15,9 @@ Linux x86_64、ARM64，CPU 推理，公共 C ABI v1。提供桌面摄像头程�
 
 ## 人脸识别页的静默活体阈值
 
-[FaceWorkflow::startFlow](src/desktop/workflow.cpp) 将 `HiFaceFlowConfigV1.rgb_liveness_threshold` 设为 `HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD`（0.90）。C 接口传 0 也使用默认值。独立活体使用 `HIFACE_FLOW_ACTION_LIVENESS`，1:1 加静默活体使用 `HIFACE_FLOW_FACE_AUTHENTICATION`。
+[FaceWorkflow::startFlow](src/desktop/workflow.cpp) 将 `HiFaceFlowConfigV1.rgb_liveness_threshold` 设为 `HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD`（0.88）。C 接口传 0 也使用默认值。独立活体使用 `HIFACE_FLOW_ACTION_LIVENESS`，1:1 加静默活体使用 `HIFACE_FLOW_FACE_AUTHENTICATION`。
 
-Demo 使用 SDK 默认值 0.90，可在代码中改为 0.80–0.99，含边界。独立活体始终执行静默检测，1:1 仅在开启静默活体时检查。SDK 从 7 帧中各去掉一个最高分和最低分，其余 5 帧均分达到阈值即通过活体检测。1:1 还须满足身份相似度阈值（默认 0.80）。搜索页的 1:N 设置独立生效。
+Demo 使用 SDK 默认值 0.88，可在代码中改为 0.80–0.99，含边界。独立活体始终执行静默检测，1:1 仅在开启静默活体时检查。SDK 从 7 帧中各去掉一个最高分和最低分，其余 5 帧均分达到阈值即通过活体检测。1:1 还须满足身份相似度阈值（默认 0.80）。搜索页的 1:N 设置独立生效。
 
 要体验无动作的 1:1 静默活体，请关闭动作活体并保留静默活体。人脸尺寸、关键点和姿态合格后才开始 3 秒最终采样计时。持续保持正脸时，最早在 400 毫秒采集第 1 帧，约 1.55 秒采齐 7 帧。调整分数阈值不会延长采样时间。
 
@@ -149,7 +149,7 @@ HIFACE_MOUSE_CURSOR=software ./run-demo.sh /dev/video0
 `X` 取消流程；Back 返回上一级并停止本页流程。`Esc` 优先关闭弹窗、输入焦点或相机菜单，再返回上一级。进入 RGB 人脸搜索页即自动开始搜索。摄像头断开时可通过 Menu 重连，按 Back 离开搜索。`M` 镜像、`N` 切换/重连摄像头、`Q` 退出。输入框获得焦点后按键用于编辑，
 `Ctrl+V` 粘贴、`Ctrl+A` 全选、`Ctrl+C` 复制、`Tab` / `Shift+Tab` 切换控件；`Esc` 先退出编辑。
 
-从人脸识别页直接选图或开始引导采集，照片须恰好检测到一张人脸。两种方式都先暂存样本。核对预览、填写 Face ID 并确认后，Demo 将 HF1 特征写入独立参考库，尝试保存对齐头像，并返回人脸识别页。点击已有 Face ID 开始验证，空库时先录入。
+从人脸识别页直接选图或开始引导采集，照片按最大有效脸检查清晰度。两种方式都先暂存样本。核对预览、填写 Face ID 并确认后，Demo 将 HF1 特征写入独立参考库，尝试保存对齐头像，并返回人脸识别页。点击已有 Face ID 开始验证，空库时先录入。
 检测、活体、验证和搜索的 Settings 只显示并保存本功能参数。验证页通过 Choose Face ID 重新选择采集的参考；图片搜索进入人脸库后返回会恢复原照片和结果。搜索中点击 Back 先取消请求；导入中返回会先确认停止并保留已提交批次。
 
 参考保存与选择保留原始 HF1，不重新量化。搜索的相机/单图录入先采集并预览，填写 ID/group/tag 后确认保存，相同 ID 直接覆盖。重拍、取消或离页不会入库，也不会替换验证参考。Face Capture 保存已有 ID 时更新该参考，行为与 Android 一致。
@@ -271,7 +271,7 @@ runtime=runtimes/x86_64  # ARM64 改为 runtimes/arm64
 "$runtime/bin/hiface_demo" gallery-export hiface-search.db export.json
 ```
 
-手动照片录入和命令行 `enroll`必须恰好检测到一张脸；第二张脸即使过小、无法提取，也会拒绝录入。
+手动照片录入和命令行 `enroll` 都检查最大脸，默认清晰度阈值为 2。模糊时请换图。本地和网络批量导入跳过模糊图并计数，保留旧记录。相机只在倒计时结束抓拍后评分，模糊时重新判断稳定性并完整倒计时。
 
 命令行 `enroll` 和 `gallery-import` 会更新同 ID 记录。同批重复 ID 的特征、时间、分组和标签取最后一条记录的值。任一记录无效或写入失败时整批回滚，保留此前已提交的批次。导出文件已存在时拒绝覆盖。
 

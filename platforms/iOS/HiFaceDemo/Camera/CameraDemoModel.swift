@@ -484,16 +484,16 @@ final class CameraDemoModel: ObservableObject {
             pipeline.resumeAnalysis()
             status = DemoL10n.text("准备 1:1 验证")
             // Identity requires 0.80 by default. Only requiresSilentLiveness enables the extra RGB check.
-            // Its threshold defaults to 0.90 and accepts 0.80–0.99 inclusive.
+            // Its threshold defaults to 0.88 and accepts 0.80–0.99 inclusive.
             //
             // 1:1 相似度默认须达到 0.80。仅在 requiresSilentLiveness 开启时检查 RGB 静默活体。
-            // 活体阈值默认 0.90，可设为 0.80–0.99，含边界。
+            // 活体阈值默认 0.88，可设为 0.80–0.99，含边界。
             let configuration = try FaceVerificationConfiguration(
                 referenceFeature: reference,
                 requiresSilentLiveness: flowSilentLiveness,
                 actions: actions,
                 allowsMultipleFaces: false, recordVideo: flowRecordVideo,
-                rgbLivenessThreshold: 0.90
+                rgbLivenessThreshold: 0.88
             )
             actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
             detail = FaceFlowPresentation.verificationSummary(configuration)
@@ -646,12 +646,8 @@ final class CameraDemoModel: ObservableObject {
             status = DemoL10n.text("保持正脸稳定")
             detail = DemoL10n.text("保持正脸稳定，生成特征与预览")
             actionTimeoutMilliseconds = Self.captureStableCountdownMilliseconds
-            // The ring shows the 700 ms hold. With includeFeature set to true, onResult delivers
-            // the face feature code in FaceCaptureResult.feature. Save it only after confirmation.
-            //
-            // 圆环显示正脸稳定 700 毫秒的进度。true 表示从照片中提取人脸特征编码，
-            // 通过 FaceCaptureResult.feature 返回，用户确认后再录入。false 时该字段为 nil。
-            request = sdk.startCameraCapture(includeFeature: true, callbacks: FaceCaptureCallbacks(
+            // Only the final frame is scored. A blurry capture restarts the full hold within this request.
+            request = sdk.startCameraCapture(config: .enrollment(), callbacks: FaceCaptureCallbacks(
                 onProgress: { [weak self] progress in self?.handle(progress) },
                 onResult: { [weak self] result in self?.handleCapture(result) },
                 onError: { [weak self] error in self?.handleFlowError(error) }
@@ -661,14 +657,14 @@ final class CameraDemoModel: ObservableObject {
                 phase = .running
                 let actions = flowActions ?? FaceFlowPresentation.randomChallenge(count: 3)
                 // Standalone liveness always runs a passive RGB check after any selected actions.
-                // Set its threshold independently of verification and search (0.80–0.99 inclusive, default 0.90).
+                // Set its threshold independently of verification and search (0.80–0.99 inclusive, default 0.88).
                 //
                 // 独立活体始终执行 RGB 静默检测，有动作时先完成动作。
-                // 阈值默认 0.90，可设为 0.80–0.99，含边界，与 1:1 验证和搜索分别设置。
+                // 阈值默认 0.88，可设为 0.80–0.99，含边界，与 1:1 验证和搜索分别设置。
                 let configuration = try FaceLivenessConfiguration(
                     actions: actions,
                     allowsMultipleFaces: false, recordVideo: flowRecordVideo,
-                    rgbLivenessThreshold: 0.90
+                    rgbLivenessThreshold: 0.88
                 )
                 actionTimeoutMilliseconds = configuration.actionTimeoutMilliseconds
                 status = DemoL10n.text("准备活体检测")
@@ -776,27 +772,19 @@ final class CameraDemoModel: ObservableObject {
 
     // Extract an album candidate for the same confirmation UI used by guided capture.
     func prepareAlbumReference(_ image: HiFaceRGBAImage) async throws {
-        let faces = try await sdk.captureFaces(image, includeFeature: true).get()
+        clearPendingCapture()
+        let result = try await sdk.captureImage(image, config: .enrollment()).get()
         try Task.checkCancellation()
-        try stageAlbumReference(faces)
+        try stageAlbumReference(result)
     }
 
-    /// Require exactly one detected face, including detections whose feature extraction failed. Stage its
-    /// successful sample through the camera confirmation path and show album images without camera
-    /// mirroring.
-    ///
-    /// 要求检测结果恰有一张脸，特征提取失败的人脸也计入数量；成功样本复用相机确认流程，相册预览不应用镜头镜像。
-    func stageAlbumReference(_ faces: [FaceImageCapture]) throws {
+    // The largest face is selected and scored in Core. Show that exact crop before saving.
+    func stageAlbumReference(_ result: FaceCaptureResult) throws {
         clearPendingCapture()
-        // A second detection counts even when its feature could not be extracted.
-        guard faces.count == 1 else {
-            throw ReferencePhotoError.requiresSingleFace
-        }
-        try stageCapture(faces[0].capture.get()).get()
+        try stageCapture(result).get()
         previewMirrored = false
     }
 
-    // Camera and album sources share this validation step before exposing a saveable draft.
     private func stageCapture(_ result: FaceCaptureResult) -> Result<Void, HiFaceError> {
         guard let feature = result.feature, DemoFaceStore.isValidFeature(feature),
               let preview = result.alignedFace?.makeCGImage() else {
@@ -1107,12 +1095,4 @@ final class CameraDemoModel: ObservableObject {
         }
     }
 
-}
-
-/// Localized rejection for an album reference that does not contain exactly one detected face.
-///
-/// 相册基准未恰好检测到一张人脸时的本地化拒绝错误。
-enum ReferencePhotoError: LocalizedError {
-    case requiresSingleFace
-    var errorDescription: String? { DemoL10n.text("请选择只有一张人脸的照片。") }
 }

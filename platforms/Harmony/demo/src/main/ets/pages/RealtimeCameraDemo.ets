@@ -23,6 +23,7 @@ import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   FaceAction,
+  FaceCaptureConfig,
   FaceCaptureResult,
   FaceDetectionConfig,
   FaceDetectionResult,
@@ -976,11 +977,9 @@ export struct RealtimeCameraDemo {
     this.guideState = DemoL10n.text("准备人脸采集");
     this.resultState = DemoL10n.text("正在加载所需模型…");
     await this.awaitFlowStart(
-      // Pass true to extract the face feature code from the photo and receive it in FaceFlowResult.feature.
-      //
-      // 第二个参数为 true 时，从照片中提取人脸特征编码，通过 FaceFlowResult.feature 返回。false 时该字段为 undefined。
-      () => this.sdk.capture().startCameraCapture(
-        this.createFlowListener(this.currentMode, generation), true),
+      // The same request restarts the stability check after a blurred capture.
+      () => this.sdk.capture().startCameraCapture(FaceCaptureConfig.enrollment(),
+        this.createFlowListener(this.currentMode, generation)),
       this.currentMode, generation);
   }
 

@@ -981,7 +981,8 @@ void DesktopApp::run(const std::string& models, const std::string& database, std
                 state->failed = failed; state->system_error = failed ? system_error : 0; state->settings_attempt = settings_attempt;
                 state->photo_search_generation = photo_generation;
                 state->search_photo = workflow.search_photo; state->photo_search = workflow.photo_search; state->search_photo_path = workflow.search_photo_path;
-                state->import_saved = workflow.import_saved; state->import_failed = workflow.import_failed; state->import_processed = workflow.import_processed; state->import_total = workflow.import_total;
+                state->import_saved = workflow.import_saved; state->import_failed = workflow.import_failed;
+                state->import_blurry = workflow.import_blurry; state->import_processed = workflow.import_processed; state->import_total = workflow.import_total;
                 state->status = workflow.status; state->camera = capture.description;
                 state->device = device; state->reference = workflow.reference_id; state->data_directory = data.string();
                 state->fixed_camera_device = fixed_camera;

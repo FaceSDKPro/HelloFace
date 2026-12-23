@@ -156,6 +156,9 @@ WindowSize fittedWindow(HWND window,int width,int height,bool responsive=false){
     const auto size=fit(MulDiv(std::max(1,width-dx),96,dpi),MulDiv(std::max(1,height-dy),96,dpi),MulDiv(std::max(1,static_cast<int>(work.right-work.left)-dx),96,dpi),MulDiv(std::max(1,static_cast<int>(work.bottom-work.top)-dy),96,dpi));
     return {MulDiv(size.width,dpi,96)+dx,MulDiv(size.height,dpi,96)+dy};
 }
+std::wstring searchThresholdText(float threshold);
+const auto defaultRgbThresholdText = searchThresholdText(HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD);
+
 // UI-thread owner of controls, drafts, dialogs, and rendered snapshots. App is the asynchronous worker
 // boundary: submit value commands and render current snapshots instead of invoking SDK/database work from
 // window events.
@@ -169,7 +172,7 @@ struct Ui {
     //
     // 按页面保留的可编辑表单值，独立于工作线程最后接纳的设置快照。
     struct Draft {
-        std::wstring max_faces = L"3", threshold = L"0.80", rgb_threshold = L"0.90", actions = L"2,1", interval = L"200", timeout = L"3000";
+        std::wstring max_faces = L"3", threshold = L"0.80", rgb_threshold = defaultRgbThresholdText, actions = L"2,1", interval = L"200", timeout = L"3000";
         std::wstring id = L"person-001", group, tag;
         int action_preset = 6, search_mode = 0;
         bool silent = true, multiple = false, detailed = true;
@@ -488,10 +491,10 @@ Settings readSettings(Ui& ui) {
     if (ui.page == Page::Verification) settings.flow.threshold = threshold(window, ui.page);
     if (ui.page == Page::Verification || ui.page == Page::Liveness) {
         // Standalone liveness always runs the passive RGB check. For 1:1, silent_liveness controls it.
-        // Its threshold (0.80–0.99 inclusive, default 0.90) is independent of identity and search settings.
+        // Its threshold (0.80–0.99 inclusive, default 0.88) is independent of identity and search settings.
         //
         // 独立活体始终执行 RGB 静默检测，1:1 由 silent_liveness 控制。
-        // 活体阈值默认 0.90，范围 0.80–0.99，含边界，与身份相似度和搜索页阈值分别设置。
+        // 活体阈值默认 0.88，范围 0.80–0.99，含边界，与身份相似度和搜索页阈值分别设置。
         settings.flow.rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
         settings.flow.recordVideo = checked(window, ui.page == Page::Verification ? RecognitionVerifyVideo : RecognitionLiveVideo);
         const int preset = selection(window, Actions);
@@ -2487,7 +2490,7 @@ void create(Ui& ui) {
     send(window,PersonId,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"请输入 Face ID（必填）")));
     send(window,Group,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"输入分组（可选）")));
     send(window,Tag,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"输入标签（可选）")));
-    field(ui, RgbThreshold, uiText(L"RGB 活体检测阈值（0.80–0.99）"), L"0.90");
+    field(ui, RgbThreshold, uiText(L"RGB 活体检测阈值（0.80–0.99）"), defaultRgbThresholdText.c_str());
     field(ui, MaxFaces, uiText(L"最多人脸"), L"3"); field(ui, Threshold, uiText(L"相似度阈值"), L"0.80");
     field(ui, Interval, uiText(L"匹配后间隔（毫秒）"), L"200"); field(ui, Timeout, uiText(L"搜索超时 ms"), L"3000");
     SetParent(control(ui,L"STATIC",uiText(L"范围200-5000毫秒，默认200毫秒。"),IntervalHint,SS_LEFT),ui.pane);
@@ -2868,7 +2871,7 @@ void action(Ui& ui, int id, int notification) try {
         case ResetSearch:
             ui.invalid_field=0;
             send(window,SearchMode,CB_SETCURSEL,0,0);checkBox(window,Silent,true);
-            setText(window,MaxFaces,L"3");setText(window,Threshold,L"0.80");setText(window,RgbThreshold,L"0.90");
+            setText(window,MaxFaces,L"3");setText(window,Threshold,L"0.80");setText(window,RgbThreshold,defaultRgbThresholdText);
             setText(window,Interval,std::to_wstring(hiface::SearchOptions{}.interval_ms));setText(window,Timeout,L"3000");
             setText(window,Group,L"");setText(window,Tag,L"");ui.dirty=true;layout(ui);break;
         case CancelSettings: {

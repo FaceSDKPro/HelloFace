@@ -47,7 +47,7 @@ inline std::string sdkLabel(const RuntimeInfo& info) {
 }
 
 inline HiFaceStatus statusInDiagnostic(const std::string& raw) {
-    for (int value = 1; value <= HIFACE_STATUS_GALLERY_FULL; ++value) {
+    for (int value = 1; value <= HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY; ++value) {
         const auto candidate = static_cast<HiFaceStatus>(value);
         if (raw.find(std::string(statusName(candidate)) + " (" + std::to_string(value) + ")") != std::string::npos) {
             return candidate;
@@ -81,8 +81,8 @@ inline ErrorPresentation presentError(const std::string& raw, HiFaceStatus statu
         result.summary = "Models unavailable."; result.advice = "Restore the complete SDK package.";
     } else if (system_error == EEXIST || has("export file already exists")) {
         result.summary = "File already exists."; result.advice = "Choose a different output filename.";
-    } else if (raw == "Choose a photo with exactly one face") {
-        result.summary = "One face required."; result.advice = "Choose a clear photo of one person.";
+    } else if (status == HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY) {
+        result.summary = "Face is blurry."; result.advice = "Choose a clearer photo.";
     } else if (status == HIFACE_STATUS_IMAGE_NO_FACE) {
         result.summary = "No face found."; result.advice = "Use a clear face photo.";
     } else if (status == HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) {

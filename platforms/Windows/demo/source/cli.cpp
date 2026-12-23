@@ -121,7 +121,8 @@ int wmain(int argc, wchar_t** argv) {
             check(hiface_feature_compare_v1(a.data(), b.data(), a.size(), &score), "compare photos");
             std::cout << "similarity=" << score << '\n';
         } else {
-            const auto feature = sdk.capture(readImage(argv[command == L"search" ? 3 : 4]));
+            const auto feature = command == L"search" ? sdk.capture(readImage(argv[3]))
+                                                        : sdk.captureEnrollmentFeature(readImage(argv[4]));
             if (command == L"search") {
                 if (argc == 6) { SearchOptions options; options.group = utf8(argv[4]); options.tag = utf8(argv[5]); sdk.configureSearch(options); }
                 // Optional group/tag filters leave the default minimum similarity of 0.80 in effect.

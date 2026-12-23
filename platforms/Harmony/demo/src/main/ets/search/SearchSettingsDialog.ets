@@ -21,7 +21,7 @@ export struct SearchSettingsDialog {
   @State private draftSearchLiveness: boolean = true;
   @State private draftMaxFacesText: string = '3';
   @State private draftThresholdText: string = '0.80';
-  @State private draftRgbThresholdText: string = '0.90';
+  @State private draftRgbThresholdText: string = this.initialConfig.rgbLivenessThreshold.toFixed(2);
   @State private draftIntervalText: string = `${this.initialConfig.searchIntervalMillis}`;
   @State private draftTimeoutText: string = '3000';
   @State private searchSettingsError: string = '';
@@ -76,7 +76,7 @@ export struct SearchSettingsDialog {
               (value: string): void => { this.draftThresholdText = value; }, InputType.NUMBER_DECIMAL)
             if (this.draftSearchMode === FaceSearchMode.SINGLE_FACE && this.draftSearchLiveness) {
               this.SearchField(DemoL10n.text("RGB 活体检测阈值"), this.draftRgbThresholdText,
-                DemoL10n.text("0.80–0.99，默认 0.90。数值越高，活体要求越严格。"),
+                DemoL10n.text("0.80–0.99，默认 0.88。数值越高，活体要求越严格。"),
                 (value: string): void => { this.draftRgbThresholdText = value; }, InputType.NUMBER_DECIMAL)
             }
             this.SearchField(DemoL10n.text("匹配成功后的间隔"), this.draftIntervalText,

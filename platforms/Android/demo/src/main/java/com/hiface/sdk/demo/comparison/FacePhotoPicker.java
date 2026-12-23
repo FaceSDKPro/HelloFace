@@ -20,8 +20,10 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.exifinterface.media.ExifInterface;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -174,9 +176,51 @@ public final class FacePhotoPicker implements AutoCloseable {
     }
 
     static Bitmap decode(@NonNull ContentResolver resolver, @NonNull Uri uri, int maximumDimension) throws IOException {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return finishDecode(Api28Impl.decode(resolver, uri, maximumDimension), maximumDimension);
+        }
+        PhotoSource source = new PhotoSource() {
+            @Override public InputStream open() throws IOException {
+                InputStream input = resolver.openInputStream(uri);
+                if (input == null) {
+                    throw new IOException("Unable to open selected image");
+                }
+                return input;
+            }
+
+            @Override public int fallbackOrientation() {
+                return queryOrientation(resolver, uri);
+            }
+        };
+        return finishDecode(decodeWithBitmapFactory(source, maximumDimension), maximumDimension);
+    }
+
+    /**
+     * Apply the same orientation, size and pixel rules to downloads and local photos.
+     * Crop odd edges after resizing: scaling a 333 px photo to 332 px blurs the entire face.
+     *
+     * 网络图片与本地照片共用方向、尺寸和像素处理。只在超限时缩放，奇数末边直接裁去，
+     * 避免把 333 像素缩放为 332 像素时降低整张人脸的清晰度。
+     */
+    @NonNull
+    public static Bitmap decode(@NonNull byte[] encoded) throws IOException {
         Bitmap decoded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                ? Api28Impl.decode(resolver, uri, maximumDimension)
-                : decodeWithBitmapFactory(resolver, uri, maximumDimension);
+                ? Api28Impl.decode(encoded, DEFAULT_MAX_DIMENSION_PX)
+                : decodeWithBitmapFactory(() -> new ByteArrayInputStream(encoded), DEFAULT_MAX_DIMENSION_PX);
+        return finishDecode(decoded, DEFAULT_MAX_DIMENSION_PX);
+    }
+
+    // Legacy decoders need fresh streams for bounds, pixels and EXIF. Only a URI has a MediaStore fallback.
+    private interface PhotoSource {
+        InputStream open() throws IOException;
+
+        default int fallbackOrientation() {
+            return 0;
+        }
+    }
+
+    @NonNull
+    private static Bitmap finishDecode(@Nullable Bitmap decoded, int maximumDimension) throws IOException {
         if (decoded == null) {
             throw new IOException("Unsupported or damaged image");
         }
@@ -193,11 +237,11 @@ public final class FacePhotoPicker implements AutoCloseable {
     }
 
     @Nullable
-    private static Bitmap decodeWithBitmapFactory(ContentResolver resolver, Uri uri, int maximumDimension)
+    private static Bitmap decodeWithBitmapFactory(PhotoSource source, int maximumDimension)
             throws IOException {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
-        try (InputStream input = open(resolver, uri)) {
+        try (InputStream input = source.open()) {
             BitmapFactory.decodeStream(input, null, bounds);
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -208,7 +252,7 @@ public final class FacePhotoPicker implements AutoCloseable {
         options.inPreferredConfig = Bitmap.Config.ARGB_8888;
         options.inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maximumDimension);
         Bitmap bitmap;
-        try (InputStream input = open(resolver, uri)) {
+        try (InputStream input = source.open()) {
             bitmap = BitmapFactory.decodeStream(input, null, options);
         }
         if (bitmap == null) {
@@ -216,7 +260,7 @@ public final class FacePhotoPicker implements AutoCloseable {
         }
         Bitmap oriented = null;
         try {
-            Matrix matrix = orientationMatrix(resolver, uri);
+            Matrix matrix = orientationMatrix(source);
             oriented = matrix.isIdentity() ? bitmap
                     : Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
             return oriented;
@@ -227,18 +271,9 @@ public final class FacePhotoPicker implements AutoCloseable {
         }
     }
 
-    @NonNull
-    private static InputStream open(ContentResolver resolver, Uri uri) throws IOException {
-        InputStream input = resolver.openInputStream(uri);
-        if (input == null) {
-            throw new IOException("Unable to open selected image");
-        }
-        return input;
-    }
-
-    private static Matrix orientationMatrix(ContentResolver resolver, Uri uri) {
+    private static Matrix orientationMatrix(PhotoSource source) {
         Matrix matrix = new Matrix();
-        try (InputStream input = open(resolver, uri)) {
+        try (InputStream input = source.open()) {
             ExifInterface exif = new ExifInterface(input);
             int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED);
             if (orientation >= ExifInterface.ORIENTATION_NORMAL && orientation <= ExifInterface.ORIENTATION_ROTATE_270) {
@@ -251,7 +286,7 @@ public final class FacePhotoPicker implements AutoCloseable {
         } catch (IOException | RuntimeException ignored) {
             // Images without readable EXIF may still have an orientation supplied by MediaStore.
         }
-        matrix.setRotate(queryOrientation(resolver, uri));
+        matrix.setRotate(source.fallbackOrientation());
         return matrix;
     }
 
@@ -357,7 +392,16 @@ public final class FacePhotoPicker implements AutoCloseable {
         static Bitmap decode(
                 @NonNull ContentResolver resolver,
                 @NonNull Uri uri, int maximumDimension) throws IOException {
-            ImageDecoder.Source source = ImageDecoder.createSource(resolver, uri);
+            return decode(ImageDecoder.createSource(resolver, uri), maximumDimension);
+        }
+
+        @NonNull
+        static Bitmap decode(@NonNull byte[] encoded, int maximumDimension) throws IOException {
+            return decode(ImageDecoder.createSource(ByteBuffer.wrap(encoded)), maximumDimension);
+        }
+
+        @NonNull
+        private static Bitmap decode(ImageDecoder.Source source, int maximumDimension) throws IOException {
             return ImageDecoder.decodeBitmap(source, (decoder, info, ignored) -> {
                 int width = info.getSize().getWidth();
                 int height = info.getSize().getHeight();

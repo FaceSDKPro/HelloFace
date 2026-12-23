@@ -10,6 +10,22 @@
 #include "hiface/hiface_result_envelope.h"
 namespace hiface {
 namespace {
+HiFaceCaptureConfigV1 captureConfig(const FaceCaptureConfig& config) {
+    const auto output = static_cast<HiFaceCaptureOutputV1>(config.output);
+    if (output < HIFACE_CAPTURE_ALIGNED_ONLY || output > HIFACE_CAPTURE_BOTH ||
+        !std::isfinite(config.minSharpness) || config.minSharpness < 0 ||
+        config.minSharpness > HIFACE_MAX_MIN_SHARPNESS)
+        throw std::invalid_argument("Invalid capture output or minSharpness outside [0,6]");
+    return {output, config.minSharpness};
+}
+void checkCaptureQuality(const FaceCaptureQuality& q, float threshold) {
+    if (!std::isfinite(q.x) || !std::isfinite(q.y) ||
+        !std::isfinite(q.width) || q.width <= 0 || !std::isfinite(q.height) || q.height <= 0 ||
+        !(q.confidence >= 0 && q.confidence <= 1) || q.min_sharpness != threshold ||
+        q.has_sharpness != (threshold > 0 ? 1u : 0u) || !std::isfinite(q.sharpness) ||
+        (threshold > 0 ? q.sharpness < 0 : q.sharpness != 0))
+        check(HIFACE_STATUS_INTERNAL_ERROR, "invalid capture quality");
+}
 int32_t HIFACE_CALL receiveSearchImage(const uint8_t* jpeg, size_t size, uint32_t width,
         uint32_t height, uint64_t frame_id, void* context) {
     auto& update = *static_cast<FrameUpdate*>(context);
@@ -124,8 +140,9 @@ HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* referen
         throw std::invalid_argument("RGB liveness threshold must be between 0.80 and 0.99");
     HiFaceFlowConfigV1 config{};
     config.struct_size = sizeof(config); config.api_version = HIFACE_C_API_VERSION_V1;
+    if (options.kind == FlowKind::Capture) config.capture = captureConfig(options.capture);
     config.mode = options.kind == FlowKind::Capture
-        ? (options.include_feature ? HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE : HIFACE_FLOW_GUIDED_CAPTURE)
+        ? (config.capture.output != HIFACE_CAPTURE_ALIGNED_ONLY ? HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE : HIFACE_FLOW_GUIDED_CAPTURE)
         : options.kind == FlowKind::Liveness ? HIFACE_FLOW_ACTION_LIVENESS
         : options.silent_liveness ? HIFACE_FLOW_FACE_AUTHENTICATION : HIFACE_FLOW_FACE_VERIFICATION;
     config.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
@@ -238,6 +255,11 @@ void Client::configureDetection(uint32_t max_faces, bool detailed) {
     prepareDetection(max_faces, detailed);
     detection_max_ = max_faces; detailed_ = detailed;
 }
+void Client::startCameraCapture(const FaceCaptureConfig& config) {
+    FlowOptions options;
+    options.capture = config;
+    beginFlow(options);
+}
 void Client::beginFlow(const FlowOptions& options) {
     if (flow_active_) throw std::runtime_error("A camera flow is already running; cancel it first");
     Feature reference{};
@@ -257,6 +279,7 @@ void Client::beginFlow(const FlowOptions& options) {
         try { startSearch(); } catch (...) {}
         check(status, "start camera flow");
     }
+    flow_capture_ = config.capture;
     flow_mode_ = config.mode; flow_active_ = true;
 }
 void Client::stopFlow() {
@@ -315,12 +338,13 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     FlowResult completed; completed.metadata.struct_size = sizeof(completed.metadata);
     Feature feature{};
     ClearFeature clear{feature};
-    completed.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, std::vector<uint8_t>(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
+    const bool expects_preview = flow_capture_.output != HIFACE_CAPTURE_FEATURE_ONLY;
+    if (expects_preview) completed.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, std::vector<uint8_t>(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
     HiFaceFlowMediaV1 media{};
     auto release = std::unique_ptr<HiFaceFlowMediaV1, decltype(&hiface_flow_media_release_v1)>(&media, hiface_flow_media_release_v1);
     auto status = hiface_session_face_flow_copy_result_with_media_v1(
         session_, &completed.metadata, feature.data(), feature.size(),
-        completed.preview.rgba.data(), completed.preview.rgba.size(), &media);
+        expects_preview ? completed.preview.rgba.data() : nullptr, completed.preview.rgba.size(), &media);
     const auto mode = flow_mode_;
     // JPEG 是五端统一的照片结果；仅旧活体/验证显示路径还需 RGBA，录入不重复保留整帧。
     if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE
@@ -334,6 +358,11 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     startSearch();
     update.flow_active = false;
     if (current && !current()) { update.cancelled = true; return; }
+    if (mode == HIFACE_FLOW_GUIDED_CAPTURE || mode == HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE) {
+        if (completed.metadata.outcome != HIFACE_FLOW_OUTCOME_PASSED)
+            check(HIFACE_STATUS_INTERNAL_ERROR, "unexpected capture outcome");
+        checkCaptureQuality(completed.quality(), flow_capture_.min_sharpness);
+    }
     if (media.jpeg_size) {
         completed.frameJpeg.assign(media.jpeg, media.jpeg + media.jpeg_size);
         completed.frameWidth = media.width;
@@ -348,7 +377,7 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     }
     const bool compared = completed.metadata.outcome == HIFACE_FLOW_OUTCOME_PASSED || completed.metadata.outcome == HIFACE_FLOW_OUTCOME_NOT_MATCHED;
     if (((mode == HIFACE_FLOW_GUIDED_CAPTURE || mode == HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE)
-            && (!(flags & HIFACE_FLOW_RESULT_HAS_PREVIEW)
+            && (bool(flags & HIFACE_FLOW_RESULT_HAS_PREVIEW) != expects_preview
                 || bool(flags & HIFACE_FLOW_RESULT_HAS_FEATURE) != (mode == HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE)))
         || ((mode == HIFACE_FLOW_FACE_VERIFICATION || mode == HIFACE_FLOW_FACE_AUTHENTICATION) && compared && !(flags & HIFACE_FLOW_RESULT_HAS_SIMILARITY))
         || ((mode == HIFACE_FLOW_ACTION_LIVENESS || mode == HIFACE_FLOW_FACE_AUTHENTICATION) && compared && !(flags & HIFACE_FLOW_RESULT_HAS_LIVENESS)))
@@ -431,16 +460,25 @@ FrameUpdate Client::detectDetailed(const Image& image, uint32_t max_faces, bool 
     return update;
 }
 CaptureResult Client::capture(const Image& image, bool include_feature) {
+    // 通用图片比对沿用原行为，仅录入默认启用质量门槛。
+    return captureImage(image, {include_feature ? FaceCaptureOutput::BOTH : FaceCaptureOutput::ALIGNED_ONLY, 0});
+}
+CaptureResult Client::captureImage(const Image& image, const FaceCaptureConfig& config) {
     validateImage(image);
+    const auto options = captureConfig(config);
     CaptureResult result;
-    if (include_feature) {
+    if (config.output != FaceCaptureOutput::ALIGNED_ONLY) {
         load(HIFACE_MODEL_FEATURE);
         result.feature.emplace();
     }
-    result.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE, std::vector<uint8_t>(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
-    check(hiface_session_capture_rgba_v1(session_, image.rgba.data(), image.rgba.size(), image.width,
-        image.height, include_feature ? result.feature->data() : nullptr, include_feature ? result.feature->size() : 0,
-        result.preview.rgba.data(), result.preview.rgba.size()), "capture image");
+    if (config.output != FaceCaptureOutput::FEATURE_ONLY)
+        result.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE,
+                          std::vector<uint8_t>(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
+    check(hiface_session_capture_image_v1(session_, image.rgba.data(), image.rgba.size(), image.width,
+        image.height, &options, &result.quality, result.feature ? result.feature->data() : nullptr,
+        result.feature ? result.feature->size() : 0, result.preview.rgba.empty() ? nullptr : result.preview.rgba.data(),
+        result.preview.rgba.size()), "capture image");
+    checkCaptureQuality(result.quality, options.min_sharpness);
     if (result.feature) result.text = encodeFeature(*result.feature);
     return result;
 }

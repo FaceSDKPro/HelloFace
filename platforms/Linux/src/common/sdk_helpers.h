@@ -54,6 +54,7 @@ inline const char* statusName(HiFaceStatus status) {
         case HIFACE_STATUS_NOT_FOUND: return "NOT_FOUND";
         case HIFACE_STATUS_GALLERY_FULL: return "GALLERY_FULL";
         case HIFACE_STATUS_IMAGE_NO_FACE: return "IMAGE_NO_FACE";
+        case HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY: return "IMAGE_FACE_TOO_BLURRY";
         case HIFACE_STATUS_IMAGE_FACE_TOO_SMALL: return "IMAGE_FACE_TOO_SMALL";
         case HIFACE_STATUS_LICENSE_MISSING: return "LICENSE_MISSING";
         case HIFACE_STATUS_LICENSE_INVALID: return "LICENSE_INVALID";
@@ -80,6 +81,11 @@ inline void check(HiFaceStatus status, const char* operation) {
     if (status == HIFACE_STATUS_OK) return;
     auto message = std::string(operation) + ": " + statusName(status) + " (" + std::to_string(status) + ")";
     if (status == HIFACE_STATUS_GALLERY_FULL) message += std::string(" ") + galleryFullMessage();
+    if (status == HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY) {
+        const char* locale = std::setlocale(LC_CTYPE, nullptr);
+        message += (locale && std::string_view(locale).rfind("zh", 0) == 0)
+            ? u8" 人脸模糊，请更换清晰照片" : " Face is blurry. Choose a clearer photo.";
+    }
     throw DemoError{std::move(message), status};
 }
 
@@ -225,22 +231,16 @@ inline Feature captureFeature(Session& session, const Image& image, std::vector<
     return feature;
 }
 
-// Request two slots so a second detection, including one with a failed crop, rejects the photo.
+// Manual, batch and CLI enrollment share the same largest-face and quality checks.
+// No portrait or record is changed if the selected face fails.
 inline Feature captureEnrollmentPhoto(Session& session, const Image& image, std::vector<uint8_t>* preview = nullptr) {
-    constexpr uint32_t capacity = 2;
-    std::array<HiFaceFaceV1, capacity> faces{};
-    std::array<HiFaceStatus, capacity> statuses{};
-    std::array<float, capacity * HIFACE_FACE_FEATURE_DIMENSION> features{};
-    uint32_t count = 0;
-    if (preview) preview->resize(capacity * HIFACE_ALIGNED_PREVIEW_RGBA_BYTES);
-    check(hiface_session_capture_faces_rgba_v1(session.handle, image.rgba.data(), image.rgba.size(),
-        image.width, image.height, faces.data(), statuses.data(), features.data(), capacity, &count,
-        preview ? preview->data() : nullptr, preview ? preview->size() : 0), "capture enrollment photo");
-    require(count == 1, "Choose a photo with exactly one face");
-    check(statuses[0], "capture the face in the enrollment photo");
-    if (preview) preview->resize(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES);
+    HiFaceCaptureConfigV1 config = HIFACE_CAPTURE_ENROLLMENT_INIT;
     Feature feature{};
-    std::copy_n(features.begin(), feature.size(), feature.begin());
+    if (preview) preview->resize(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES);
+    else config.output = HIFACE_CAPTURE_FEATURE_ONLY;
+    check(hiface_session_capture_image_v1(session.handle, image.rgba.data(), image.rgba.size(),
+        image.width, image.height, &config, nullptr, feature.data(), feature.size(),
+        preview ? preview->data() : nullptr, preview ? preview->size() : 0), "capture enrollment photo");
     return feature;
 }
 

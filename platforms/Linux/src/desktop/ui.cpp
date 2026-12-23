@@ -182,6 +182,7 @@ std::string DemoUi::friendly(const std::string& text) const {
         if (auto message = accessMessage(statusInDiagnostic(text), access_error_mapper_); !message.empty()) return message;
     }
     if (text.find("IMAGE_NO_FACE") != std::string::npos) return "No face found. Choose a clear photo with a visible face.";
+    if (text.find("IMAGE_FACE_TOO_BLURRY") != std::string::npos) return "Face is blurry. Choose a clearer photo.";
     if (text.find("IMAGE_FACE_TOO_SMALL") != std::string::npos) return "The face is too small. Choose a photo with a face at least 100 pixels wide and high.";
     if (text.find("GALLERY_FULL") != std::string::npos) return galleryFullMessage();
     return text;
@@ -1443,7 +1444,8 @@ void DemoUi::library(const ViewState& s, Rect b) {
         const int x = panel.x + 14, w = panel.w - 28;
         text(x, panel.y + 25, "Import in progress", ink, w - 132);
         const std::string progress = std::to_string(s.import_processed) + " / " + std::to_string(s.import_total) +
-            " processed   ·   " + std::to_string(s.import_saved) + " saved   ·   " + std::to_string(s.import_failed) + " skipped";
+            " processed   ·   " + std::to_string(s.import_saved) + " saved   ·   " + std::to_string(s.import_failed) + " skipped"
+            + (s.import_blurry ? " (" + std::to_string(s.import_blurry) + " blurry)" : "");
         text(x, panel.y + 58, progress, muted, w, Font::Small);
         const double fraction = s.import_total ? std::min(1.0, double(s.import_processed) / s.import_total) : 0;
         scene_.box({x, panel.y + 70, w, 8}, border, 4);
@@ -1771,7 +1773,7 @@ void DemoUi::searchSettings(const ViewState& s, Rect b) {
         {"tag", "Tag", "", {scope.x + inset + half + 12, scope.y + 68, half, field_height}},
         {"search_threshold", "Similarity threshold", "0.75 to 0.85. Higher values require a closer match.",
          {matching.x + inset, matching.y + 47, field_width, field_height}},
-        {"rgb_liveness_threshold", "RGB liveness threshold", "0.80 to 0.99. Default 0.90.",
+        {"rgb_liveness_threshold", "RGB liveness threshold", "0.80 to 0.99. Default 0.88.",
          {matching.x + inset, matching.y + 147, field_width, field_height}},
         {"search_interval", "Match interval (ms)", "", {timing.x + inset, timing.y + 47, time_width, field_height}},
         {"search_timeout", "Round timeout", "1000 to 3000 ms",

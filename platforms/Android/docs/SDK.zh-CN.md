@@ -6,11 +6,11 @@
 
 使用 Android 6.0 / API 23 或更高版本的 ARM64 或 ARMv7 设备。
 
-当前接入示例版本为 `0.8.52`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
+当前接入示例版本为 `0.8.60`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.52")
+    implementation("io.github.facesdkpro:hiface-android:0.8.60")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -117,26 +117,57 @@ cameraPreview.setFrameListener(frame -> {
 | `capture().extractFeature(bitmap, callback)` | 提取最大人脸的特征，无人脸返回 `IMAGE_NO_FACE`，人脸宽或高不足 100 像素返回 `IMAGE_FACE_TOO_SMALL`。 |
 | `capture().fromBitmap(bitmap, includeFeature, callback)` | 返回最大人脸的对齐图 `getAlignedFace()`。只取图时 `getFeature()` 为 `null`。 |
 | `capture().facesFromBitmap(bitmap, includeFeature, callback)` | 返回最多 10 张脸的位置及各自的采集结果。没有人脸时成功返回空列表，小脸只影响对应条目。 |
-| `capture().startCameraCapture(includeFeature, listener)` | 引导用户采集人脸，通过回调交付结果。 |
+| `sdk.capture().captureImage(bitmap, config, callback)` | 图片录入，选取面积最大的有效人脸，返回 `FaceCaptureResult`。 |
+| `sdk.capture().startCameraCapture(config, listener)` | 相机引导录入，持续提交帧，成功后通过回调取得结果。 |
 
-`includeFeature` 控制是否从照片中提取人脸特征编码。`startCameraCapture(includeFeature, listener)` 的第一个参数必须显式传入。两种取值都会在采集成功后通过 `onResult` 返回包含对齐图的 `FaceCaptureResult`。
+人脸库和 1:1 基准录入共用 `FaceCaptureConfig.enrollment()`。默认 `BOTH` 同时返回 333×333 对齐图和人脸特征编码。`ALIGNED_ONLY` 只取图，无需特征模型。`FEATURE_ONLY` 只取特征，不返回对齐图或相机整帧 JPEG。批量只取特征可用 `FaceCaptureConfig.enrollment(FaceCaptureOutput.FEATURE_ONLY)`。
 
-- `true` 提取人脸特征编码，通过 `capture.getFeature()` 读取。
-- `false` 不提取编码，`capture.getFeature()` 返回 `null`。仍可调用 `capture.getAlignedFace()` 读取对齐图。
+`minSharpness` 指定录入人脸所需的最低清晰度分数。**当人脸清晰度分数低于设定值时，SDK 会过滤该照片，不予录入。** 分数等于或高于设定值时，通过清晰度检查。
 
-相机录入回调的 `FaceCaptureResult` 同时提供 `getFrameJpeg()`、`getFrameWidth()` 和 `getFrameHeight()`。
-JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等比缩小且宽高均不超过 720；每次读取返回独立副本。
-静态图片入口、无有效帧或编码失败时 JPEG 为 `null`，宽高为 0；有效特征与对齐图仍可使用。SDK 不落盘或缓存历史画面。
+默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时仅关闭清晰度检测，其他录入条件不变。
+
+自定义阈值示例为 `new FaceCaptureConfig(FaceCaptureOutput.BOTH, 2.5f)`。
+
+录入结果的 `getQuality()` 包含目标框、检测置信度、实际阈值和清晰度分数。检测置信度和清晰度是两个独立指标。清晰度分数可以超过 `6`。关闭清晰度检测时，分数为空。`FEATURE_ONLY` 同样默认检查清晰度。
+
+评分会降低噪声和运动拖影对清晰度判断的干扰。评分过程不会改变头像或用于提取特征的图像。建议先用默认值 2，在目标设备上用清晰、失焦、运动模糊和暗光样本验证后再调整。
+
+- 图片只检查最大脸，模糊时返回 `IMAGE_FACE_TOO_BLURRY`（1204），不切换到其他人。本地和网络批量导入都应跳过该图、累计模糊数并继续，保留同 ID 的旧记录和头像。
+- 普通图片采集、特征提取、搜索、比对和活体沿用原规则。导入已有的人脸特征编码不检查清晰度。
+
+批量录入在工作线程逐张调用 `sdk.capture().captureImageBlocking(bitmap, config)`，返回前保留原图。请求对齐图时，每次调用 `getAlignedFace()` 都会创建独立的 `Bitmap`，使用完后及时释放。
 
 照片调用前先处理图像方向。每个 SDK 的静态队列可同时处理一个任务，另有四个等待名额。批量处理时逐张提交。照片接口无需相机权限，无活体判定。
 
-只要特征时优先使用 `extractFeature`；批量任务在工作线程逐张调用 `extractFeatureBlocking`，返回前不得修改或回收输入。每次 `getAlignedFace()` 都创建独立 `Bitmap`，应用不用时释放，避免反复取图。严格单人录入须用 `facesFromBitmap` 确认结果恰好一条且该条 `getCapture().isSuccess()`；最大脸接口本身不会拒绝多人照片。
+**相机录入的进度与取消**
+
+在 `onProgress` 中读取 `progress.getStage()`。默认要求画面中只有一张合格人脸。尺寸和姿态合格后，SDK 用最近 500 ms 内至少 3 帧的人脸框判断稳定性。样本足够即可判断，无需固定等待 500 ms。
+
+| 阶段 | 界面与送帧处理 |
+|---|---|
+| `FACE_UNSTABLE` | 样本不足或人脸晃动。提示保持稳定，清除界面倒计时。 |
+| `HOLD_STILL` | 人脸稳定，开始显示 700 ms 倒计时并继续送帧。期间失去稳定性会重新计时。 |
+| `FACE_TOO_BLURRY` | 本轮抓拍未达阈值。提示“人脸模糊，请保持稳定”，清除倒计时并继续向原请求送帧。SDK 从下一帧重新检查人脸、姿态和稳定性，达标后重新开始完整倒计时。 |
+
+抓拍模糊后，SDK 会在 800 ms 内暂缓“人脸不稳定”和“请保持不动”两类提示。采样和倒计时照常进行。收到其他引导、结果或超时通知时，请立即更新界面。
+
+启用清晰度检查时，每轮仅在倒计时结束后对抓拍帧评分一次。预览和倒计时期间不评分。模糊只触发进度回调，本轮不提取特征、不交付结果。无需再次调用 `startCameraCapture` 或定时重试。收到 `onResult` 后再展示确认界面，确认时直接保存本次结果。
+
+引导录入默认没有超时或次数上限。持续模糊时可提示用户改善光线或检查对焦。用户退出时调用 `request.cancel()`，相机资源由应用释放。
+
+相机录入回调的 `FaceCaptureResult` 同时提供 `getFrameJpeg()`、`getFrameWidth()` 和 `getFrameHeight()`。
+JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等比缩小且宽高均不超过 720；每次读取返回独立副本。
+仅取特征、静态图片入口、无有效帧或编码失败时 JPEG 为 `null`，宽高为 0；有效特征与对齐图仍可使用。SDK 不落盘或缓存历史画面。
 
 ```java
-FaceRequest request = sdk.capture().startCameraCapture(true, new FaceCaptureListener() {
+FaceRequest request = sdk.capture().startCameraCapture(FaceCaptureConfig.enrollment(), new FaceCaptureListener() {
     @Override
     public void onProgress(@NonNull FaceFlowProgress progress) {
-        // 更新引导。
+        if (progress.getStage() == FaceFlowStage.FACE_TOO_BLURRY) {
+            // 提示人脸模糊，清除界面倒计时。保持当前请求和送帧。
+            return;
+        }
+        // 仅在 HOLD_STILL 阶段显示倒计时。
     }
     @Override
     public void onResult(@NonNull FaceCaptureResult capture) {
@@ -159,7 +190,7 @@ FaceRequest request = sdk.capture().startCameraCapture(true, new FaceCaptureList
 |---|---|---|
 | `referenceFeature` | 1:1 验证必填 | 传入已录入的人脸特征。 |
 | `threshold` | 建议 0.75–0.85，默认 0.80 | 1:1 相似度门槛。低于门槛时，完成比对的流程返回身份不匹配。 |
-| `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
+| `rgbLivenessThreshold` | 0.80–0.99，默认 0.88 | 独立活体和开启静默活体的 1:1 使用。分数等于阈值时通过。设置此值不会开启活体。 |
 | `actions` | 0–4 步，默认空 | 活体接口空动作时执行静默活体。 |
 | `enableSilentLiveness` | 布尔值，1:1 验证默认关闭 | 开启后还要求静默活体通过。 |
 | `allowMultipleFaces` | 布尔值，默认关闭 | 控制流程是否允许画面中出现多人。 |
@@ -172,7 +203,7 @@ FaceRequest request = sdk.capture().startCameraCapture(true, new FaceCaptureList
 
 独立活体和 1:1 验证分别设置 RGB 静默活体阈值。7 帧去掉最高分和最低分后，其余 5 帧的平均分达到阈值即通过活体检测。1:1 的身份相似度阈值、相机搜索阈值及红外阈值独立设置。
 
-以下示例将两种流程的活体阈值都设为 0.92，保持 1:1 相似度阈值为 0.80。省略 `rgbLivenessThreshold` 时使用默认值 0.90。
+以下示例将两种流程的活体阈值都设为 0.92，保持 1:1 相似度阈值为 0.80。省略 `rgbLivenessThreshold` 时使用默认值 0.88。
 
 ```java
 FaceLivenessConfig live = FaceLivenessConfig.builder()
@@ -263,7 +294,7 @@ HiFaceResult<Boolean> updated =
 |---|---|---|
 | `mode` | `SINGLE_FACE` / `MULTI_FACE`，默认 `SINGLE_FACE` | 单人模式只处理最大人脸；多人模式按 `maxFacesPerFrame` 限制处理人数。 |
 | `needLiveness` | `true` / `false`；单人默认 `true`，多人默认 `false` | 是否开启 RGB 静默活体；多人模式不能设为 `true`。双目 IR 搜索自动关闭 RGB 活体。 |
-| `rgbLivenessThreshold` | 0.80–0.99，默认 0.90 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
+| `rgbLivenessThreshold` | 0.80–0.99，默认 0.88 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
 | `returnFrameJpeg` | 默认 `false` | 设为 `true` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
 | `threshold` | 0.75–0.85（含端点），默认 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
 | `searchIntervalMillis` | 200–5,000 ms，默认 200 ms | 仅匹配成功后等待，期间继续检测人脸。低于 200（含 0）按 200 处理，高于 5,000 按 5,000 处理。 |

@@ -1,4 +1,4 @@
-# HiFace Windows · 0.8.52
+# HiFace Windows · 0.8.60
 
 [English](README.md) | 简体中文
 
@@ -13,7 +13,7 @@
 
 ## 人脸识别页的静默活体阈值
 
-`demo/source/main.cpp` 的 `readSettings()` 将 `FlowOptions.rgb_liveness_threshold` 设为 SDK 默认值 0.90，可在代码中改为 0.80–0.99，含边界。独立活体始终执行静默检测，1:1 仅在开启 `silent_liveness` 时检查。SDK 从 7 帧中各去掉一个最高分和最低分，其余 5 帧均分达到阈值即通过活体检测。身份相似度阈值（默认 0.80）和 1:N 搜索参数独立设置。
+`demo/source/main.cpp` 的 `readSettings()` 将 `FlowOptions.rgb_liveness_threshold` 设为 SDK 默认值 0.88，可在代码中改为 0.80–0.99，含边界。独立活体始终执行静默检测，1:1 仅在开启 `silent_liveness` 时检查。SDK 从 7 帧中各去掉一个最高分和最低分，其余 5 帧均分达到阈值即通过活体检测。身份相似度阈值（默认 0.80）和 1:N 搜索参数独立设置。
 
 1:1 开启静默活体且无动作时，人脸尺寸、关键点和姿态合格后才开始 3 秒最终采样计时。持续保持正脸时，最早在 400 毫秒采集第 1 帧，约 1.55 秒采齐 7 帧。调整分数阈值不会延长采样时间。
 

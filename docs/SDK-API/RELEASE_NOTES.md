@@ -1,4 +1,8 @@
-# HiFace 0.8.52
+# HiFace 0.8.60
 
-- All five platforms now support separate RGB liveness thresholds for standalone liveness and 1:1 verification. Both use the same default of 0.90 and inclusive range of 0.80–0.99 as 1:N search. The 1:1 threshold applies only when passive liveness is enabled. Rebuild your app with the updated configuration types.
-- With passive liveness and no actions, 1:1 verification starts the default three-second capture window once face size, landmarks and pose qualify. Pitch, yaw and roll must each be within ±25°. With a steady frontal pose, the first sample is taken at 400 ms and the seventh at about 1.55 seconds. Timing for action-based flows is unchanged.
+- Configure photo and camera enrollment with FaceCaptureConfig on all five platforms. Request both the aligned image and the face feature code by default, or choose either output. Use captureImage for photo enrollment with a sharpness check. General image capture and feature extraction are unchanged.
+- The minimum sharpness score defaults to 2. It accepts finite values from 0 to 6, including fractions. A score equal to the threshold passes. Set 0 to skip scoring. The score is then absent. Enrollment results report the face box, detection confidence and applied threshold.
+- In a group photo, only the largest valid face by area is checked. If that face is blurry, the photo fails. Batch enrollment skips the photo and preserves any existing record and portrait for that ID.
+- After a blurry camera capture, keep sending frames to the same request. The SDK checks stability again and restarts the full countdown. For 800 ms it delays only the unstable-face and hold-still prompts. Other guidance, results and timeouts continue as usual.
+- The default RGB passive liveness threshold is now 0.88 for standalone liveness, 1:1 verification with passive liveness enabled and single-face 1:N search. The range remains 0.80–0.99 inclusive. Explicit thresholds, identity similarity and infrared liveness settings are unchanged.
+- Replace the camera enrollment Boolean with a capture configuration. The C API adds hiface_session_capture_image_v1 and a capture field to HiFaceFlowConfigV1 and HiFaceFlowResultV1. Rebuild the app with matching headers and SDK binaries. Recompile Swift callers to use the new default arguments.

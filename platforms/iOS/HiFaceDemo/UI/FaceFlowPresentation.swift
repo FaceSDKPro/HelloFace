@@ -15,6 +15,7 @@ enum FaceFlowPresentation {
         switch progress.stage {
         case .waitingForFace: title = DemoL10n.text("请将人脸移入圆框")
         case .multipleFaces: title = DemoL10n.text("请确保画面中只有一人")
+        case .faceTooBlurry: title = DemoL10n.text("人脸模糊，请保持稳定")
         case .faceTooLarge: title = DemoL10n.text("请后退一点")
         case .faceTooSmall: title = DemoL10n.text("请靠近一点")
         case .faceNotFrontal, .faceForward: title = DemoL10n.text("请正对镜头")
