@@ -102,7 +102,7 @@
       <td nowrap>🌐&nbsp;&hairsp;<strong>Web</strong></td>
       <td>Browser + camera (capture &amp; crop only)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">Enroll Face</a></td>
+      <td><a href="https://www.helloface.dev/enrollface">Enroll Face</a></td>
     </tr>
   </tbody>
 </table>

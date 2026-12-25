@@ -102,7 +102,7 @@
       <td nowrap>🌐&nbsp;&hairsp;<strong>Enregistrement facial sur le Web</strong></td>
       <td>Navigateur + caméra (capture et recadrage uniquement)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">Enregistrer un visage</a></td>
+      <td><a href="https://www.helloface.dev/enrollface">Enregistrer un visage</a></td>
     </tr>
   </tbody>
 </table>

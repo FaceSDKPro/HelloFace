@@ -102,7 +102,7 @@
       <td nowrap>🌐&nbsp;&hairsp;<strong>웹 얼굴 등록</strong></td>
       <td>브라우저 + 카메라(촬영·자르기만)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">얼굴 등록</a></td>
+      <td><a href="https://www.helloface.dev/enrollface">얼굴 등록</a></td>
     </tr>
   </tbody>
 </table>

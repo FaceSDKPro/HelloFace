@@ -102,7 +102,7 @@
       <td nowrap>🌐&nbsp;&hairsp;<strong>Gesichtsregistrierung im Web</strong></td>
       <td>Browser + Kamera (nur Aufnahme und Zuschnitt)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">Gesicht registrieren</a></td>
+      <td><a href="https://www.helloface.dev/enrollface">Gesicht registrieren</a></td>
     </tr>
   </tbody>
 </table>

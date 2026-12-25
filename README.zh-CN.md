@@ -102,7 +102,7 @@
       <td nowrap>🌐&nbsp;&hairsp;<strong>Web 人脸录入</strong></td>
       <td>浏览器 + 摄像头（仅采集和裁剪）</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">人脸录入</a></td>
+      <td><a href="https://www.helloface.dev/enrollface">人脸录入</a></td>
     </tr>
   </tbody>
 </table>

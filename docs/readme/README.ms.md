@@ -102,7 +102,7 @@
       <td nowrap>🌐&nbsp;&hairsp;<strong>Pendaftaran wajah melalui web</strong></td>
       <td>Pelayar + kamera (tangkap dan pangkas sahaja)</td>
       <td>—</td>
-      <td><a href="https://hiface-mdp.pages.dev/face/">Daftar wajah</a></td>
+      <td><a href="https://www.helloface.dev/enrollface">Daftar wajah</a></td>
     </tr>
   </tbody>
 </table>
