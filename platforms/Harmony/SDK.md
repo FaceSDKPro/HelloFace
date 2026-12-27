@@ -9,12 +9,12 @@ Requires HarmonyOS API 20 or later and an ARM64 device. In a DevEco Studio ArkTS
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.60.har"
+    "hiface": "file:../libs/hiface-0.8.70.har"
   }
 }
 ```
 
-Run `ohpm install` from the project root; if this version is available in your registry, use `ohpm install hiface@0.8.60` instead of the file dependency, or set `"hiface": "0.8.60"` in the dependency list. Replace the entry page `pages/Index.ets` with the following and run the signed app on a device. Tap **Run HiFace**. The blank image should show `1201` (`IMAGE_NO_FACE`).
+Run `ohpm install` from the project root; if this version is available in your registry, use `ohpm install hiface@0.8.70` instead of the file dependency, or set `"hiface": "0.8.70"` in the dependency list. Replace the entry page `pages/Index.ets` with the following and run the signed app on a device. Tap **Run HiFace**. The blank image should show `1201` (`IMAGE_NO_FACE`).
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -95,6 +95,8 @@ The detection result contains face data and dimensions only. `imageWidth` and `i
 An undefined `tryProcessFrame()` return means the frame was not accepted and may be released immediately. A returned Promise must finish before release, even if its result is `NOT_READY`. Closing the processor only stops new admission; it does not interrupt an in-flight Promise or close the SDK or camera.
 
 ### Face enrollment and photo capture
+
+For still photos, resize the image proportionally before passing it to the SDK if either side exceeds 2048 pixels. The 100-pixel minimum face width and height for feature extraction apply after resizing.
 
 | API | Result |
 |---|---|
@@ -184,7 +186,9 @@ Saving face features and searching require both the feature and search grants. T
 
 Open an independent library with `await HiFaceSdk.openSearchDatabase(context)`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search` to query by a face feature. `list` and `listRecent` return metadata, and `listFeatures` pages through records with features. Close an explicitly opened library when finished. Await writes before closing the database.
 
-The library accepts up to 50,000 records. Saving an existing Face ID replaces its feature, timestamp, group and tag. An omitted group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits. `contains` reports existence, `get` returns `NOT_FOUND` if absent, and `delete` reports whether a record was removed.
+Each distinct Face ID counts as one record. Before importing a batch, check `maximumGalleryEntries` for the current gallery limit. If the gallery already exceeds the default, you can still search it and update existing IDs. An explicit quota applies to both searches and feature writes.
+
+Saving an existing Face ID replaces its feature, timestamp, group and tag. An omitted group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits. `contains` reports existence, `get` returns `NOT_FOUND` if absent, and `delete` reports whether a record was removed.
 
 `deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
 
@@ -280,4 +284,4 @@ Capture, liveness, verification, and continuous search share one camera flow slo
 
 Retain YUV input until its frame Promise completes; static RGBA snapshot timing is described above. Camera `FaceRequest.cancel()` only cancels the SDK flow, not CameraKit, preview or frame buffers. Static tasks return Promises without a cancellation handle; discard stale results at the page boundary. On exit, stop submission, cancel/close flows and processors, wait for accepted frames, then release camera resources. Close the SDK and independently opened databases separately.
 
-The current model does not support face recognition for people under 12. Financial use is prohibited. Outdoor face search requires a camera with a wide dynamic range greater than 100 dB.
+The current model does not support face recognition for people under 12. Financial use is prohibited. Outdoor face search requires a camera with a wide dynamic range greater than 105 dB.

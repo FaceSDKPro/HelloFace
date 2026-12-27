@@ -1,6 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# HiFace Windows SDK · 0.8.60
+# HiFace Windows SDK · 0.8.70
 
 
 ## Quick start
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](example.html) loads the built-in CPU models and runs detection on a blank image. It prints `Built-in CPU models and blank RGBA detection passed without external model files` on success. The example build copies the DLLs next to the executable.
 
-For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.60 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
+For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.70 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
 
 ## API reference
 
@@ -48,6 +48,8 @@ Use `hiface_session_process_rgba_v1` for photos and `hiface_session_process_came
 The detection result contains face data and dimensions only. `image_width` and `image_height` give the full frame size in pixels after rotation, without preview mirroring. A 90° or 270° rotation swaps them. When `pose_valid` is set and the angles meet your criteria, call `hiface_yuv420_to_rgba_v1` or `hiface_yuv420_to_jpeg_v1` on the same `HiFaceYuv420FrameV1` before reusing its planes. Both convert the full frame synchronously at input resolution. Provide at least `width * height * 4` bytes for RGBA. JPEG quality ranges from 1 to 100. Copy any JPEG bytes you need to keep before the callback returns. The Windows C++ SDK also provides `CameraFrame::toRgba()` and `CameraFrame::toJpeg(95)` for owned copies.
 
 ### Face enrollment and photo capture
+
+For still photos, resize the image proportionally before passing it to the SDK if either side exceeds 2048 pixels. The 100-pixel minimum face width and height for feature extraction apply after resizing.
 
 Include `<hiface/hiface_result_envelope.h>`. Camera enrollment with an aligned image, liveness, and verification can return the full scene from the same terminal sample through `hiface_session_face_flow_copy_result_with_media_v1`. Read `HiFaceFlowMediaV1.jpeg`, `jpeg_size`, `width`, and `height`. The shared Core encodes JPEG at quality 95, preserving aspect ratio without upscaling and limiting both dimensions to 720. Missing images or encoding failures return NULL/0; features and the 333×333 aligned crop retain their existing result semantics. Bytes remain valid after stop or the next start; call `hiface_flow_media_release_v1` when finished. No files or image history are created. Static photos can return aligned images, features or both, without a camera frame JPEG.
 
@@ -116,6 +118,14 @@ Use `auto config = hiface::FaceCaptureConfig::enrollment();` and set `config.out
 - For photos, call `client.captureImage(image, config)` and read `CaptureResult::quality` on success. Check `hiface::Error::status` on failure.
 - For the camera, call `client.startCameraCapture(config)`. Inspect `FrameUpdate::event` after `client.process(frame)` and read `FlowResult::quality()` from `FrameUpdate::result` on success. Call `client.cancelFlow()` when leaving.
 - The C++ default hold is 700 ms. To customize it, set `FlowOptions::capture` and `frontal_hold_ms` before calling `beginFlow`. The Windows Demo uses 1000 ms.
+
+**Cancelling a camera frame**
+
+For detection, search and one-shot flows, call `client.process(frame, is_current)`. Record the page generation when queuing the frame and have `is_current()` compare it with the current generation. The worker may call it several times. Keep the check fast and avoid calling the same `Client` from it.
+
+If the check returns `false`, the client discards the entire frame update and returns a `FrameUpdate` with only `cancelled = true`. It ends any active capture, liveness or verification flow and restores the previous search settings. Cancelling a single search frame leaves continuous search enabled. SDK errors are still reported as usual.
+
+If no more frames will arrive, call `client.cancelFlow()` on the owning thread. When posting results to the UI, check the page generation again before displaying them.
 
 #### General photo capture
 
@@ -193,7 +203,13 @@ Saving face features and searching require both the feature and search grants. T
 
 Open the library with `hiface_search_open_v1` and save 1–1,000 records per batch with `hiface_search_upsert_v1`. Saving an existing Face ID replaces its feature, timestamp, group and tag. A `NULL` group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits.
 
-A write that increases the library size beyond 50,000 records returns `HIFACE_STATUS_GALLERY_FULL` and rolls back the entire batch. Existing larger libraries still support search and updates to existing IDs, subject to any explicit license quota. Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid.
+Each distinct Face ID counts as one record. Before importing a batch, check `maximum_gallery_entries` for the current gallery limit. If the gallery already exceeds the default, you can still search it and update existing IDs. An explicit quota applies to both searches and feature writes.
+
+An insert that exceeds the applicable default or the SDK maximum returns `HIFACE_STATUS_GALLERY_FULL`. Exceeding an explicit quota within the SDK maximum returns `HIFACE_STATUS_RESOURCE_EXHAUSTED`. Both errors roll back the entire batch.
+
+Pagination uses an `offset` starting at 0 and a `limit` of 1–1,000. Ordinary and feature lists sort by ID. Recent lists return metadata only, newest first. The C++ adapter's `Database::list` throws `std::invalid_argument` if both `features` and `recent` are true.
+
+`update_time_ms` uses Unix milliseconds. Zero selects the current time and negative values are invalid.
 
 `hiface_search_delete_features_v1` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `hiface_search_delete_by_group_v1` requires an exact, nonempty group name. `hiface_search_clear_all_v1` removes all records in the current library and keeps the connection open. Each call is atomic and reports the number of records removed through `out_deleted`.
 

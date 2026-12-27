@@ -1,8 +1,3 @@
-# HiFace 0.8.60
+# HiFace 0.8.70
 
-- Configure photo and camera enrollment with FaceCaptureConfig on all five platforms. Request both the aligned image and the face feature code by default, or choose either output. Use captureImage for photo enrollment with a sharpness check. General image capture and feature extraction are unchanged.
-- The minimum sharpness score defaults to 2. It accepts finite values from 0 to 6, including fractions. A score equal to the threshold passes. Set 0 to skip scoring. The score is then absent. Enrollment results report the face box, detection confidence and applied threshold.
-- In a group photo, only the largest valid face by area is checked. If that face is blurry, the photo fails. Batch enrollment skips the photo and preserves any existing record and portrait for that ID.
-- After a blurry camera capture, keep sending frames to the same request. The SDK checks stability again and restarts the full countdown. For 800 ms it delays only the unstable-face and hold-still prompts. Other guidance, results and timeouts continue as usual.
-- The default RGB passive liveness threshold is now 0.88 for standalone liveness, 1:1 verification with passive liveness enabled and single-face 1:N search. The range remains 0.80–0.99 inclusive. Explicit thresholds, identity similarity and infrared liveness settings are unchanged.
-- Replace the camera enrollment Boolean with a capture configuration. The C API adds hiface_session_capture_image_v1 and a capture field to HiFaceFlowConfigV1 and HiFaceFlowResultV1. Rebuild the app with matching headers and SDK binaries. Recompile Swift callers to use the new default arguments.
+- The public APIs are unchanged from 0.8.61. Applications using 0.8.61 can upgrade without changing their SDK calls.

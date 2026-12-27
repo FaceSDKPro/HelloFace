@@ -31,6 +31,11 @@ public:
     Database& operator=(const Database&) = delete;
     HiFaceSearchDatabaseHandle nativeHandle() const { return database_; }
     uint64_t count(const std::string& group = {}, const std::string& tag = {}) const;
+    // Pages use ID order by default. Recent pages contain metadata only.
+    // Setting both features and recent throws std::invalid_argument.
+    //
+    // 默认按 ID 分页，可选带特征。按最近更新时间分页只返回元数据。
+    // features 和 recent 同时为 true 时抛出 std::invalid_argument。
     std::vector<Person> list(uint32_t offset = 0, uint32_t limit = 100,
         const std::string& group = {}, const std::string& tag = {}, bool features = false, bool recent = false) const;
     Person get(const std::string& id) const;

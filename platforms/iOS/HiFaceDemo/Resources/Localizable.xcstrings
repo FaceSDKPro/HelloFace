@@ -10830,19 +10830,19 @@
         }
       }
     },
-    "本次写入将超过人脸库 5 万条容量上限，整批未写入。": {
+    "本次写入将超过当前人脸库容量上限，整批未写入。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved."
+            "value": "This batch would exceed the current gallery limit. No records in this batch were saved."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本次写入将超过人脸库 5 万条容量上限，整批未写入。"
+            "value": "本次写入将超过当前人脸库容量上限，整批未写入。"
           }
         }
       }

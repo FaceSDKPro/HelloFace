@@ -9,7 +9,7 @@
 #define HIFACE_C_API_VERSION 1u
 #define HIFACE_C_API_VERSION_V1 1u
 #define HIFACE_MAX_FACES 10u
-#define HIFACE_MAX_IMAGE_DIMENSION 4096u
+#define HIFACE_MAX_IMAGE_DIMENSION 2048u
 
 /* 实时相机帧的长边上限；静态图入口仍使用 HIFACE_MAX_IMAGE_DIMENSION。 */
 #define HIFACE_MAX_CAMERA_FRAME_LONG_SIDE 1920u
@@ -113,7 +113,7 @@ enum {
     HIFACE_STATUS_FRAME_SKIPPED = 6,
     HIFACE_STATUS_BUSY = 7,
     HIFACE_STATUS_DATABASE_ERROR = 8,
-    /* 新增记录将超过单库 50,000 条上限，整批未写入。 */
+    /* 新增记录将超过当前单库上限，整批未写入。 */
     HIFACE_STATUS_GALLERY_FULL = 20,
     HIFACE_STATUS_NOT_FOUND = 9,
     /* 录入图片的最大脸清晰度不足，未提取特征。 */
@@ -129,13 +129,13 @@ enum {
     HIFACE_STATUS_LICENSE_INVALID = 14,
     /* 授权尚未到 notBefore；保持正确系统时间，生效后重新导入，不替换当前有效授权。 */
     HIFACE_STATUS_LICENSE_NOT_YET_VALID = 15,
-    /* 整体授权已到 expiresAt 或已锁存到期；需厂商签名的更高 revision 续期，回拨时间不能恢复。 */
+    /* 整证的可用期已结束，高级功能已停用。回拨时间不能恢复授权。 */
     HIFACE_STATUS_LICENSE_EXPIRED = 16,
     /* 整体授权有效，但本次功能或依赖功能未授予/已单独到期；需包含该能力的有效授权。 */
     HIFACE_STATUS_LICENSE_FEATURE_DENIED = 17,
     /*
      * 检测到时间回拨、单调时钟异常、溢出或会话内墙钟异常前跳。
-     * 校时满足历史可信下界且未到期后可自动恢复，需重建高级会话；低于历史下界仍需厂商签名的受控恢复。
+     * 校时满足历史可信下界且授权仍可用时会自动恢复，需重建高级会话。低于历史下界仍需厂商签名的受控恢复。
      */
     HIFACE_STATUS_LICENSE_CLOCK_INVALID = 19
 };
@@ -145,11 +145,15 @@ typedef int32_t HiFaceAccessErrorCode;
 enum {
     /** 当前操作权限缺失、无效、尚未生效或未涵盖所需功能。 */
     HIFACE_ERROR_LICENSE_UNAVAILABLE = 1609,
-    /** SDK过期了，需要重新升级 */
+    /** 授权已到期，高级功能已停用。 */
     HIFACE_ERROR_LICENSE_EXPIRED = 1605,
     /** 设备时钟异常 */
     HIFACE_ERROR_DEVICE_CLOCK_INVALID = 1608
 };
+
+#define HIFACE_ACCESS_NOTICE_UPGRADE 1
+#define HIFACE_ACCESS_NOTICE_COMMERCIAL_EXPIRED 3
+#define HIFACE_ACCESS_NOTICE_DIALOG_VISIBLE 2
 
 /* HiFaceLicenseInfoV1.feature_mask 的六项有效能力位。DETECT 和 CAPTURE 永久可用，SEARCH 同时包含搜索与人脸库新增/更新。 */
 typedef int32_t HiFaceLicenseFeatureV1;

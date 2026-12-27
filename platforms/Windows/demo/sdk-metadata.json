@@ -1,5 +1,5 @@
 {
-  "version": "0.8.60",
+  "version": "0.8.70",
   "status": "stable-candidate",
   "architecture": "x64",
   "compute": "CPU",
@@ -22,7 +22,7 @@
     "gallery",
     "camera"
   ],
-  "candidateId": "0.8.60-candidate.13a040b5ba42.28cdc90a",
+  "candidateId": "0.8.70-candidate.ea35d87dde2a.28cdc90a",
   "releaseChannel": "stable",
   "proprietaryCoffSymbols": "removed",
   "authenticode": "unsigned"

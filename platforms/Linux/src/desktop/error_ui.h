@@ -88,7 +88,7 @@ inline ErrorPresentation presentError(const std::string& raw, HiFaceStatus statu
     } else if (status == HIFACE_STATUS_IMAGE_FACE_TOO_SMALL) {
         result.summary = "Face too small."; result.advice = "Move closer or use a clearer photo.";
     } else if (status == HIFACE_STATUS_GALLERY_FULL) {
-        result.summary = "This batch would exceed the 50,000-record gallery limit.";
+        result.summary = "This batch would exceed the current gallery limit.";
         result.advice = "No records in this batch were saved. Remove records or use another gallery.";
     } else if (status == HIFACE_STATUS_NOT_FOUND) {
         result.summary = "Item not found."; result.advice = "Check the selection.";

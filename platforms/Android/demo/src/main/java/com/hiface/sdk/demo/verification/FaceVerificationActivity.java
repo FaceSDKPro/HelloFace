@@ -65,9 +65,6 @@ public final class FaceVerificationActivity extends BaseFaceFlowActivity {
                 .enableSilentLiveness(getIntent().getBooleanExtra(FaceFlowContract.SILENT, true))
                 .rgbLivenessThreshold(0.88f)
                 .recordVideo(getIntent().getBooleanExtra(FaceFlowContract.RECORD_VIDEO, false))
-                // resultEncryption (Beta) uses public test values in this Demo.
-                // In production, request a fresh session ID and key from the backend for each verification.
-                //.resultEncryption("AAECAwQFBgcICQoLDA0ODw","EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8", "reserved")
                 .allowMultipleFaces(false)
                 .build();
         return config.getActionTimeoutMillis();

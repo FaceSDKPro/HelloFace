@@ -640,6 +640,6 @@ export const DEMO_TEXT_RESOURCES: Record<string, DemoTextResource> = {
   "未找到人脸记录": { name: "demo_e4742da29659", english: "Face record not found." },
   "无法访问人脸库": { name: "demo_00589b4f693b", english: "Cannot access the face database." },
   "内存或存储空间不足": { name: "demo_6c615b4052e9", english: "Insufficient memory or storage." },
-  "本次写入将超过人脸库 5 万条容量上限，整批未写入。": { name: "demo_4219eb3231b8", english: "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved." },
+  "本次写入将超过当前人脸库容量上限，整批未写入。": { name: "demo_b58b8360c9e9", english: "This batch would exceed the current gallery limit. No records in this batch were saved." },
   "功能不可用（错误码 {0}）": { name: "demo_a9a5e27b2667", english: "Feature unavailable. (Error code {0})" },
 };

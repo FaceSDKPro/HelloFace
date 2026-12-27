@@ -6,11 +6,11 @@
 
 使用 Android 6.0 / API 23 或更高版本的 ARM64 或 ARMv7 设备。
 
-当前接入示例版本为 `0.8.60`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
+当前接入示例版本为 `0.8.70`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.60")
+    implementation("io.github.facesdkpro:hiface-android:0.8.70")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -112,6 +112,8 @@ cameraPreview.setFrameListener(frame -> {
 
 ### 人脸录入与照片采集
 
+静态照片的宽高上限均为 2048 像素。任一边超出时，请先等比缩小再传入 SDK。提取特征要求缩放后的人脸宽高均至少为 100 像素。
+
 | 接口 | 返回结果 |
 |---|---|
 | `capture().extractFeature(bitmap, callback)` | 提取最大人脸的特征，无人脸返回 `IMAGE_NO_FACE`，人脸宽或高不足 100 像素返回 `IMAGE_FACE_TOO_SMALL`。 |
@@ -137,7 +139,9 @@ cameraPreview.setFrameListener(frame -> {
 
 批量录入在工作线程逐张调用 `sdk.capture().captureImageBlocking(bitmap, config)`，返回前保留原图。请求对齐图时，每次调用 `getAlignedFace()` 都会创建独立的 `Bitmap`，使用完后及时释放。
 
-照片调用前先处理图像方向。每个 SDK 的静态队列可同时处理一个任务，另有四个等待名额。批量处理时逐张提交。照片接口无需相机权限，无活体判定。
+每个 SDK 实例串行处理异步照片请求，最多同时接受 5 个，等待主线程回调的结果也占名额。满额时，新请求通过回调返回 `BUSY`，SDK 不会复制图片。可在上一个请求的回调中提交下一张。
+
+调用照片接口前先处理图像方向。照片接口无需相机权限，无活体判定。
 
 **相机录入的进度与取消**
 
@@ -241,7 +245,9 @@ sdk.liveness().startCameraLiveness(FaceLivenessConfig.builder().build(), listene
 
 用 `HiFaceSdk.openSearchDatabase(context)` 打开独立人脸库。通过 `saveFeature` 或 `saveFeatures` 按 Face ID 新增或更新，单批可保存 1–1,000 条。用 `search(feature, config)` 按特征查库。`list` / `listRecent` 返回元数据，`listFeatures` 分页读取含特征的记录。由调用方关闭显式打开的人脸库。在工作线程执行人脸库操作。
 
-单库容量上限为 50,000 条。保存相同 Face ID 会更新特征、时间、分组和标签。保存时未提供分组或标签，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。`contains` 成功值为是否存在，`get` 不存在时返回 `NOT_FOUND`，`delete` 成功值为是否实际删除。
+每个不同的 Face ID 占一条记录。批量导入前，请查看 SDK 返回的 `getMaximumGalleryEntries()`，确认当前单库上限。已有库超过默认上限时，仍可搜索和更新已有 ID。显式指定的配额同时限制搜索和特征写入。
+
+保存相同 Face ID 会更新特征、时间、分组和标签。保存时未提供分组或标签，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。`contains` 成功值为是否存在，`get` 不存在时返回 `NOT_FOUND`，`delete` 成功值为是否实际删除。
 
 `deleteFeatures` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`deleteByGroup` 按非空组名精确匹配，`clearAll()` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时返回实际删除条数。
 
@@ -371,4 +377,4 @@ FaceSearchSessionConfig config = FaceSearchSessionConfig.builder()
 
 相机帧缓冲区借用到 `processFrame` 返回，返回后才可交还相机；静态图异步采集在方法返回前完成快照。取消会抑制尚未开始的回调，不补发终态；已开始的回调可能完成，应用仍应核对当前页面或请求标识。绑定 `lifecycleOwner` 后在主线程构建，`close()` 也在主线程调用；Fragment 仅服务当前视图时绑定其 View Lifecycle。
 
-当前模型不支持 12 周岁以下儿童人脸识别，不能用于金融场景。室外人脸搜索使用宽动态范围大于 100 dB 的相机。
+当前模型不支持 12 周岁以下儿童人脸识别，不能用于金融场景。室外人脸搜索使用宽动态范围大于 105 dB 的相机。

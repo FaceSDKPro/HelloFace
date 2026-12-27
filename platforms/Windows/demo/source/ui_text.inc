@@ -441,7 +441,7 @@ HIFACE_UI_TEXT("请填写人员 ID，不能只输入空格；当前预览会保�
 HIFACE_UI_TEXT("人员 ID、分组和标签各不能超过 1024 个 UTF-8 字节，且不能包含空字符", "Person ID, group and tag must each be at most 1,024 UTF-8 bytes and contain no null characters.")
 HIFACE_UI_TEXT("请先采集人脸并核对预览，再确认保存", "Capture a face and check the preview before confirming save")
 HIFACE_UI_TEXT("功能不可用（错误码 ", "Feature unavailable (error code ")
-HIFACE_UI_TEXT("本次写入将超过人脸库 5 万条容量上限，整批未写入。", "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved.")
+HIFACE_UI_TEXT("本次写入将超过当前人脸库容量上限，整批未写入。", "This batch would exceed the current gallery limit. No records in this batch were saved.")
 HIFACE_UI_TEXT("）", ")")
 HIFACE_UI_TEXT("请先采集或导入基准，再确认保存", "Capture or import a reference before confirming save")
 HIFACE_UI_TEXT("请先等待两张照片的特征提取完成", "Wait for feature extraction to finish for both photos")

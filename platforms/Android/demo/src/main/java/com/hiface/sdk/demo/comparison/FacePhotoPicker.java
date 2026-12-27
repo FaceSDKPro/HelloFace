@@ -37,7 +37,7 @@ import java.util.concurrent.RejectedExecutionException;
  */
 public final class FacePhotoPicker implements AutoCloseable {
     private static final int DEFAULT_MAX_DIMENSION_PX = 1080;
-    public static final int IMAGE_SEARCH_MAX_DIMENSION_PX = 4096;
+    public static final int IMAGE_SEARCH_MAX_DIMENSION_PX = 2048;
     // Longest decoded side in pixels; each caller chooses its own memory/quality limit.
     private final int maximumDimension;
 
@@ -79,7 +79,7 @@ public final class FacePhotoPicker implements AutoCloseable {
 
     public FacePhotoPicker(@NonNull AppCompatActivity activity, int maximumDimension) {
         if (maximumDimension < 2 || maximumDimension > IMAGE_SEARCH_MAX_DIMENSION_PX) {
-            throw new IllegalArgumentException("Image limit must be within 2..4096");
+            throw new IllegalArgumentException("Image limit must be within 2.." + IMAGE_SEARCH_MAX_DIMENSION_PX);
         }
         this.maximumDimension = maximumDimension;
         resolver = activity.getContentResolver();

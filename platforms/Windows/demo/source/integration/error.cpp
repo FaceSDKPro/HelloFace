@@ -10,7 +10,7 @@ const char* statusName(HiFaceStatus status) {
         case HIFACE_STATUS_RESOURCE_EXHAUSTED: return "insufficient resources";
         case HIFACE_STATUS_BUSY: return "SDK busy";
         case HIFACE_STATUS_DATABASE_ERROR: return "database error; check write permission and diagnostic log";
-        case HIFACE_STATUS_GALLERY_FULL: return "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved.";
+        case HIFACE_STATUS_GALLERY_FULL: return "This batch would exceed the current gallery limit. No records in this batch were saved.";
         case HIFACE_STATUS_NOT_FOUND: return "record not found";
         case HIFACE_STATUS_IMAGE_NO_FACE: return "no face in image";
         case HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY: return "face too blurry, choose a clearer photo";

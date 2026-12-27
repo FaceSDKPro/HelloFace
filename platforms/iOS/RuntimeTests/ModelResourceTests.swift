@@ -206,7 +206,7 @@ final class ModelResourceTests: XCTestCase {
 
     @MainActor
     func testImageSearchPreservesOriginalResolutionAndOddPixelCrop() async throws {
-        for (width, height) in [(4032, 3024), (3024, 4032), (4096, 1024), (2049, 1025), (100, 100)] {
+        for (width, height) in [(1920, 1080), (1080, 1920), (2048, 1024), (2047, 1025), (100, 100)] {
             try autoreleasepool {
                 let encoded = try photoData(width: width, height: height)
                 let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
@@ -224,8 +224,8 @@ final class ModelResourceTests: XCTestCase {
     @MainActor
     func testImageSearchCapAndExifRotationKeepComparisonDefault() async throws {
         for (width, height, orientation, expectedWidth, expectedHeight) in [
-            (6000, 3000, 1, 4096, 2048), (3000, 6000, 1, 2048, 4096),
-            (2049, 1025, 6, 1024, 2048)
+            (6000, 3000, 1, 2048, 1024), (3000, 6000, 1, 1024, 2048),
+            (4032, 3024, 6, 1536, 2048)
         ] {
             try autoreleasepool {
                 let encoded = try photoData(width: width, height: height, orientation: orientation)

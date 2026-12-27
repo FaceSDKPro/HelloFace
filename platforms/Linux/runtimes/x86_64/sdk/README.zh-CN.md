@@ -14,7 +14,7 @@ cmake --build build --target hiface_sdk_image_search
 ./build/hiface_sdk_image_search --builtin :memory: --blank 256 256
 ```
 
-[image_search.c](../../../examples/image-search/image_search.c) 加载内置模型，处理空白图，使用内存人脸库。预期输出以 `faces=0` 开头。处理自己的照片时，将 `--blank 256 256` 换成 `photo.rgba WIDTH HEIGHT`。先调整照片方向，传入宽高均在 2–4096 范围内、连续排列的 RGBA 像素，长度为 `WIDTH * HEIGHT * 4` 字节。
+[image_search.c](../../../examples/image-search/image_search.c) 加载内置模型，处理空白图，使用内存人脸库。预期输出以 `faces=0` 开头。处理自己的照片时，将 `--blank 256 256` 换成 `photo.rgba WIDTH HEIGHT`。先调整照片方向，传入宽高均在 2–2048 范围内、连续排列的 RGBA 像素，长度为 `WIDTH * HEIGHT * 4` 字节。
 
 在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace CONFIG REQUIRED)` 并链接 `HiFace::HiFace`。用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，最后通过 `hiface_linux_load_builtin_models_v1` 加载内置模型。运行时状态使用私有的持久目录，默认 `~/.local/state/hiface`，也可使用配置后的 `$XDG_STATE_HOME/hiface`。
 
@@ -123,7 +123,7 @@ C 接口通过采集模式和输出缓冲控制是否提取特征。静态图片
 - 需要人脸特征编码时，静态图片传入 `out_feature`（多脸为 `out_features`），引导采集选择 `HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE`。采集成功后调用 `hiface_feature_encode_text_v1`，将返回的浮点特征转为人脸特征编码。
 - 只取对齐图时，静态图片提供预览缓冲，单脸传 `out_feature=NULL`、`out_feature_count=0`，多脸传 `out_features=NULL`。引导采集选择 `HIFACE_FLOW_GUIDED_CAPTURE`。
 
-照片采集使用方向已归正的连续 RGBA8888 像素，宽高均为 2–4096 像素，支持 999 × 999 等奇数尺寸，检测框使用原图坐标。人脸框的宽和高均需达到 100 像素。特征输出容量以 `HIFACE_FACE_FEATURE_DIMENSION` 个 `float` 为单位，预览容量以 `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` 字节为单位。只提取特征时传 `NULL/0`，SDK 会跳过预览生成。批量处理照片时，在启动阶段加载模型，复用 Session 和调用方的输出缓冲。
+照片采集使用方向已归正的连续 RGBA8888 像素，宽高均为 2–2048 像素，支持 999 × 999 等奇数尺寸，检测框使用原图坐标。人脸框的宽和高均需达到 100 像素。特征输出容量以 `HIFACE_FACE_FEATURE_DIMENSION` 个 `float` 为单位，预览容量以 `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` 字节为单位。只提取特征时传 `NULL/0`，SDK 会跳过预览生成。批量处理照片时，在启动阶段加载模型，复用 Session 和调用方的输出缓冲。
 
 服务端应在解码前限制上传字节数和解码像素数。对同一份输入完成格式检查、EXIF 归正和解码。限制并发工作量，日志只记录请求标识与错误码，避免记录照片、路径、裁剪图或特征。处理此类数据的进程应禁用崩溃转储。SDK 不改变宿主进程的转储设置。
 
@@ -185,7 +185,11 @@ HiFaceStatus status = hiface_session_face_flow_start_v1(session, &config, now_ms
 
 用 `hiface_search_open_v1` 打开人脸库，调用 `hiface_search_upsert_v1` 每批保存 1–1,000 条。相同 Face ID 会更新特征、时间、分组和标签。保存时分组或标签为 `NULL`，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。
 
-新增后单库超过 50,000 条时返回 `HIFACE_STATUS_GALLERY_FULL`，整批回滚。已有超量库仍可搜索并更新已有 ID，另受正式授权中明确指定的配额约束。分页 `offset` 从 0 开始，`limit` 为 1–1,000；普通/特征列表按 ID 排序，recent 列表按更新时间倒序。`update_time_ms` 为 Unix 毫秒，0 使用当前时间，负数无效。
+每个不同的 Face ID 占一条记录。批量导入前，请查看 SDK 返回的 `maximum_gallery_entries`，确认当前单库上限。已有库超过默认上限时，仍可搜索和更新已有 ID。显式指定的配额同时限制搜索和特征写入。
+
+新增后超出默认上限或 SDK 绝对上限时返回 `HIFACE_STATUS_GALLERY_FULL`。在 SDK 绝对上限以内超出显式配额时返回 `HIFACE_STATUS_RESOURCE_EXHAUSTED`。两种情况均整批回滚。
+
+分页 `offset` 从 0 开始，`limit` 为 1–1,000；普通/特征列表按 ID 排序，recent 列表按更新时间倒序。`update_time_ms` 为 Unix 毫秒，0 使用当前时间，负数无效。
 
 `hiface_search_delete_features_v1` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`hiface_search_delete_by_group_v1` 按非空组名精确匹配，`hiface_search_clear_all_v1` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时通过 `out_deleted` 输出实际删除条数。
 

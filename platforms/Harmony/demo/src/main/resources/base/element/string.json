@@ -2565,8 +2565,8 @@
       "value": "Insufficient memory or storage."
     },
     {
-      "name": "demo_4219eb3231b8",
-      "value": "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved."
+      "name": "demo_b58b8360c9e9",
+      "value": "This batch would exceed the current gallery limit. No records in this batch were saved."
     },
     {
       "name": "demo_a9a5e27b2667",

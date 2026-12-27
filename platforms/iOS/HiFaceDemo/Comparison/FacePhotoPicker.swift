@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 /// Single-image screens decode in the picker. Library imports receive lazy loaders.
 struct FacePhotoPicker: UIViewControllerRepresentable {
-    static let imageSearchMaximumPixelSize = 4_096
+    nonisolated static let imageSearchMaximumPixelSize = 2_048
     static let libraryLimit = 100
     typealias Loader = @MainActor (FaceSearchImportControl) async -> LibraryPhoto?
     private enum Destination {
@@ -162,8 +162,8 @@ enum StaticPhotoDecoder {
     }
 
     private static func decode(source: CGImageSource, maximumPixelSize: Int) -> Result<HiFaceRGBAImage, HiFaceError> {
-        guard (2...4_096).contains(maximumPixelSize) else {
-            return .failure(HiFaceError(code: .invalidArgument, message: "Image limit must be within 2...4096"))
+        guard (2...FacePhotoPicker.imageSearchMaximumPixelSize).contains(maximumPixelSize) else {
+            return .failure(HiFaceError(code: .invalidArgument, message: "Image limit must be within 2...\(FacePhotoPicker.imageSearchMaximumPixelSize)"))
         }
         let thumbnailOptions: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,

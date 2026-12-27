@@ -60,6 +60,64 @@ camera_devices_ready() {
     fi
 }
 
+# Both AIQ controllers initialize before streaming, even for RGB-only search.
+# Match the listening sockets to this process. Waiting for the first frame
+# here would deadlock: it is the Demo that requests streaming.
+camera_instance() {
+    aiq_pid=$(pidof rkaiq_3A_server 2>/dev/null) || return 1
+    case "$aiq_pid" in ''|*[!0-9]*|0|1) return 1;; esac
+    [ "/proc/$aiq_pid/exe" -ef /usr/bin/rkaiq_3A_server ] || return 1
+    if pidof rkipc >/dev/null 2>&1; then return 1; fi
+    if [ -x /etc/init.d/S99zrkaiq_3A ]; then
+        aiq_status=$(/etc/init.d/S99zrkaiq_3A status 2>/dev/null) || return 1
+        case "$aiq_status" in "running: supervisor="*" 3A=$aiq_pid") ;; *) return 1;; esac
+    fi
+    ls -l "/proc/$aiq_pid/fd" 2>/dev/null | awk -v pid="$aiq_pid" '
+        NR == FNR {
+            if ($4 == "00010000" && $8 == "/tmp/UNIX.domain0") { a++; first=$7 }
+            if ($4 == "00010000" && $8 == "/tmp/UNIX.domain1") { b++; second=$7 }
+            next
+        }
+        $NF == "socket:[" first "]"  { owns_first=1 }
+        $NF == "socket:[" second "]" { owns_second=1 }
+        END {
+            if (a != 1 || b != 1 || first == second || !owns_first || !owns_second) exit 1
+            print pid ":" first ":" second
+        }' /proc/net/unix -
+}
+
+display_ready() {
+    [ -S /tmp/.X11-unix/X0 ] || return 1
+    # The output name survives an Xorg restart. Track the socket as well.
+    display_socket=$(ls -di /tmp/.X11-unix/X0 2>/dev/null) || return 1
+    # Do not accept partial output from a timed-out or failed query.
+    outputs=$(DISPLAY=:0 timeout 3 xrandr --query 2>>"$LOGFILE") || return 1
+    display_output=$(printf '%s\n' "$outputs" | awk '
+        $2 == "connected" && / [0-9]+x[0-9]+[+-][0-9]+[+-][0-9]+/ { print $1; exit }')
+    [ -n "$display_output" ]
+}
+
+startup_ready() {
+    reason=""
+    clock_epoch=$(date -u +%s 2>/dev/null)
+    case "$clock_epoch" in ''|*[!0-9]*) clock_epoch=0 ;; esac
+    # Only the background worker waits for Buildroot to finish its init scripts.
+    if pidof rcS >/dev/null 2>&1; then
+        reason="Waiting for system startup to finish"
+    elif [ -x /etc/init.d/S98hiface-board ] && [ ! -f /run/hiface-board.ready ]; then
+        reason="Waiting for board modules"
+    elif [ "$clock_epoch" -lt "$MIN_CLOCK_EPOCH" ]; then
+        reason="Waiting for calibrated RTC/NTP/system time; SDK not started"
+    elif ! camera_devices_ready; then
+        reason="Waiting for camera devices for startup mode $HIFACE_START_SEARCH"
+    elif ! camera_id=$(camera_instance); then
+        reason="Waiting for camera 3A service and both AIQ listeners"
+    elif ! display_ready; then
+        reason="Waiting for an active X display"
+    fi
+    [ -z "$reason" ]
+}
+
 # Report paired search only while the managed process owns both main paths.
 # GPIO values and the configured boot page can outlive a camera transition.
 paired_search_active() {
@@ -105,8 +163,25 @@ prepare_runtime_storage() {
 worker_delay() {
     sleep "$1" &
     delay_pid=$!
-    wait "$delay_pid" || :
+    delay_status=0
+    wait "$delay_pid" || delay_status=$?
     delay_pid=
+    return "$delay_status"
+}
+
+# A replacement 3A process or socket needs its own full interval, even if
+# the PID has already been reused.
+wait_for_stable_services() {
+    grace_seconds=3
+    ready_instance="$camera_id $display_output $display_socket"
+    read -r ready_at unused </proc/uptime
+    log "Services ready at uptime=$ready_at 3A=$camera_id display=$display_output; waiting ${grace_seconds}s"
+    worker_delay "$grace_seconds" || return 1
+    startup_ready || return 1
+    if [ "$ready_instance" != "$camera_id $display_output $display_socket" ]; then
+        reason="Camera or display changed during startup; waiting for stable services"
+        return 1
+    fi
 }
 
 # Never source data written by the unprivileged Demo. A new file per launch
@@ -214,8 +289,7 @@ watch_search() {
 
 launch_demo() {
     ulimit -c 0
-    # rkaiq exists before it queues the first ISP parameter buffers.
-    worker_delay 2
+    startup_ready || return 1
     # sysfs ownership is lost at reboot. Prepare both lights for the whole App,
     # including entering dual-camera search later from the normal home page.
     # Preparation leaves every lamp off; the search worker owns on/off requests.
@@ -233,16 +307,11 @@ launch_demo() {
         lights_off
         return 1
     fi
-    display_output=$(DISPLAY=:0 xrandr --query 2>>"$LOGFILE" | awk '/ connected/{print $1; exit}')
-    if [ -z "$display_output" ]; then
-        log "Waiting for a connected X display"
-        return 1
-    fi
     # Let the Demo rotate its scene/input, not the Rockchip DRM scanout.
-    DISPLAY=:0 xrandr --output "$display_output" --rotate normal >>"$LOGFILE" 2>&1 || return 1
-    touch_id=$(DISPLAY=:0 xinput list --id-only goodix-ts 2>/dev/null | head -n 1)
+    DISPLAY=:0 timeout 3 xrandr --output "$display_output" --rotate normal >>"$LOGFILE" 2>&1 || return 1
+    touch_id=$(DISPLAY=:0 timeout 3 xinput list --id-only goodix-ts 2>/dev/null | head -n 1)
     if [ -n "$touch_id" ]; then
-        DISPLAY=:0 xinput set-prop "$touch_id" 'Coordinate Transformation Matrix' \
+        DISPLAY=:0 timeout 3 xinput set-prop "$touch_id" 'Coordinate Transformation Matrix' \
             1 0 0 0 1 0 0 0 1 >>"$LOGFILE" 2>&1 || return 1
     fi
     rm -f "$PIDFILE"
@@ -254,8 +323,10 @@ launch_demo() {
             log "WARNING: backlight access unavailable; search still throttles processing"
         fi
     fi
+    wait_for_stable_services || return 1
     prepare_search_health
-    log "Starting $DEMO_DIR as hiface (boot $(cat /proc/sys/kernel/random/boot_id))"
+    read -r launch_at unused </proc/uptime
+    log "Starting $DEMO_DIR as hiface (boot $(cat /proc/sys/kernel/random/boot_id)) uptime=$launch_at 3A=$camera_id"
     start-stop-daemon -S -q -b -m -p "$PIDFILE" \
         -c hiface:users -d "$HIFACE_DEMO_HOME" -O "$LOGFILE" -x /usr/bin/env -- \
         DISPLAY=:0 HOME="$HIFACE_DEMO_HOME" HIFACE_DATA_DIR="${HIFACE_DEMO_DATA_DIR:-/userdata/hiface-data}" \
@@ -309,36 +380,31 @@ wait_start() {
             rm -f "$PIDFILE"
         fi
         reason=""
-        clock_epoch=$(date -u +%s 2>/dev/null)
-        case "$clock_epoch" in ''|*[!0-9]*) clock_epoch=0 ;; esac
-        if [ "$clock_epoch" -lt "$MIN_CLOCK_EPOCH" ]; then
-            reason="Waiting for calibrated RTC/NTP/system time; SDK not started"
-        elif ! pidof rkaiq_3A_server >/dev/null 2>&1; then
-            reason="Waiting for camera 3A service"
-        elif ! camera_devices_ready; then
-            reason="Waiting for camera devices for startup mode $HIFACE_START_SEARCH"
-        elif [ ! -S /tmp/.X11-unix/X0 ]; then
-            reason="Waiting for X display :0"
-        elif launch_demo; then
+        if launch_demo; then
             HIFACE_START_SEARCH=$boot_search
             retry_delay=5
             continue
-        else
+        fi
+        if [ -z "$reason" ]; then
             reason="Demo launch failed; retrying after dependencies become ready"
+            next_delay=$retry_delay
+            retry_delay=$((retry_delay * 2))
+            [ "$retry_delay" -le 60 ] || retry_delay=60
+        else
+            # A missing prerequisite isn't a failed launch. Poll it promptly.
+            next_delay=1
         fi
         if [ "$reason" != "$previous_reason" ]; then
             log "$reason"
             previous_reason=$reason
         fi
-        worker_delay "$retry_delay"
-        retry_delay=$((retry_delay * 2))
-        [ "$retry_delay" -le 60 ] || retry_delay=60
+        worker_delay "$next_delay"
     done
 }
 
-start() {
-    mkdir -p /userdata/hiface-data
-    chown hiface:users /userdata/hiface-data
+start_locked() {
+    [ ! -L /userdata/hiface-data ] || return 1
+    mkdir -p /userdata/hiface-data && chown hiface:users /userdata/hiface-data || return 1
     if [ ! -x "$DEMO_DIR/run-demo.sh" ] || [ ! -x "$DEMO_RUNTIME/bin/hiface_desktop" ]; then
         log "Configured Demo missing: $DEMO_DIR"
         return 1
@@ -349,9 +415,24 @@ start() {
         /etc/init.d/S99zrkaiq_3A start || return 1
     fi
     worker_running && return 0
-    rm -f "$WAIT_PIDFILE"
-    # Waiting in the background keeps the rest of the boot/shutdown usable.
-    start-stop-daemon -S -q -b -m -p "$WAIT_PIDFILE" -x /bin/sh -- "$SELF" wait-start "${1:-}"
+    rm -f "$WAIT_PIDFILE" || return 1
+    start-stop-daemon -S -q -b -m -p "$WAIT_PIDFILE" -x /bin/sh -- "$SELF" wait-start "${1:-}" || return 1
+    # -b returns before the child publishes its PID. Hold the start lock until
+    # the worker is identifiable, never until it finishes waiting for rcS.
+    for unused in 1 2 3 4 5 6 7 8 9 10; do
+        worker_running && return 0
+        sleep 0.1
+    done
+    worker_running
+}
+
+start() {
+    # Boot, manual starts and 3A recovery may race. Keep the lock out of both
+    # long-lived child processes.
+    (
+        flock 8 || exit 1
+        start_locked "${1:-}" 8>&-
+    ) 8>/run/hiface-demo.start.lock
 }
 
 stop() {

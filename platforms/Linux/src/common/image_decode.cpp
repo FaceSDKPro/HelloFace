@@ -58,7 +58,7 @@ Image decodePpm(std::string_view input) {
         for (char c : ppmToken(input)) {
             require(c >= '0' && c <= '9', "Invalid PPM dimension");
             value = value * 10 + c - '0';
-            require(value <= kMaxCaptureSide, "PPM dimensions must be at most 4096 pixels");
+            require(value <= kMaxCaptureSide, "PPM dimensions must be at most 2048 pixels");
         }
         require(value >= 2, "PPM dimensions must be at least 2 pixels");
         return value;

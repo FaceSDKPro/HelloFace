@@ -139,7 +139,7 @@ export class FacePhotoPicker {
       throw new Error('Decoded image has invalid dimensions');
     }
     if (!Number.isInteger(maximumSide) || maximumSide < 2 || maximumSide > RgbaImage.MAX_SIDE_PIXELS) {
-      throw new Error('Image limit must be within 2..4096');
+      throw new Error('Image limit must be within 2..' + RgbaImage.MAX_SIDE_PIXELS);
     }
     // Search preserves original dimensions within SDK limits; comparison and import retain their own
     // default decode limits.

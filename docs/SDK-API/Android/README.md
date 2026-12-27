@@ -6,11 +6,11 @@
 
 Requires Android 6.0 / API 23 or later and an ARM64 or ARMv7 device.
 
-Version `0.8.60` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
+Version `0.8.70` is used below. Add the SDK's bundled `maven-repository` to your project's Gradle repositories and keep `google()` and `mavenCentral()` for dependencies. If you use Maven Central for HiFace, confirm that the same version is published there. In the app module:
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.60")
+    implementation("io.github.facesdkpro:hiface-android:0.8.70")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -112,6 +112,8 @@ cameraPreview.setFrameListener(frame -> {
 
 ### Face enrollment and photo capture
 
+For still photos, resize the image proportionally before passing it to the SDK if either side exceeds 2048 pixels. The 100-pixel minimum face width and height for feature extraction apply after resizing.
+
 | API | Result |
 |---|---|
 | `capture().extractFeature(bitmap, callback)` | Extracts a feature for the largest face. Returns `IMAGE_NO_FACE` if no face is found, or `IMAGE_FACE_TOO_SMALL` if either face dimension is under 100 pixels. |
@@ -137,7 +139,9 @@ Scoring accounts for noise and motion blur. It leaves the portrait and the image
 
 For batch enrollment, call `sdk.capture().captureImageBlocking(bitmap, config)` sequentially on a worker. Keep the input alive until return. When an aligned image is requested, each `getAlignedFace()` call creates a separate `Bitmap`. Release it after use.
 
-Apply photo orientation first. Each SDK has one active static-image job and room for four waiting jobs. Submit batch photos one at a time. Photo APIs require no camera permission and perform no liveness check.
+Each SDK instance processes asynchronous photo requests one at a time. Up to five requests can be outstanding, including results waiting for a main-thread callback. At capacity, the SDK reports `BUSY` through the callback without copying the image. You can submit the next photo from the previous request's callback.
+
+Apply photo orientation first. Photo APIs require no camera permission and perform no liveness check.
 
 **Camera progress and cancellation**
 
@@ -241,7 +245,9 @@ Saving face features and searching require both the feature and search grants. T
 
 Open an independent library with `HiFaceSdk.openSearchDatabase(context)`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search(feature, config)` to query by a face feature. `list` and `listRecent` return metadata, and `listFeatures` pages through records with features. Close an explicitly opened library when finished. Use a worker for database calls.
 
-The library accepts up to 50,000 records. Saving an existing Face ID replaces its feature, timestamp, group and tag. An omitted group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits. `contains` reports existence, `get` returns `NOT_FOUND` if absent, and the successful `delete` value reports whether a record was removed.
+Each distinct Face ID counts as one record. Before importing a batch, check `getMaximumGalleryEntries()` for the current gallery limit. If the gallery already exceeds the default, you can still search it and update existing IDs. An explicit quota applies to both searches and feature writes.
+
+Saving an existing Face ID replaces its feature, timestamp, group and tag. An omitted group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits. `contains` reports existence, `get` returns `NOT_FOUND` if absent, and the successful `delete` value reports whether a record was removed.
 
 `deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
 
@@ -371,4 +377,4 @@ Capture, liveness, verification, and continuous search share one camera flow slo
 
 Camera frame buffers are borrowed until `processFrame` returns; release them to the camera afterward. Asynchronous static capture snapshots the image before returning. Cancellation suppresses callbacks that have not started and does not synthesize a terminal result; a callback already running may finish, so also guard the current page or request ID. Build on the main thread when binding a `lifecycleOwner`, and call `close()` on the main thread; a view-scoped Fragment should bind its View Lifecycle.
 
-The current model does not support face recognition for people under 12. Financial use is prohibited. Outdoor face search requires a camera with a wide dynamic range greater than 100 dB.
+The current model does not support face recognition for people under 12. Financial use is prohibited. Outdoor face search requires a camera with a wide dynamic range greater than 105 dB.

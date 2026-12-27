@@ -136,10 +136,12 @@ public:
     /// 取消当前流程。相机及其输入缓冲区仍由宿主管理。
     void cancelFlow();
     bool flowActive() const { return flow_active_; }
-    // Feed one frame on the owning worker. current() suppresses a stale flow result
-    // after cancellation/navigation; returned images, meshes and features are owned copies.
+    // Feed one frame on the owning worker. The optional is_current check may run several times.
+    // A false result discards the entire update and cancels any active flow. Only cancelled is set.
+    // Returned images, meshes and features are owned copies.
     //
-    // 在持有者线程喂一帧；current() 拦截取消/离页后的旧结果，返回数据持有独立副本。
+    // 在持有者线程送入一帧。可选的 is_current 可能被多次调用，返回 false 时丢弃整帧结果，
+    // 取消当前采集、活体或验证流程，返回值只设置 cancelled。返回的图像、网格和特征均为独立副本。
     FrameUpdate process(const CameraFrame& frame, const std::function<bool()>& is_current = {});
     std::vector<HiFaceFaceV1> detect(const Image& image);
     FrameUpdate detectDetailed(const Image& image, uint32_t max_faces, bool detailed);
@@ -178,6 +180,9 @@ private:
     HiFaceFlowModeV1 flow_mode_ = HIFACE_FLOW_GUIDED_CAPTURE;
     std::array<bool, 5> loaded_{};
     void stopFlow();
+    bool cancelIfStale(FrameUpdate& update, const std::function<bool()>& current);
+    void processCurrentFrame(const HiFaceYuv420FrameV1& frame, FrameUpdate& update,
+                             const std::function<bool()>& current);
     void completeFlow(FrameUpdate& update, const std::function<bool()>& current);
 };
 }

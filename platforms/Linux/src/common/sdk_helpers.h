@@ -73,8 +73,8 @@ inline void require(bool condition, const std::string& message) {
 inline const char* galleryFullMessage() {
     const char* locale = std::setlocale(LC_CTYPE, nullptr);
     if (locale && std::string_view(locale).rfind("zh", 0) == 0)
-        return u8"本次写入将超过人脸库 5 万条容量上限，整批未写入。";
-    return "This batch would exceed the 50,000-record gallery limit. No records in this batch were saved.";
+        return u8"本次写入将超过当前人脸库容量上限，整批未写入。";
+    return "This batch would exceed the current gallery limit. No records in this batch were saved.";
 }
 
 inline void check(HiFaceStatus status, const char* operation) {

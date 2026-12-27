@@ -9,12 +9,12 @@
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.60.har"
+    "hiface": "file:../libs/hiface-0.8.70.har"
   }
 }
 ```
 
-在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.60`，或把依赖改为 `"hiface": "0.8.60"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
+在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.70`，或把依赖改为 `"hiface": "0.8.70"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -95,6 +95,8 @@ struct Index {
 `tryProcessFrame()` 返回 `undefined` 表示未接受，可立即释放本帧；返回 Promise 后须等待完成再释放，即使结果为 `NOT_READY`。处理器 `close()` 只停止该处理器接收新帧，不会中断在途 Promise，也不会关闭 SDK 或相机。
 
 ### 人脸录入与照片采集
+
+静态照片的宽高上限均为 2048 像素。任一边超出时，请先等比缩小再传入 SDK。提取特征要求缩放后的人脸宽高均至少为 100 像素。
 
 | 接口 | 返回结果 |
 |---|---|
@@ -184,7 +186,9 @@ const combined = new FaceVerificationConfig(
 
 用 `await HiFaceSdk.openSearchDatabase(context)` 打开独立人脸库。通过 `saveFeature` 或 `saveFeatures` 按 Face ID 新增或更新，单批可保存 1–1,000 条。用 `search` 按特征查库。`list` / `listRecent` 返回元数据，`listFeatures` 分页读取含特征的记录。由调用方关闭显式打开的人脸库。等待写入完成再关闭人脸库。
 
-单库容量上限为 50,000 条。保存相同 Face ID 会更新特征、时间、分组和标签。保存时未提供分组或标签，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。`contains` 返回是否存在，`get` 不存在时返回 `NOT_FOUND`，`delete` 返回是否实际删除。
+每个不同的 Face ID 占一条记录。批量导入前，请查看 SDK 返回的 `maximumGalleryEntries`，确认当前单库上限。已有库超过默认上限时，仍可搜索和更新已有 ID。显式指定的配额同时限制搜索和特征写入。
+
+保存相同 Face ID 会更新特征、时间、分组和标签。保存时未提供分组或标签，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。`contains` 返回是否存在，`get` 不存在时返回 `NOT_FOUND`，`delete` 返回是否实际删除。
 
 `deleteFeatures` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`deleteByGroup` 按非空组名精确匹配，`clearAll()` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时返回实际删除条数。
 
@@ -280,4 +284,4 @@ Demo 使用最新检测坐标画框。成功间隔内，若相邻检测相隔不
 
 YUV 输入保留到送帧 Promise 完成；静态 RGBA 的快照时机见上文。相机 `FaceRequest.cancel()` 只取消 SDK 流程，不释放 CameraKit、预览或帧缓冲；静态任务返回 Promise，不提供取消句柄，页面须丢弃过期结果。退出时先停止送帧、取消/关闭流程及处理器，等待已提交帧完成后释放相机资源；关闭 SDK，独立人脸库另行关闭。
 
-当前模型不支持 12 周岁以下儿童人脸识别，不能用于金融场景。室外人脸搜索使用宽动态范围大于 100 dB 的相机。
+当前模型不支持 12 周岁以下儿童人脸识别，不能用于金融场景。室外人脸搜索使用宽动态范围大于 105 dB 的相机。

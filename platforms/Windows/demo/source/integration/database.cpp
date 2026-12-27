@@ -57,6 +57,8 @@ uint64_t Database::count(const std::string& group, const std::string& tag) const
     uint64_t value = 0; check(hiface_search_count_v1(database_, group.c_str(), tag.c_str(), &value), "count gallery"); return value;
 }
 std::vector<Person> Database::list(uint32_t offset, uint32_t limit, const std::string& group, const std::string& tag, bool features, bool recent) const {
+    if (features && recent)
+        throw std::invalid_argument("Feature pages and recent metadata pages are mutually exclusive");
     validateText(group); validateText(tag);
     HiFaceSearchResultsHandle raw = nullptr;
     auto call = features ? hiface_search_list_features_v1 : recent ? hiface_search_list_recent_v1 : hiface_search_list_v1;

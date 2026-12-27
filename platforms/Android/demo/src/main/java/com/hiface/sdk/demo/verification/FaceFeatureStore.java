@@ -15,9 +15,9 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Demo-only encrypted 1:1 Face ID/feature key-value storage, outside the SDK API.
+ * Stores reference features for the Demo's 1:1 verification screen.
  *
- * Demo 专用的1:1 加密 Face ID/特征 Key-Value 存储；不属于 SDK API。
+ * 保存 Demo 的 1:1 验证页面使用的参考特征。
  */
 public final class FaceFeatureStore {
     // HF1 contains no model identity; store references by feature space and display only the current space

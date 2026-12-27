@@ -164,7 +164,7 @@ Image decodeImage(IWICImagingFactory* factory, IWICBitmapDecoder* decoder, bool 
     UINT width = 0, height = 0;
     checkHr(frame->GetSize(&width, &height), "Read image dimensions");
     if (limit < 2 || limit > HIFACE_MAX_IMAGE_DIMENSION || width < 2 || height < 2 || (!fit_to_sdk_limit && (width > limit || height > limit)))
-        throw std::runtime_error("Image dimensions must be between 2 and 4096");
+        throw std::runtime_error("Image dimensions must be between 2 and " + std::to_string(HIFACE_MAX_IMAGE_DIMENSION));
 
     // Apply JPEG/TIFF EXIF orientation before producing the public RGBA input.
     //
@@ -299,7 +299,7 @@ void testWindowsImageDecoder() {
     // Test both policies so SDK support for odd images does not silently change Demo imports.
     //
     // Demo 的适配输入保持偶数尺寸；上方普通 WIC 读取保留奇数尺寸，两条策略分别验证。
-    if (scaled.width != 4096 || scaled.height != 10) throw std::runtime_error("Image fitting changed the expected even dimensions");
+    if (scaled.width != 2048 || scaled.height != 4) throw std::runtime_error("Image fitting changed the expected even dimensions");
     const auto fitted = readImage(png, true);
     if (fitted.width != 2 || fitted.height != 2 || fitted.rgba.size() != 16)
         throw std::runtime_error("Fitted odd images must produce complete even-sized pixels");

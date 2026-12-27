@@ -14,7 +14,7 @@ cmake --build build --target hiface_sdk_image_search
 ./build/hiface_sdk_image_search --builtin :memory: --blank 256 256
 ```
 
-[image_search.c](../../../examples/image-search/image_search.c) loads the built-in models and runs on an empty image and an in-memory face database. Expected output begins with `faces=0`. To use a photo, replace `--blank 256 256` with `photo.rgba WIDTH HEIGHT`. Apply photo orientation first. Use tightly packed RGBA with each dimension between 2 and 4096 pixels and exactly `WIDTH * HEIGHT * 4` bytes.
+[image_search.c](../../../examples/image-search/image_search.c) loads the built-in models and runs on an empty image and an in-memory face database. Expected output begins with `faces=0`. To use a photo, replace `--blank 256 256` with `photo.rgba WIDTH HEIGHT`. Apply photo orientation first. Use tightly packed RGBA with each dimension between 2 and 2048 pixels and exactly `WIDTH * HEIGHT * 4` bytes.
 
 For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace CONFIG REQUIRED)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, then load the required built-in models with `hiface_linux_load_builtin_models_v1`. Use a persistent, private runtime state location such as the default `~/.local/state/hiface` or a configured `$XDG_STATE_HOME/hiface`.
 
@@ -123,7 +123,7 @@ In C, the capture mode and output buffers control feature extraction. Photo capt
 - To get a face feature code, supply `out_feature` (`out_features` for multiple faces) for photos or use `HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE` for guided capture. On success, pass each face's floating-point values to `hiface_feature_encode_text_v1`.
 - For aligned images only, supply preview buffers. Pass `out_feature=NULL` and `out_feature_count=0` for one face or `out_features=NULL` for multiple faces. For guided capture, use `HIFACE_FLOW_GUIDED_CAPTURE`.
 
-For photo capture, pass tightly packed, orientation-corrected RGBA8888 pixels. Each dimension must be between 2 and 4096 pixels. Odd sizes such as 999 × 999 are supported, and face boxes use the original image coordinates. The face box must be at least 100 pixels wide and high. Allocate `HIFACE_FACE_FEATURE_DIMENSION` float elements per feature and `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` bytes per preview. If you only need features, pass `NULL/0` to skip preview generation. For repeated photo processing, load models at startup and reuse the session and caller-owned output buffers.
+For photo capture, pass tightly packed, orientation-corrected RGBA8888 pixels. Each dimension must be between 2 and 2048 pixels. Odd sizes such as 999 × 999 are supported, and face boxes use the original image coordinates. The face box must be at least 100 pixels wide and high. Allocate `HIFACE_FACE_FEATURE_DIMENSION` float elements per feature and `HIFACE_ALIGNED_PREVIEW_RGBA_BYTES` bytes per preview. If you only need features, pass `NULL/0` to skip preview generation. For repeated photo processing, load models at startup and reuse the session and caller-owned output buffers.
 
 On the server, cap the upload size and decoded pixel count before decoding. Validate the format, apply EXIF orientation, and decode from the same input bytes. Bound concurrent work and log only request IDs and error codes. Disable crash dumps for processes that handle these photos and features. The SDK leaves host crash dump settings to the application.
 
@@ -185,7 +185,11 @@ Saving face features and searching require both the feature and search grants. T
 
 Open the library with `hiface_search_open_v1` and save 1–1,000 records per batch with `hiface_search_upsert_v1`. Saving an existing Face ID replaces its feature, timestamp, group and tag. A `NULL` group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits.
 
-A write that increases the library size beyond 50,000 records returns `HIFACE_STATUS_GALLERY_FULL` and rolls back the entire batch. Existing larger libraries still support search and updates to existing IDs, subject to any explicit license quota. Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid.
+Each distinct Face ID counts as one record. Before importing a batch, check `maximum_gallery_entries` for the current gallery limit. If the gallery already exceeds the default, you can still search it and update existing IDs. An explicit quota applies to both searches and feature writes.
+
+An insert that exceeds the applicable default or the SDK maximum returns `HIFACE_STATUS_GALLERY_FULL`. Exceeding an explicit quota within the SDK maximum returns `HIFACE_STATUS_RESOURCE_EXHAUSTED`. Both errors roll back the entire batch.
+
+Pagination uses offset starting at 0 and limit from 1–1,000; ordinary/feature lists sort by ID, and recent lists sort newest first. `update_time_ms` uses Unix milliseconds: 0 selects the current time and negatives are invalid.
 
 `hiface_search_delete_features_v1` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `hiface_search_delete_by_group_v1` requires an exact, nonempty group name. `hiface_search_clear_all_v1` removes all records in the current library and keeps the connection open. Each call is atomic and reports the number of records removed through `out_deleted`.
 

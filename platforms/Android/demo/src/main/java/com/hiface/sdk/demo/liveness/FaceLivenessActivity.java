@@ -30,8 +30,6 @@ public final class FaceLivenessActivity extends BaseFaceFlowActivity {
         View switchCameraButton = findViewById(R.id.switchCameraButton);
         switchCameraButton.setVisibility(View.VISIBLE);
         switchCameraButton.setOnClickListener(view -> cameraPreview.switchCamera());
-        // To encrypt results independently of recording, call resultEncryption(sessionId, encryptionKey, site)
-        // with a backend-issued session ID and key. The reserved site parameter accepts "reserved".
         config = FaceLivenessConfig.builder().actions(FaceFlowContract.actions(getIntent()))
                 // Standalone liveness always checks RGB, after any actions. The default is 0.88 (0.80–0.99 inclusive).
                 //

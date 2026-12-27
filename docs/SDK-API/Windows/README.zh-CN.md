@@ -1,6 +1,6 @@
 [English](README.md) | **简体中文**
 
-# HiFace Windows SDK · 0.8.60
+# HiFace Windows SDK · 0.8.70
 
 
 ## 快速开始
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](example.zh-CN.html) 加载内置 CPU 模型并检测空白图。成功时输出 `Built-in CPU models and blank RGBA detection passed without external model files`。示例构建会把 DLL 复制到可执行文件所在目录。
 
-在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace 0.8.60 CONFIG REQUIRED COMPONENTS C)` 并链接 `HiFace::HiFace`。先用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，通过 `hiface_windows_session_load_model_v1` 加载需要的模型，最后调用 `hiface_session_prepare_loaded_models_v1`。部署时把 `bin/` 的 x64 DLL 放到程序旁，并部署应用所需的 CRT。
+在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace 0.8.70 CONFIG REQUIRED COMPONENTS C)` 并链接 `HiFace::HiFace`。先用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，通过 `hiface_windows_session_load_model_v1` 加载需要的模型，最后调用 `hiface_session_prepare_loaded_models_v1`。部署时把 `bin/` 的 x64 DLL 放到程序旁，并部署应用所需的 CRT。
 
 ## API 参考
 
@@ -48,6 +48,8 @@ cmake --build build --config Release --target hiface_model_consumer
 检测结果不保存图片。`image_width` 和 `image_height` 是旋转后、未镜像的整帧像素宽高，旋转 90° 或 270° 时宽高互换。若 `pose_valid` 有效且角度符合条件，可在复用原输入平面前对同一个 `HiFaceYuv420FrameV1` 调用 `hiface_yuv420_to_rgba_v1` 或 `hiface_yuv420_to_jpeg_v1`。两者都同步输出原分辨率整帧。RGBA 缓冲区由调用方提供，至少需要 `width * height * 4` 字节。JPEG 质量为 1–100，若需保留数据，请在回调返回前复制。Windows C++ 的 `CameraFrame` 也提供 `toRgba()` 和 `toJpeg(95)`，返回独立副本。
 
 ### 人脸录入与照片采集
+
+静态照片的宽高上限均为 2048 像素。任一边超出时，请先等比缩小再传入 SDK。提取特征要求缩放后的人脸宽高均至少为 100 像素。
 
 包含 `<hiface/hiface_result_envelope.h>`。需要对齐图的相机引导录入、活体和验证可通过 `hiface_session_face_flow_copy_result_with_media_v1` 返回同一结束采样的完整 JPEG。读取 `HiFaceFlowMediaV1.jpeg`、`jpeg_size`、`width` 和 `height`；由共享 Core 以质量 95 编码，等比缩小且不放大，宽高均不超过 720。无图或编码失败时为 NULL/0，特征和 333×333 对齐图继续按原结果返回。结果字节在停止或下一轮开始后仍有效，使用完调用 `hiface_flow_media_release_v1`；不落盘、不复用历史画面。静态照片可按需返回对齐图、特征或两者，不生成相机结束帧。
 
@@ -116,6 +118,14 @@ HiFaceStatus started = hiface_session_face_flow_start_v1(session, &flow, now_ms)
 - 图片调用 `client.captureImage(image, config)`，成功后读取 `CaptureResult::quality`。错误通过 `hiface::Error::status` 判断。
 - 相机调用 `client.startCameraCapture(config)`。调用 `client.process(frame)` 后读取 `FrameUpdate::event`，成功后从 `FrameUpdate::result` 取得 `FlowResult::quality()`。退出时调用 `client.cancelFlow()`。
 - C++ 默认保持 700 ms。自定义时将配置写入 `FlowOptions::capture`，设置 `frontal_hold_ms` 后调用 `beginFlow`。Windows Demo 使用 1000 ms。
+
+**相机帧取消**
+
+检测、搜索和单次流程都可调用 `client.process(frame, is_current)`。在帧入队时记录页面代次，让 `is_current()` 比较该代次与当前值。工作线程可能多次调用它，只做快速检查，不要在检查中调用同一个 `Client`。
+
+检查返回 `false` 时，客户端丢弃整帧结果，返回的 `FrameUpdate` 只设置 `cancelled = true`。正在进行的采集、活体或验证会结束，搜索恢复到流程开始前的配置。取消单个搜索帧不会关闭连续搜索。SDK 调用失败仍按原有方式报告错误。
+
+如果离页后不再送帧，请在持有者线程直接调用 `client.cancelFlow()`。将结果转交 UI 时，显示前再核对一次页面代次。
 
 #### 通用图片采集
 
@@ -193,7 +203,13 @@ HiFaceStatus status = hiface_session_face_flow_start_v1(session, &config, now_ms
 
 用 `hiface_search_open_v1` 打开人脸库，调用 `hiface_search_upsert_v1` 每批保存 1–1,000 条。相同 Face ID 会更新特征、时间、分组和标签。保存时分组或标签为 `NULL`，对应字段写入空串。同批出现重复 ID 时，这四项取最后一条记录的值，与时间戳大小无关。所有输入都须有效，校验或写入失败时整批回滚，此前已提交的批次保留。
 
-新增后单库超过 50,000 条时返回 `HIFACE_STATUS_GALLERY_FULL`，整批回滚。已有超量库仍可搜索并更新已有 ID，另受正式授权中明确指定的配额约束。分页 `offset` 从 0 开始，`limit` 为 1–1,000；普通/特征列表按 ID 排序，recent 列表按更新时间倒序。`update_time_ms` 为 Unix 毫秒，0 使用当前时间，负数无效。
+每个不同的 Face ID 占一条记录。批量导入前，请查看 SDK 返回的 `maximum_gallery_entries`，确认当前单库上限。已有库超过默认上限时，仍可搜索和更新已有 ID。显式指定的配额同时限制搜索和特征写入。
+
+新增后超出默认上限或 SDK 绝对上限时返回 `HIFACE_STATUS_GALLERY_FULL`。在 SDK 绝对上限以内超出显式配额时返回 `HIFACE_STATUS_RESOURCE_EXHAUSTED`。两种情况均整批回滚。
+
+分页 `offset` 从 0 开始，`limit` 为 1–1,000。普通列表和特征列表按 ID 排序，recent 列表只返回元数据，按更新时间倒序排列。C++ 接入示例中的 `Database::list` 在 `features` 和 `recent` 同时为 `true` 时抛出 `std::invalid_argument`。
+
+`update_time_ms` 以 Unix 毫秒计，0 使用当前时间，负数无效。
 
 `hiface_search_delete_features_v1` 每批删除 1–1,000 个非空 ID，重复或不存在的 ID 不多计。`hiface_search_delete_by_group_v1` 按非空组名精确匹配，`hiface_search_clear_all_v1` 清空当前人脸库并保留连接。三种操作分别原子提交，成功时通过 `out_deleted` 输出实际删除条数。
 

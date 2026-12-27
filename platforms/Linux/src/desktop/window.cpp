@@ -161,7 +161,7 @@ struct DesktopWindow::Impl {
         if (foreground && notices.current(ticket) && ui.showAccessNotice(ticket & 0xffff)) {
             paintingNotice = ticket;
             redraw = true;
-            if ((ticket & 0xffff) == HIFACE_ACCESS_NOTICE_UPGRADE)
+            if (DemoUi::isAccessToast(ticket & 0xffff))
                 accessToastUntil = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         } else noticeReceipt = ticket << 2;
     }
@@ -661,7 +661,7 @@ struct DesktopWindow::Impl {
         painted_camera_boxes = state.camera_boxes;
         painted_frame = state.frame.get(); redraw = false;
         if (paintingNotice) {
-            if ((paintingNotice & 0xffff) == HIFACE_ACCESS_NOTICE_UPGRADE)
+            if (DemoUi::isAccessToast(paintingNotice & 0xffff))
                 noticeReceipt = (paintingNotice << 2) | 1;
             else {
                 visibleDialog = paintingNotice;

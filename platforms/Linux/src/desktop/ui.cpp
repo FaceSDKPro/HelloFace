@@ -2073,7 +2073,7 @@ void DemoUi::drawSearchResults(Rect panel, const char* mode, std::string summary
          width, result_font, false, measured);
 }
 void DemoUi::scroll(int steps, int x, int y, const ViewState& state) {
-    if (access_notice_code_ > 1) return;
+    if (!canShowAccessNotice()) return;
     if (soft_keyboard_open_) return;
     if (settingsPage(page_) && !confirming_ && settings_viewport_.contains(x, y)) {
         const int stride = page_ == "settings" && settings_tab_ == "search" ? 72 : 48;
@@ -2101,7 +2101,7 @@ bool DemoUi::pointer(int x, int y) {
     return changed;
 }
 void DemoUi::drag(int x, int y, const ViewState& state) {
-    if (access_notice_code_ > 1) return;
+    if (!canShowAccessNotice()) return;
     if (camera_zoom_drag_) { moveCameraZoom(x); return; }
     if (page_ == "camera-settings" && sdk_settings_drag_y_ >= 0) {
         settings_scroll_ = std::clamp(settings_scroll_ + sdk_settings_drag_y_ - y, 0, settings_max_scroll_);
@@ -2740,13 +2740,13 @@ void DemoUi::edit(const std::string& text_value, const std::string& field) {
     const auto position = focused_ == field ? std::min(cursor_, value.size()) : value.size(); value.insert(position, clean); if (focused_ == field) cursor_ = position + clean.size(); invalid_field_.clear(); notice_.clear();
 }
 void DemoUi::paste(const std::string& text_value, const std::string& field) {
-    if (access_notice_code_ > 1) return;
+    if (!canShowAccessNotice()) return;
     if (field != focused_) return;
     for (const auto& control : controls_) if (control.field == field && control.enabled) { edit(text_value, field); return; }
 }
 std::string DemoUi::selectedText() const { const auto it = values_.find(focused_); return select_all_ && it != values_.end() ? it->second : ""; }
 void DemoUi::click(int x, int y, const ViewState& state) {
-    if (access_notice_code_ > 1) {
+    if (!canShowAccessNotice()) {
         if (access_notice_ok_.contains(x, y)) access_notice_code_ = 0;
         return;
     }
@@ -2795,7 +2795,7 @@ void DemoUi::click(int x, int y, const ViewState& state) {
     catch (const std::exception& error) { notice_ = error.what(); }
 }
 bool DemoUi::defersClick(int x, int y) const {
-    if (access_notice_code_ > 1) return false;
+    if (!canShowAccessNotice()) return false;
     for (auto it = controls_.rbegin(); it != controls_.rend(); ++it) {
         if (it->enabled && it->bounds.contains(x, y)) {
             return it->action.rfind("recognition-verify:", 0) == 0;
@@ -2813,7 +2813,7 @@ const Control* DemoUi::navigationControlAt(int x, int y) const {
     return nullptr;
 }
 bool DemoUi::beginNavigationPress(int x, int y) {
-    if (access_notice_code_ > 1) return false;
+    if (!canShowAccessNotice()) return false;
     cancelNavigationPress();
     const auto* control = navigationControlAt(x, y);
     if (!control) return false;
@@ -2834,7 +2834,7 @@ void DemoUi::beginDeferredClick(int x) {
     reference_drag_origin_scroll_ = reference_scroll_;
 }
 void DemoUi::longPress(int x, int y, const ViewState& state) {
-    if (access_notice_code_ > 1) return;
+    if (!canShowAccessNotice()) return;
     for (auto it = controls_.rbegin(); it != controls_.rend(); ++it) {
         if (!it->enabled || !it->bounds.contains(x, y) ||
             it->action.rfind("recognition-verify:", 0) != 0) continue;
@@ -2859,7 +2859,7 @@ std::string DemoUi::resultText(const ViewState& state) const {
     return {};
 }
 void DemoUi::key(Key key_value, const std::string& value, bool shift, const ViewState& state) {
-    if (access_notice_code_ > 1) {
+    if (!canShowAccessNotice()) {
         if (key_value == Key::Enter || key_value == Key::Escape) access_notice_code_ = 0;
         return;
     }
@@ -3147,8 +3147,8 @@ void DemoUi::softKeyboard() {
     for(int i=0;i<4;++i) character(left+(6+i)*step,y+310,std::string("-_.@")[i]);
 }
 bool DemoUi::showAccessNotice(int code) {
-    if (access_notice_code_ > 1) return false;
-    if (code != 1 && code != 1605 && code != 1608 && code != 1609) return false;
+    if (!canShowAccessNotice()) return false;
+    if (!isAccessToast(code) && code != 1605 && code != 1608 && code != 1609) return false;
     cancelNavigationPress();
     access_notice_code_ = code;
     return true;
@@ -3158,12 +3158,20 @@ void DemoUi::drawAccessNotice() {
     const char* locale = std::setlocale(LC_CTYPE, nullptr);
     const bool zh = locale && std::string_view(locale).rfind("zh", 0) == 0;
     const int w = scene_.width, h = scene_.height;
-    if (access_notice_code_ == 1) {
-        const char* message = zh ? "SDK版本需要升级" : "The SDK needs an update.";
+    if (isAccessToast(access_notice_code_)) {
+        const char* message = access_notice_code_ == HIFACE_ACCESS_NOTICE_UPGRADE
+            ? (zh ? "SDK版本需要升级" : "The SDK needs an update.")
+            : (zh ? "授权已到期，请联系HelloFace" : "Your license has expired. Please contact HelloFace.");
         const int width = std::min(w - 16, measure_(message, Font::Body) + 32);
         const int x = (w - width) / 2;
-        scene_.box({x, h - 76, width, 40}, dark, 8);
-        text(x + 16, h - 50, message, 0xffffff, width - 24, Font::Body);
+        const auto lines = wrappedLines(message, width - 32, 3, Font::Body);
+        const int height = 21 + 19 * static_cast<int>(lines.size());
+        scene_.box({x, h - 36 - height, width, height}, dark, 8);
+        int y = h - 10 - height;
+        for (const auto& line : lines) {
+            text(x + 16, y, line, 0xffffff, width - 32, Font::Body, true);
+            y += 19;
+        }
         return;
     }
     controls_.clear();

@@ -41,9 +41,12 @@ public:
     // 根据已发布的工作流/相机快照构建场景；返回引用会在下一次 render 时替换，后端消费借用像素完成前须保留快照及图像持有者。
     const Scene& render(const ViewState& state, int width, int height);
     bool showAccessNotice(int code);
-    bool canShowAccessNotice() const { return access_notice_code_ <= 1; }
+    static bool isAccessToast(int code) {
+        return code == HIFACE_ACCESS_NOTICE_UPGRADE || code == HIFACE_ACCESS_NOTICE_COMMERCIAL_EXPIRED;
+    }
+    bool canShowAccessNotice() const { return !access_notice_code_ || isAccessToast(access_notice_code_); }
     void clearAccessNotice() { access_notice_code_ = 0; }
-    void clearAccessToast() { if (access_notice_code_ == 1) access_notice_code_ = 0; }
+    void clearAccessToast() { if (isAccessToast(access_notice_code_)) clearAccessNotice(); }
     void click(int x, int y, const ViewState& state);
     bool beginNavigationPress(int x, int y);
     void finishNavigationPress(int x, int y, const ViewState& state);

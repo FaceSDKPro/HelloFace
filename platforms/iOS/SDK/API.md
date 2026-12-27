@@ -1,6 +1,6 @@
 **English** | [简体中文](API.zh-CN.md)
 
-# HiFace iOS 0.8.60 SDK API Guide
+# HiFace iOS 0.8.70 SDK API Guide
 
 ## Quick start
 
@@ -69,6 +69,8 @@ The detection result contains face data and dimensions only. `imageWidth` and `i
 For a Live Detection photo, call `try frame.toDetectionPhoto()` before reusing the pixel buffer. The SDK fits the entire frame within 640 × 480 pixels in landscape or 480 × 640 in portrait, preserving the aspect ratio without cropping or upscaling. A 1280 × 720 frame yields a 640 × 360 photo. Detection coordinates still refer to the full-resolution frame.
 
 ### Face enrollment and photo capture
+
+For still photos, resize the image proportionally before passing it to the SDK if either side exceeds 2048 pixels. The 100-pixel minimum face width and height for feature extraction apply after resizing.
 
 | API | Result |
 |---|---|
@@ -159,7 +161,9 @@ Saving face features and searching require both the feature and search grants. T
 
 Open an independent library with `HiFaceSDK.openSearchDatabase()`. Use `saveFeature` or `saveFeatures` to add or update by Face ID. Save 1–1,000 records per batch. Use `search` to query by a face feature. `entries` and `recentEntries` return metadata, and `featureEntries` pages through records with features. Close an explicitly opened library when finished. Call methods on the database actor with `try await` where required.
 
-The library accepts up to 50,000 records. Saving an existing Face ID replaces its feature, timestamp, group and tag. An omitted group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits. `contains(faceID:)` reports existence, `entry(faceID:)` throws `.notFound` if absent, and `delete(faceID:)` reports whether a record was removed.
+Each distinct Face ID counts as one record. Before importing a batch, check `maximumGalleryEntries` for the current gallery limit. If the gallery already exceeds the default, you can still search it and update existing IDs. An explicit quota applies to both searches and feature writes.
+
+Saving an existing Face ID replaces its feature, timestamp, group and tag. An omitted group or tag is saved as an empty string. For repeated IDs in a batch, the last entry supplies these four fields regardless of timestamp. Every entry must be valid. A validation or write failure rolls back that batch and preserves earlier commits. `contains(faceID:)` reports existence, `entry(faceID:)` throws `.notFound` if absent, and `delete(faceID:)` reports whether a record was removed.
 
 `deleteFeatures` accepts 1–1,000 nonempty IDs per batch. Duplicate and missing IDs do not increase the count. `deleteByGroup` requires an exact, nonempty group name. `clearAll()` removes all records in the current library and keeps the connection open. Each call is atomic and returns the number of records removed.
 
@@ -249,8 +253,12 @@ Static and frame APIs return Swift `Result`; configuration initializers and data
 
 Capture, liveness, verification, and continuous search share one camera flow slot. When switching or leaving, stop feeding frames, cancel the request or close the search, then close the SDK. `onError` reports technical failures. Inspect the outcome for business results.
 
-Keep camera input valid until the synchronous frame call returns, and retain static-image input until its awaited operation finishes. Result images are optional and do not indicate acceptance. Cancellation and close do not synthesize a terminal callback.
+Keep camera input valid until the synchronous frame call returns, and retain static-image input until its awaited operation finishes. Result images are optional and do not indicate acceptance.
 
-Cancel a camera method's `FaceRequest` with `cancel()`; cancellation does not synthesize a terminal callback. Static-image async calls have no such handle: canceling a Swift `Task` does not abort the SDK job. After awaiting, check task cancellation or page validity. `close()` does not wait for in-flight operations; stop submitting work to the old instance.
+Call `cancel()` on a camera method's `FaceRequest` to cancel the flow. Canceling the flow or closing the SDK does not trigger a final camera callback.
 
-The current model does not support face recognition for people under 12. Financial use is prohibited. Outdoor face search requires a camera with a wide dynamic range greater than 100 dB.
+Static-image calls have no cancellation handle. Canceling a Swift `Task` leaves the SDK job running. After `await`, check that the task is still active and the page is still current.
+
+`close()` returns without waiting for in-flight operations. If the SDK closes before a static-image request or feature comparison finishes, the awaiting task receives a failure with code `.closed`. Stop submitting work to the closed instance.
+
+The current model does not support face recognition for people under 12. Financial use is prohibited. Outdoor face search requires a camera with a wide dynamic range greater than 105 dB.

@@ -61,7 +61,7 @@ void validateImage(const Image& image) {
         || image.width > static_cast<int>(HIFACE_MAX_IMAGE_DIMENSION)
         || image.height > static_cast<int>(HIFACE_MAX_IMAGE_DIMENSION)
         || image.rgba.size() != static_cast<size_t>(image.width) * image.height * 4)
-        throw std::runtime_error("Expected a tightly packed RGBA image with dimensions from 2 to 4096");
+        throw std::runtime_error("Expected a tightly packed RGBA image with dimensions from 2 to " + std::to_string(HIFACE_MAX_IMAGE_DIMENSION));
 }
 }
 // Configure CPU, open the gallery and load only detection capabilities.
@@ -290,6 +290,14 @@ void Client::cancelFlow() {
     if (!flow_active_) return;
     stopFlow(); startSearch();
 }
+bool Client::cancelIfStale(FrameUpdate& update, const std::function<bool()>& current) {
+    if (!current || current()) return false;
+    // 取消单次流程并恢复原搜索模式。整帧作废，不能留下身份、评分、事件或媒体。
+    cancelFlow();
+    update = {};
+    update.cancelled = true;
+    return true;
+}
 namespace {
 void copyFaces(FrameUpdate& update, const HiFaceFrameResultV1& result) {
     update.faces.reserve(result.count);
@@ -348,8 +356,10 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     const auto mode = flow_mode_;
     // JPEG 是五端统一的照片结果；仅旧活体/验证显示路径还需 RGBA，录入不重复保留整帧。
     if (status == HIFACE_STATUS_OK && mode != HIFACE_FLOW_GUIDED_CAPTURE
-            && mode != HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE && (!current || current()))
+            && mode != HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE) {
+        if (cancelIfStale(update, current)) return;
         status = copyFlowFrame(session_, completed.frame);
+    }
     if (status != HIFACE_STATUS_OK) {
         try { stopFlow(); startSearch(); } catch (...) {}
         check(status, "copy flow result");
@@ -357,7 +367,7 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     stopFlow();
     startSearch();
     update.flow_active = false;
-    if (current && !current()) { update.cancelled = true; return; }
+    if (cancelIfStale(update, current)) return;
     if (mode == HIFACE_FLOW_GUIDED_CAPTURE || mode == HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE) {
         if (completed.metadata.outcome != HIFACE_FLOW_OUTCOME_PASSED)
             check(HIFACE_STATUS_INTERNAL_ERROR, "unexpected capture outcome");
@@ -386,12 +396,18 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     update.result = std::move(completed);
 }
 FrameUpdate Client::process(const CameraFrame& input, const std::function<bool()>& current) {
-    const auto frame = input.view();
-    FrameUpdate update; update.flow_active = flow_active_; update.paused = search_paused_;
+    FrameUpdate update;
+    if (cancelIfStale(update, current)) return update;
+    processCurrentFrame(input.view(), update, current);
+    // 即使跳帧或复制最后一份媒体时离页，也只交付取消状态。
+    if (!update.cancelled) cancelIfStale(update, current);
+    return update;
+}
+void Client::processCurrentFrame(const HiFaceYuv420FrameV1& frame, FrameUpdate& update,
+                                 const std::function<bool()>& current) {
+    update.flow_active = flow_active_;
+    update.paused = search_paused_;
     if (flow_active_ || !search_enabled_ || search_paused_) {
-        if (flow_active_ && current && !current()) {
-            cancelFlow(); update.flow_active = false; update.cancelled = true; return update;
-        }
         // Detection and guided/action flows share the Core camera pipeline.
         //
         // 检测与采集/动作流程复用 Core 相机管线；返回前拷贝借用的 mesh 数据。
@@ -400,15 +416,16 @@ FrameUpdate Client::process(const CameraFrame& input, const std::function<bool()
         HiFaceDetectionRequestV1 request{sizeof(request), HIFACE_C_API_VERSION_V1, detection_max_, detailed_ ? 1u : 0u};
         HiFaceFlowEventV1 event{}; event.struct_size = sizeof(event);
         const auto status = hiface_session_process_camera_yuv420_v1(session_, &frame, &request, nowMilliseconds(), &result, &event);
-        if (status == HIFACE_STATUS_FRAME_SKIPPED) { update.skipped = true; return update; }
+        if (status == HIFACE_STATUS_FRAME_SKIPPED) { update.skipped = true; return; }
         check(status, "process camera frame");
+        if (event.kind == HIFACE_FLOW_EVENT_ERROR) { cancelFlow(); check(event.flow_status, "camera flow"); }
+        if (cancelIfStale(update, current)) return;
         copyFaces(update, result);
         update.event = event;
-        if (event.kind == HIFACE_FLOW_EVENT_ERROR) { cancelFlow(); check(event.flow_status, "camera flow"); }
         if (event.kind == HIFACE_FLOW_EVENT_RESULT_AVAILABLE) {
             completeFlow(update, current);
         }
-        return update;
+        return;
     }
     // Search has three stages: prepare frames, resolve against the gallery, then
     // complete liveness/interval state. The batch owns all borrowed C result pointers.
@@ -416,27 +433,28 @@ FrameUpdate Client::process(const CameraFrame& input, const std::function<bool()
     // 搜索依次准备帧、查询人脸库、完成本轮；结果指针只在 batch 存活期间有效。
     HiFaceSearchBatchHandle raw = nullptr;
     const auto status = hiface_session_search_prepare_yuv420_v1(session_, database_, &frame, nowMilliseconds(), &raw);
-    if (status == HIFACE_STATUS_FRAME_SKIPPED) { update.skipped = true; return update; }
+    if (status == HIFACE_STATUS_FRAME_SKIPPED) { update.skipped = true; return; }
     check(status, "prepare camera search");
     std::unique_ptr<HiFaceSearchBatchOpaque, decltype(&hiface_search_batch_destroy_v1)> batch(raw, hiface_search_batch_destroy_v1);
+    if (cancelIfStale(update, current)) return;
     check(hiface_search_batch_resolve_v1(raw, database_), "resolve camera search");
+    if (cancelIfStale(update, current)) return;
     check(hiface_session_search_complete_v1(session_, raw), "complete camera search");
+    if (cancelIfStale(update, current)) return;
     HiFaceSearchCameraResultV1 result{}; result.struct_size = sizeof(result);
     check(hiface_search_batch_read_v1(raw, &result), "read camera search");
+    if (cancelIfStale(update, current)) return;
     update.frame_id = result.frame_id;
     update.detected_count = result.detected_count;
-    if (search_.return_frame_jpeg && result.end_reason != HIFACE_SEARCH_END_NONE && (!current || current())) {
+    if (search_.return_frame_jpeg && result.end_reason != HIFACE_SEARCH_END_NONE) {
         const auto image = hiface_session_search_copy_jpeg_v1(session_, raw, receiveSearchImage, &update);
         check(frameAccessStatus(image), "check search frame access");
-        if (current && !current()) {
-            update.frame_jpeg.clear(); update.frame_width = update.frame_height = 0;
-        }
+        if (cancelIfStale(update, current)) return;
     }
     if (result.face_count) update.faces.assign(result.faces, result.faces + result.face_count);
     update.end_reason = result.end_reason; update.has_liveness = result.has_liveness_score != 0; update.liveness_score = result.liveness_score;
     update.matched = result.end_reason == HIFACE_SEARCH_END_MATCH_FOUND;
     update.searching = true; update.search_progress = result.progress;
-    return update;
 }
 std::vector<HiFaceFaceV1> Client::detect(const Image& image) {
     validateImage(image);

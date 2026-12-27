@@ -59,11 +59,10 @@ extern "C" {
 HIFACE_API HiFaceAccessErrorCode HIFACE_CALL hiface_access_error_code_v1(HiFaceStatus status);
 
 /* 界面适配器协议。仅在前台从工作线程领取，首次进入前台传 1，其余传 0。
- * 返回 0 表示无提示。票据低 16 位为 1（升级 Toast）或三个授权错误码（Dialog）。
+ * 返回 0 表示无提示。票据低 16 位为 HIFACE_ACCESS_NOTICE_UPGRADE（升级短提示）、
+ * HIFACE_ACCESS_NOTICE_COMMERCIAL_EXPIRED（正式授权已到期短提示）或三个授权错误码（Dialog）。
  * 展示前复核票据。Dialog 显示时回报 DIALOG_VISIBLE，关闭时回报 1。Toast 显示后回报 1。
  * 未能展示时立即回报 0。上述回报均在工作线程执行。票据仅在当前进程有效。 */
-#define HIFACE_ACCESS_NOTICE_UPGRADE 1
-#define HIFACE_ACCESS_NOTICE_DIALOG_VISIBLE 2
 HIFACE_API uint64_t HIFACE_CALL hiface_access_notice_next_v1(int32_t foreground_entry);
 HIFACE_API int32_t HIFACE_CALL hiface_access_notice_current_v1(uint64_t ticket);
 HIFACE_API void HIFACE_CALL hiface_access_notice_finish_v1(uint64_t ticket, int32_t event);
@@ -108,6 +107,7 @@ typedef struct HiFaceLicenseInfoV1 {
     uint32_t struct_size;
     HiFaceStatus status;
     uint64_t generation, revision;
+    /* expires_at 保留证书签名截止点。当前功能可用性由 status 和 feature_mask 表示。 */
     int64_t effective_time, expires_at;
     uint64_t feature_mask;
     uint32_t maximum_gallery_entries;
@@ -179,8 +179,8 @@ typedef struct HiFaceSearchFeatureEntryV1 {
 
 /**
  * 打开/新建 SDK 人脸库；path 是非空 UTF-8 文件路径。
- * 新增后单库不得超过 HIFACE_SEARCH_MAX_ENTRIES 条，越界返回 HIFACE_STATUS_GALLERY_FULL 并回滚整批。
- * 已超量的库仍可搜索、更新已有 ID，不自动删减。证书显式签发的更严格容量约束仍适用。
+ * 当前单库上限见 HiFaceLicenseInfoV1.maximum_gallery_entries。
+ * 已超出默认上限的库仍可搜索和更新已有 ID。显式指定的配额同时限制搜索和特征写入。
  * 使用当前 HiFace 特征空间，其他模型的同维度特征不能混用。
  * 父目录由宿主创建，建议应用私有目录；照片、特征的保护与删除由应用负责。
  * 同一 handle 的操作内部串行化；与推理 session 无共享锁。所有操作同步，应在工作线程调用。
@@ -193,7 +193,8 @@ HIFACE_API void HIFACE_CALL hiface_search_close_v1(HiFaceSearchDatabaseHandle da
 /**
  * 按 faceID 新增或覆盖记录，保留已有 extra。同批重复 ID 以输入顺序的最后一条为准，不比较更新时间。
  * 校验所有输入，包括被后续记录覆盖的项。任一校验或写入失败时整批回滚。
- * 净增后超过 HIFACE_SEARCH_MAX_ENTRIES 条时返回 HIFACE_STATUS_GALLERY_FULL。
+ * 净增后超过适用的默认上限或 HIFACE_SEARCH_MAX_ENTRIES 时返回 HIFACE_STATUS_GALLERY_FULL。
+ * 显式配额取代默认上限，在 SDK 绝对上限以内超出显式配额时返回 HIFACE_STATUS_RESOURCE_EXHAUSTED。
  * entries 是结构体指针数组，输入及成员仅借用到返回，count 为 1..HIFACE_SEARCH_MAX_BATCH_ENTRIES。
  * NULL tag/group 写为空串；大库分批导入、各批独立提交，全部完成后按实际 group/tag 范围 warm_up 一次。
  */
@@ -970,7 +971,9 @@ HIFACE_API uint64_t HIFACE_CALL hiface_search_local_revision_v1(HiFaceSearchData
 /* Camera search v1.
  * Calls borrow session/database; destroy them only after in-flight calls finish.
  * One batch at a time: prepare -> read detection geometry -> resolve (outside engine lock)
- * -> complete -> read final state -> destroy. Stop invalidates outstanding batches.
+ * -> complete -> read final state -> destroy. Serialize calls on the same batch.
+ * After resolve, reads require successful completion. Stop invalidates all outstanding
+ * batches, including completed ones. Stale reads return INVALID_STATE and clear the output.
  * Destroying an unfinished batch releases admission; it is safe after Session destruction.
  * Continuous search targets at most 20 frames per second; skipped frames return FRAME_SKIPPED.
  * All timestamps use a monotonic millisecond clock; resolve includes elapsed I/O.
