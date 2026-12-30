@@ -55,6 +55,7 @@ public final class FaceDetectionActivity extends CameraBrightnessActivity {
         // postValue keeps only the latest result while the UI thread is busy.
         MutableLiveData<HiFaceResult<FaceDetectionResult>> results = new MutableLiveData<>();
         results.observe(this, this::showDetection);
+        DetectionUpdates updates = new DetectionUpdates();
         cameraPreview.setFrameListener(frame -> {
             // A tap copies the next frame before CameraX releases it, without checking pose again.
             //
@@ -65,11 +66,30 @@ public final class FaceDetectionActivity extends CameraBrightnessActivity {
                     if (cameraPreview.isCameraReady()) photo.setImageBitmap(image);
                 });
             }
-            results.postValue(sdk.processFrame(frame, config));
+            HiFaceResult<FaceDetectionResult> result = sdk.processFrame(frame, config);
+            if (updates.shouldPost(result)) {
+                results.postValue(result);
+            }
         });
     }
 
+    // Only the serial camera analyzer uses this state. Keep the first empty result to erase old boxes.
     //
+    // 仅在相机串行分析线程使用。第一帧空结果负责清掉旧框，跳过的帧不能覆盖待绘制的结果。
+    static final class DetectionUpdates {
+        private boolean lastEmpty;
+
+        boolean shouldPost(HiFaceResult<FaceDetectionResult> result) {
+            if (result.isFailure()) {
+                return DemoErrorUi.isAccessError(result.requireError());
+            }
+            boolean empty = result.requireValue().getFaces().isEmpty();
+            boolean post = !empty || !lastEmpty;
+            lastEmpty = empty;
+            return post;
+        }
+    }
+
     static boolean isFrontal(@Nullable DetectedFace.HeadPose pose) {
         return pose != null && Math.abs(pose.getPitch()) < 20
                 && Math.abs(pose.getYaw()) < 20 && Math.abs(pose.getRoll()) < 20;

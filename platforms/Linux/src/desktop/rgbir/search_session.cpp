@@ -12,7 +12,7 @@ SearchSession::SearchSession(Database& database, const RgbIrSettings& settings) 
     check(hiface_linux_load_infrared_model_v1(session.handle, &report), "load infrared model");
     // The identity score must meet its threshold (0.80 by default), and the IR liveness check must pass.
     HiFaceSearchCameraConfigV1 config{sizeof(config), 0, 0, 1, settings.similarity,
-        settings.interval_ms, settings.timeout_ms, settings.group.c_str(), nullptr, 0, settings.return_frame_jpeg};
+        settings.interval_ms, settings.timeout_ms, settings.group.c_str(), nullptr, 0, settings.return_frame_jpeg, 0};
     return_frame_jpeg_ = settings.return_frame_jpeg;
     // The board starts with identity alignment in normalized coordinates.
     // Rigs with different fields of view may need their own calibration.
@@ -23,7 +23,7 @@ SearchSession::SearchSession(Database& database, const RgbIrSettings& settings) 
 
 std::optional<Sample> SearchSession::process(const CameraFrame& rgb_frame, const CameraFrame& ir, const Pair& pair, int64_t now) {
     const auto rgb = rgb_frame.view();
-    // The frames outlive the synchronous prepare call. No frame is retained by the search.
+    // The caller owns both inputs. Core may retain a bounded copy for a requested scene.
     constexpr uint64_t source_id = 1; // A SearchSession is bound to one opened pair of streams.
     HiFaceSearchInfraredFrameV1 infrared{sizeof(infrared), ir.gray.data(), ir.gray.size(),
         ir.width, ir.height, ir.width, source_id, pair.id, pair.rgb.sequence, pair.ir.sequence, pair.rgb.time, pair.ir.time};
@@ -34,6 +34,13 @@ std::optional<Sample> SearchSession::process(const CameraFrame& rgb_frame, const
     check(status, "prepare RGB/IR search");
     std::unique_ptr<HiFaceSearchBatchOpaque, decltype(&hiface_search_batch_destroy_v1)>
         batch(raw, hiface_search_batch_destroy_v1);
+    Sample preview;
+    preview.search.struct_size = sizeof(preview.search);
+    preview.infrared.struct_size = sizeof(preview.infrared);
+    check(hiface_search_batch_read_v1(raw, &preview.search), "read RGB preview");
+    check(hiface_search_batch_read_infrared_v1(raw, &preview.infrared), "read IR preview");
+    require(preview.infrared.source_id == source_id && preview.infrared.pair_id == pair.id,
+        "Core returned an IR preview for a different frame pair");
     check(hiface_search_batch_resolve_v1(raw, database_.handle), "resolve RGB/IR search");
     check(hiface_session_search_complete_v1(session.handle, raw), "complete RGB/IR search");
     Sample sample;
@@ -43,8 +50,17 @@ std::optional<Sample> SearchSession::process(const CameraFrame& rgb_frame, const
     check(hiface_search_batch_read_infrared_v1(raw, &sample.infrared), "read infrared result");
     if (return_frame_jpeg_ && sample.search.end_reason != HIFACE_SEARCH_END_NONE)
         sample.frame_image = copySearchFrameImage(session.handle, raw, sample.search.frame_id);
-    require(sample.infrared.source_id == source_id && sample.infrared.pair_id == pair.id,
-        "Core returned an IR result for a different frame pair");
+    if (sample.search.frame_id != preview.search.frame_id) {
+        require(sample.search.end_reason == HIFACE_SEARCH_END_TIMEOUT &&
+            sample.search.frame_id < preview.search.frame_id && sample.infrared.source_id == source_id &&
+            sample.infrared.pair_id > 0 && sample.infrared.pair_id < pair.id &&
+            sample.infrared.input_status == HIFACE_SEARCH_IR_PASSED && sample.infrared.has_score,
+            "Invalid timeout frame pair");
+        sample.preview = std::make_shared<Sample>(std::move(preview));
+    } else {
+        require(sample.infrared.source_id == source_id && sample.infrared.pair_id == pair.id,
+            "Core returned an IR result for a different frame pair");
+    }
     return sample;
 }
 

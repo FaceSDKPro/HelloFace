@@ -9,12 +9,12 @@
 ```json5
 {
   "dependencies": {
-    "hiface": "file:../libs/hiface-0.8.70.har"
+    "hiface": "file:../libs/hiface-0.8.80.har"
   }
 }
 ```
 
-在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.70`，或把依赖改为 `"hiface": "0.8.70"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
+在项目根目录运行 `ohpm install`。同版本在仓库上架后，可改用 `ohpm install hiface@0.8.80`，或把依赖改为 `"hiface": "0.8.80"`。用下面的代码替换入口页 `pages/Index.ets`，签名并在设备上运行应用。点击 **Run HiFace**，空白图应显示 `1201`（`IMAGE_NO_FACE`）。
 
 ```typescript
 import { common } from '@kit.AbilityKit';
@@ -110,11 +110,35 @@ struct Index {
 
 `minSharpness` 指定录入人脸所需的最低清晰度分数。**当人脸清晰度分数低于设定值时，SDK 会过滤该照片，不予录入。** 分数等于或高于设定值时，通过清晰度检查。
 
-默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时仅关闭清晰度检测，其他录入条件不变。
+默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时关闭清晰度过滤，其他录入条件不变。
 
 自定义阈值示例为 `new FaceCaptureConfig(FaceCaptureOutput.BOTH, 2.5)`。
 
-录入结果的 `quality` 包含目标框、检测置信度、实际阈值和清晰度分数。检测置信度和清晰度是两个独立指标。清晰度分数可以超过 `6`。关闭清晰度检测时，分数为空。`FEATURE_ONLY` 同样默认检查清晰度。
+`maxPoseAngle` 仅用于相机引导录入。默认值为 `18`，俯仰、左右转头、歪头三个角度都须在 ±18° 内，包含边界。传入有限数，单位为度。小于 15 按 15 处理，大于 30 按 30 处理，区间内保留小数。传 `0` 会采用 ±15°。单张图片和批量导入忽略该参数。
+
+以下配置允许三轴分别偏转至 ±20.5°。
+
+```ts
+const quality = new FaceCaptureQualityConfig(true, true, true, true, true);
+const config = new FaceCaptureConfig(FaceCaptureOutput.BOTH, 2, 20.5, quality);
+await sdk.capture().startCameraCapture(config, listener);
+```
+
+**录入和 1:N 搜索的质量字段**
+
+从录入结果的 `x`、`y`、`width`、`height` 读取目标框。`FaceCaptureResult.quality` 和相机录入的 `FaceFlowResult.quality` 都返回 `FaceCaptureQuality`，`FaceSearchFace.quality` 返回 `FaceSearchQuality`。
+
+| 配置开关 | 在质量对象上读取 | 含义和范围 |
+|---|---|---|
+| `detectionConfidence` | `detectionConfidence` | 人脸检测置信度，0–1。与身份相似度、活体分数相互独立。 |
+| `eyeOpenScore` | `eyeOpenScore?.left` / `eyeOpenScore?.right` | 按本人左右眼分别计分，各 0–1，越高表示睁得越充分。 |
+| `headPose` | `headPose?.pitch` / `headPose?.yaw` / `headPose?.roll` | 采样帧的俯仰、偏航和翻滚角，单位为度。 |
+| `sharpness` | `sharpness` | 越高越清晰，分数可超过 6。 |
+| `brightness` | `brightness` | 人脸中心区域平均亮度，整数 0–255。 |
+
+五项默认全关，此时质量对象为 `undefined`。单项未请求或无法测量时，该项为 `undefined`。左右眼独立判断，实际 0 分仍为 0。
+
+`minSharpness = 2` 时，即使关闭 `sharpness`，分数低于 2 仍会被过滤。设为 0 并开启 `sharpness` 可只取分数。关闭 `headPose` 后相机仍按 `maxPoseAngle` 检查平滑角度，开启时返回抓拍帧实测角度。照片和仅取特征的录入也支持这五项。
 
 评分会降低噪声和运动拖影对清晰度判断的干扰。评分过程不会改变头像或用于提取特征的图像。建议先用默认值 2，在目标设备上用清晰、失焦、运动模糊和暗光样本验证后再调整。
 
@@ -241,19 +265,55 @@ const updated = await database.updateMetadata('face-001', undefined, undefined, 
 | `mode` | `SINGLE_FACE` / `MULTI_FACE`，默认 `SINGLE_FACE` | 单人模式只处理最大人脸；多人模式按 `maxFacesPerFrame` 限制处理人数。 |
 | `needsLiveness` | `true` / `false`；单人默认 `true`，多人默认 `false` | 是否开启 RGB 静默活体；多人模式不能设为 `true`。 |
 | `rgbLivenessThreshold` | 0.80–0.99，默认 0.88 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
-| `returnFrameJpeg` | 默认 `false` | 设为 `true` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
+| `returnFrameJpeg` | 默认 `false` | 设为 `true` 时才请求本轮结果帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
+| `quality` | 默认 `undefined` | 仅 1:N 可选。M:N 设置质量项会报参数错误。 |
 | `threshold` | 0.75–0.85（含端点），默认 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
-| `searchIntervalMillis` | 200–5,000 ms，默认 200 ms | 仅匹配成功后等待，期间继续检测人脸。低于 200（含 0）按 200 处理，高于 5,000 按 5,000 处理。 |
-| `searchTimeoutMillis` | 1,000–3,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。 |
+| `searchIntervalMillis` | 100–6,000 ms，默认 100 ms | 仅匹配成功后等待，期间继续检测人脸。低于 100（含 0）按 100 处理，高于 6,000 按 6,000 处理。 |
+| `searchTimeoutMillis` | 1,000–15,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。低于 1,000（含 0）按 1,000 处理，高于 15,000 按 15,000 处理。 |
 | `maxFacesPerFrame` | 1–5，默认 3 | 多人模式处理上限。单人模式仅处理最大脸。 |
+
+**单人搜索质量**
+
+仅 1:N 可传入 `quality`。M:N 必须省略该配置，即使五项都关闭。字段和单位见录入部分的质量表。仅对已评分帧和有脸的本轮结果按需测量。纯检测预览和成功间隔内不测量。返回质量无需开启 JPEG，也不影响匹配和活体阈值。
+
+睁眼分数根据眼部几何比例估算。左右眼和头姿在同一帧共用一次模型推理，两项都关闭时跳过该模型。
+
+```typescript
+const quality = new FaceSearchQualityConfig(true, true, true, true, true);
+const config = new FaceSearchSessionConfig(FaceSearchMode.SINGLE_FACE, '', '', true,
+  0.80, 100, 3000, 3, 0.88, false, quality);
+```
+
+未开启质量时 `face.quality` 返回 `undefined`。单项未请求或无法测量时对应值为 `undefined`，左右眼可独立缺测。
+
+在 `onResult` 中从 `FaceSearchResult` 读取左右眼。只使用结果帧的数据，避免混入最新 `onFrame` 的测量值。
+
+```typescript
+const faces = result.frame.faces;
+if (faces.length > 0) {
+  const eyes = faces[0].quality?.eyeOpenScore;
+  const left = eyes?.left;
+  const right = eyes?.right;
+}
+```
+
+**超时返回哪一帧**
+
+人脸库中有候选记录且不在成功间隔内时，从首次选中人脸开始计时。等待人脸出现不占用时限，未匹配重试不重新计时。轮内检测到整帧无人脸时，本轮直接结束。
+
+`TIMEOUT` 优先保留截止前完成的有效匹配。没有达标项时，返回本轮最高有效相似度所在的整帧。同分取较新帧，没有有效分数时返回超时当帧。多人模式保留同一帧的所有选中人脸。结果可能早于当前预览，请按 `frame.frameId` 关联人脸框、分数和可选 JPEG。
+
+有效相似度要求在截止前完成查库，启用活体时还须通过同帧活体检查。实测 0 分也参与比较。
+
+例如阈值为 0.80，本轮只有 0.76 和 0.71 两个有效分数，超时返回 0.76 所在帧，身份 ID 为空。若请求了质量，测量值也来自该帧。
 
 **如何判断一次新的匹配**
 
-只有本轮返回 `FaceSearchEndReason.MATCH_FOUND` 时才开始成功间隔。多人搜索还要逐脸检查 `thresholdPassed`，不能把同一帧里的其他人都视为已匹配。
+先检查本轮结束原因。只有 `FaceSearchEndReason.MATCH_FOUND` 和 `FaceSearchEndReason.TIMEOUT` 可能包含有效匹配。再逐脸检查 `thresholdPassed`，仅使用达标人脸的身份。只有 `FaceSearchEndReason.MATCH_FOUND` 会启动成功间隔。
 
 例如将 `searchIntervalMillis` 设为 `5000`。命中后继续送帧，间隔内仍检测人脸。收到 `FaceSearchStage.SUCCESS_INTERVAL` 时，本帧没有新的查库结果，请勿重复签到或放行。间隔结束后，SDK 在下一张符合条件的帧上重新搜索。
 
-启动流程和搜索均须先等待 Promise、检查结果，再保存 `FaceRequest` 或 `FaceSearchSession`。等待中页面可能已退出；成功返回后仍须确认页面/SDK 有效，否则立即取消或关闭返回句柄。搜索的 `pause()` 保留流程占用，切换功能前应 `close()`；`setConfig()` 更新配置并作废旧结果，`resume()` 恢复。`onFrame` 用于显示，业务读取 `onResult`；运行中的技术错误会暂停会话，修复后再恢复。
+启动流程或搜索时，等待 Promise 并检查结果，再保存 `FaceRequest` 或 `FaceSearchSession`。若页面已退出或 SDK 已更换，立即取消或关闭返回的句柄。`setConfig()` 更新配置并作废旧结果。`onFrame` 用于显示，业务读取 `onResult`。运行中的技术错误会暂停搜索，修复后可用 `resume()` 恢复。
 
 开启活体后，人脸框宽或高超过旋转后画面对应边长的 70% 时提示后退，等待新帧。关闭活体的 1:N 和 M:N 搜索沿用原尺寸规则。
 
@@ -265,6 +325,10 @@ Demo 使用最新检测坐标画框。成功间隔内，若相邻检测相隔不
 
 等待启动接口返回成功的 `HiFaceResult<FaceSearchSession>`，用该会话暂停、恢复或关闭搜索。
 
+**打卡后切换流程**
+
+`onResult` 只表示本轮搜索结束，`pause()` 仍占用相机流程。同一 SDK 实例切换到相机录入、独立活体或 1:1 验证前，先停止送帧并调用 `faceSearchSession.close()`，否则新请求会报 `BUSY`（1401）。新流程结束或取消后，用 `startCameraSearch` 新建会话。
+
 ## 错误处理与资源释放
 
 创建后等待 `whenReady()`。通过 `HiFaceResult.isSuccess()` 判断后再读取 `requireValue()` 或 `requireError().code`。构造参数无效会抛出 `Error`。使用普通字段持有 SDK，页面退出时调用 `close()`。
@@ -272,7 +336,7 @@ Demo 使用最新检测坐标画框。成功间隔内，若相邻检测相隔不
 | 情况 | 处理方式 |
 |---|---|
 | `NOT_READY` | 模型初始化、运行时正忙或相机跳帧时，丢弃当前帧，继续送入最新帧。 |
-| `BUSY` | 等静态任务完成，或先结束当前相机流程。 |
+| `BUSY` (1401) | 静态任务繁忙时等任务完成。相机流程冲突时，对搜索会话调用 `close()`，对未完成的单次请求调用 `cancel()`。 |
 | `INVALID_ARGUMENT` | 检查参数、帧格式与缓冲区。 |
 | `DEVICE_CLOCK_INVALID` (1608) | 核对并校准设备时间。 |
 | `CLOSED` | 停止向此实例继续提交任务。 |
@@ -280,7 +344,7 @@ Demo 使用最新检测坐标画框。成功间隔内，若相邻检测相隔不
 | `DATABASE_ERROR` | 检查人脸库路径、权限及存储状态；保留原数据，避免自动删库。 |
 | `INTERNAL_ERROR` | 停止本次请求，记录 SDK 版本及错误码并联系支持。 |
 
-采集、活体、验证和连续搜索共用一个相机流程槽。切换功能或退出页面时，先停止送帧，再取消请求或关闭搜索，然后关闭 SDK。`onError` 用于技术失败，业务结果读取对应结论。
+同一 SDK 实例一次只能运行一个相机流程。切换时无需关闭 SDK。相机和预览由应用管理。`onError` 用于技术失败，业务结果读取对应结论。
 
 YUV 输入保留到送帧 Promise 完成；静态 RGBA 的快照时机见上文。相机 `FaceRequest.cancel()` 只取消 SDK 流程，不释放 CameraKit、预览或帧缓冲；静态任务返回 Promise，不提供取消句柄，页面须丢弃过期结果。退出时先停止送帧、取消/关闭流程及处理器，等待已提交帧完成后释放相机资源；关闭 SDK，独立人脸库另行关闭。
 

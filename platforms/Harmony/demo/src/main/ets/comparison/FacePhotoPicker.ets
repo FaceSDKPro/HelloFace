@@ -21,9 +21,11 @@ export class FacePhotoPicker {
    *
    * 选择一张获授权照片并在边长限制内解码为归正 RGBA；取消在开文件前返回 undefined，返回像素前关闭图像源/描述符，UI 不复用临时选图 URI。
    */
-  static async select(maximumSide: number = 1080): Promise<RgbaImage | undefined> {
+  static async select(maximumSide: number = 1080, onDecodeStarted?: () => void): Promise<RgbaImage | undefined> {
     const uris = await FacePhotoPicker.selectUris(1);
-    return uris.length ? await FacePhotoPicker.decodeUri(uris[0], maximumSide) : undefined;
+    if (uris.length === 0) return undefined;
+    onDecodeStarted?.();
+    return FacePhotoPicker.decodeUri(uris[0], maximumSide);
   }
 
   static async selectUris(limit: number): Promise<string[]> {

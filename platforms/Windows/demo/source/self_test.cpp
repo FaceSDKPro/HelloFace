@@ -216,17 +216,21 @@ void runSelfTest() {
         require(capture_config.frontal_hold_ms == HIFACE_CAPTURE_FRONTAL_HOLD_MS && capture_config.final_capture_timeout_ms == 0
             && capture_config.face_acquisition_timeout_ms == 0 && capture_config.action_count == 0, "Capture defaults drifted from Android");
         FlowOptions flow; flow.kind = FlowKind::Liveness;
-        require(flowConfig(flow).mode == HIFACE_FLOW_ACTION_LIVENESS && flowConfig(flow).final_capture_timeout_ms == 3000,
+        require(flowConfig(flow).mode == HIFACE_FLOW_ACTION_LIVENESS && flowConfig(flow).final_capture_timeout_ms == 4000,
             "Zero-action liveness must retain the Core silent-liveness final stage");
         sdk.useSearch(false); sdk.configureDetection(10, true);
         sdk.startFlow(flow); require(sdk.process(camera).flow_active, "Silent liveness must accept camera frames"); sdk.cancelFlow();
         flow.actions = {HIFACE_ACTION_BLINK, HIFACE_ACTION_BLINK, HIFACE_ACTION_NOD_HEAD, HIFACE_ACTION_MOUTH_OPEN};
         sdk.startFlow(flow); sdk.process(camera); sdk.cancelFlow();
         flow.kind = FlowKind::Verification; flow.reference = encodeFeature(feature);
-        require(flowConfig(flow, &feature).mode == HIFACE_FLOW_FACE_AUTHENTICATION, "Verification with liveness mode mismatch");
+        const auto authentication = flowConfig(flow, &feature);
+        require(authentication.mode == HIFACE_FLOW_FACE_AUTHENTICATION && authentication.final_capture_timeout_ms == 4000,
+            "Verification with passive liveness must use the four-second window");
         sdk.startFlow(flow); sdk.process(camera); sdk.cancelFlow();
         flow.silent_liveness = false;
-        require(flowConfig(flow, &feature).mode == HIFACE_FLOW_FACE_VERIFICATION, "Verification without liveness mode mismatch");
+        const auto verification = flowConfig(flow, &feature);
+        require(verification.mode == HIFACE_FLOW_FACE_VERIFICATION && verification.final_capture_timeout_ms == 4000,
+            "Verification without passive liveness must use the four-second window");
         sdk.startFlow(flow); require(!sdk.process(camera, [] { return false; }).flow_active, "Cancelled verification stayed active");
         bool invalid = false;
         flow.actions.push_back(HIFACE_ACTION_BLINK);

@@ -158,6 +158,7 @@ WindowSize fittedWindow(HWND window,int width,int height,bool responsive=false){
 }
 std::wstring searchThresholdText(float threshold);
 const auto defaultRgbThresholdText = searchThresholdText(HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD);
+const auto defaultSearchIntervalText = std::to_wstring(hiface::SearchOptions{}.interval_ms);
 
 // UI-thread owner of controls, drafts, dialogs, and rendered snapshots. App is the asynchronous worker
 // boundary: submit value commands and render current snapshots instead of invoking SDK/database work from
@@ -172,7 +173,7 @@ struct Ui {
     //
     // 按页面保留的可编辑表单值，独立于工作线程最后接纳的设置快照。
     struct Draft {
-        std::wstring max_faces = L"3", threshold = L"0.80", rgb_threshold = defaultRgbThresholdText, actions = L"2,1", interval = L"200", timeout = L"3000";
+        std::wstring max_faces = L"3", threshold = L"0.80", rgb_threshold = defaultRgbThresholdText, actions = L"2,1", interval = defaultSearchIntervalText, timeout = L"3000";
         std::wstring id = L"person-001", group, tag;
         int action_preset = 6, search_mode = 0;
         bool silent = true, multiple = false, detailed = true;
@@ -345,11 +346,12 @@ unsigned integer(HWND window, int id, unsigned minimum, unsigned maximum) {
     try {
         const auto value = numericParameterText(window, id); size_t end = 0;
         const auto parsed = std::stoll(value, &end);
-        if (id == Interval && end == value.size())
+        if ((id == Interval || id == Timeout) && end == value.size())
             return static_cast<unsigned>(std::clamp<long long>(parsed, minimum, maximum));
         if (end == value.size() && parsed >= minimum && parsed <= maximum) return static_cast<unsigned>(parsed);
     } catch (const std::exception&) {}
     if (id == Interval) throw ParameterError(id, uiText(L"匹配后间隔请输入整数毫秒数。"));
+    if (id == Timeout) throw ParameterError(id, uiText(L"搜索超时请输入整数毫秒数。"));
     throw ParameterError(id, text(window, id + kLabelOffset) + uiText(L"：请输入 ") + std::to_wstring(minimum) + L"–" + std::to_wstring(maximum) + uiText(L" 范围内的整数。"));
 }
 float threshold(HWND window, Page page) {
@@ -512,9 +514,10 @@ Settings readSettings(Ui& ui) {
         settings.search.max_faces = settings.search.multi_face ? integer(window, MaxFaces, 1, 5) : 1;
         settings.search.threshold = threshold(window, ui.page);
         if (settings.search.liveness) settings.search.rgb_liveness_threshold = rgbLivenessThreshold(window);
-        settings.search.interval_ms = integer(window, Interval, 200, 5000);
-        settings.search.timeout_ms = integer(window, Timeout, 1000, 3000);
+        settings.search.interval_ms = integer(window, Interval, 100, 6000);
+        settings.search.timeout_ms = integer(window, Timeout, 1000, 15000);
         setText(window, Interval, std::to_wstring(settings.search.interval_ms));
+        setText(window, Timeout, std::to_wstring(settings.search.timeout_ms));
         settings.search.group = settings.group; settings.search.tag = settings.tag;
     }
     return settings;
@@ -2492,8 +2495,8 @@ void create(Ui& ui) {
     send(window,Tag,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"输入标签（可选）")));
     field(ui, RgbThreshold, uiText(L"RGB 活体检测阈值（0.80–0.99）"), defaultRgbThresholdText.c_str());
     field(ui, MaxFaces, uiText(L"最多人脸"), L"3"); field(ui, Threshold, uiText(L"相似度阈值"), L"0.80");
-    field(ui, Interval, uiText(L"匹配后间隔（毫秒）"), L"200"); field(ui, Timeout, uiText(L"搜索超时 ms"), L"3000");
-    SetParent(control(ui,L"STATIC",uiText(L"范围200-5000毫秒，默认200毫秒。"),IntervalHint,SS_LEFT),ui.pane);
+    field(ui, Interval, uiText(L"匹配后间隔（毫秒）"), defaultSearchIntervalText.c_str()); field(ui, Timeout, uiText(L"搜索超时 ms"), L"3000");
+    SetParent(control(ui,L"STATIC",uiText(L"范围100-6000毫秒，默认100毫秒。"),IntervalHint,SS_LEFT),ui.pane);
     field(ui, CustomActions, uiText(L"动作序列"), L"2,1,0");
     send(window,CustomActions,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(uiText(L"示例：2,1（眨眼、点头）")));
     SetParent(control(ui,L"STATIC",L"",ParameterErrorHint,SS_LEFT),ui.pane);
@@ -2872,7 +2875,7 @@ void action(Ui& ui, int id, int notification) try {
             ui.invalid_field=0;
             send(window,SearchMode,CB_SETCURSEL,0,0);checkBox(window,Silent,true);
             setText(window,MaxFaces,L"3");setText(window,Threshold,L"0.80");setText(window,RgbThreshold,defaultRgbThresholdText);
-            setText(window,Interval,std::to_wstring(hiface::SearchOptions{}.interval_ms));setText(window,Timeout,L"3000");
+            setText(window,Interval,defaultSearchIntervalText);setText(window,Timeout,L"3000");
             setText(window,Group,L"");setText(window,Tag,L"");ui.dirty=true;layout(ui);break;
         case CancelSettings: {
             const auto applied=ui.app.current();const auto& options=applied->settings.search;

@@ -79,7 +79,8 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_search_prepare_rgbir_v1(
         const HiFaceYuv420FrameV1* rgb, const HiFaceSearchInfraredFrameV1* infrared,
         int64_t now_ms, HiFaceSearchBatchHandle* out_batch);
 /* Use the same resolve/complete/read/destroy lifecycle as search v1. The RGB
- * result's liveness_score remains absent; read this additional IR result. */
+ * result's liveness_score remains absent. Before resolve this describes the input pair.
+ * After complete it describes the selected RGB frame, possibly an earlier pair on TIMEOUT. */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_batch_read_infrared_v1(
         HiFaceSearchBatchHandle batch, HiFaceSearchInfraredResultV1* out_result);
 

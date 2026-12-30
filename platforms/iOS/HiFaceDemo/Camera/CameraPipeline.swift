@@ -1,19 +1,6 @@
 @preconcurrency import AVFoundation
 import HiFace
 
-extension AVCaptureConnection {
-    /// Match the preview and data output to the same window. Only the front-camera preview is mirrored.
-    ///
-    /// 预览和数据输出跟随同一窗口的方向，仅镜像前置摄像头预览。
-    func configureVideo(orientation: AVCaptureVideoOrientation, mirrored: Bool) {
-        if isVideoOrientationSupported, videoOrientation != orientation { videoOrientation = orientation }
-        if isVideoMirroringSupported {
-            if automaticallyAdjustsVideoMirroring { automaticallyAdjustsVideoMirroring = false }
-            if isVideoMirrored != mirrored { isVideoMirrored = mirrored }
-        }
-    }
-}
-
 /// AVFoundation counterpart of Android CameraPreviewFragment. Manage permissions, session, lenses,
 /// preview, and synchronous frames only; the SDK owns face flows, model threads, and business outcomes.
 /// The camera must produce clear images; for face search, a camera with a wide dynamic range above
@@ -65,6 +52,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private var inputTransitioning = false
     private var sessionUnavailable = false
     private var videoOrientation: AVCaptureVideoOrientation = .portrait
+    private var previewRotation: CameraVideoRotation?
     private var pendingOrientationChange: UUID?
     // Start/stop invalidates session callbacks. A pause or lens change also invalidates earlier frames.
     private var lifecycleGeneration = 0
@@ -355,7 +343,10 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private func configureIfNeeded(generation: Int) -> Bool {
-        guard !configured else { return true }
+        guard !configured else {
+            configureOutputConnections()
+            return true
+        }
         captureSession.beginConfiguration()
         defer {
             if !configured { captureSession.inputs.forEach(captureSession.removeInput) }
@@ -525,11 +516,12 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     ///
     /// 在交付新方向的坐标前排空旧方向已入队的缓冲区。
     @MainActor
-    func setVideoOrientation(_ orientation: AVCaptureVideoOrientation,
+    func setVideoOrientation(_ orientation: AVCaptureVideoOrientation, rotation: CameraVideoRotation?,
                              onApplied: @escaping @MainActor @Sendable () -> Void) {
         let change = UUID()
         withControlLock {
             videoOrientation = orientation
+            previewRotation = rotation
             pendingOrientationChange = change
             reportedFrameWidth = 0
             reportedFrameHeight = 0
@@ -555,9 +547,9 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
 
     private func configureOutputConnections() {
-        let orientation = withControlLock { videoOrientation }
+        let (orientation, rotation) = withControlLock { (videoOrientation, previewRotation) }
         for output in captureSession.outputs {
-            output.connection(with: .video)?.configureVideo(orientation: orientation, mirrored: false)
+            output.connection(with: .video)?.configureVideo(orientation: orientation, rotation: rotation, mirrored: false)
         }
     }
 
@@ -863,6 +855,7 @@ final class CameraPipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         }) else { return }
         sessionQueue.async { [weak self] in
             guard let self, isCurrentRecovery(token) else { return }
+            configureOutputConnections()
             if !captureSession.isRunning { captureSession.startRunning() }
             guard captureSession.isRunning else {
                 reportError(DemoL10n.text("相机恢复失败，请重试"), generation: token.lifecycle)

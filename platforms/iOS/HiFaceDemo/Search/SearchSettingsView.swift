@@ -102,18 +102,18 @@ struct SearchSettingsView: View {
                                 Stepper(
                                     DemoL10n.text("匹配后间隔 {0} ms", [String(describing: intervalMilliseconds)]),
                                     value: $intervalMilliseconds,
-                                    in: 200...5_000,
+                                    in: 100...6_000,
                                     step: 100
                                 )
                                 .font(parameterTitleFont)
-                                Text(DemoL10n.text("范围200-5000毫秒，默认200毫秒。"))
+                                Text(DemoL10n.text("范围100-6000毫秒，默认100毫秒。"))
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
                             Stepper(
                                 DemoL10n.text("单轮超时 {0} ms", [String(describing: timeoutMilliseconds)]),
                                 value: $timeoutMilliseconds,
-                                in: 1_000...3_000,
+                                in: 1_000...15_000,
                                 step: 500
                             )
                             .font(parameterTitleFont)

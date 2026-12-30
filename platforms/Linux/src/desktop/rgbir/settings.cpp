@@ -36,8 +36,8 @@ std::vector<FormField> rgbIrSettingsFields(const RgbIrSettings& s) {
         {"ir_threshold", "IR threshold (0.80 to 0.99, default 0.90)", decimal(s.ir_threshold)},
         {"group", "Search group (empty = all)", s.group},
         {"similarity", "Identity similarity (0.75 to 0.85)", decimal(s.similarity)},
-        {"interval_ms", "Match interval (ms)", std::to_string(std::clamp(s.interval_ms, 200u, 5000u))},
-        {"timeout_ms", "Round timeout (1000 to 3000 ms)", std::to_string(s.timeout_ms)}
+        {"interval_ms", "Match interval (ms)", std::to_string(std::clamp(s.interval_ms, 100u, 6000u))},
+        {"timeout_ms", "Round timeout (1000 to 15000 ms)", std::to_string(std::clamp(s.timeout_ms, 1000u, 15000u))}
     };
 }
 
@@ -91,9 +91,12 @@ RgbIrSettings parseFields(const std::vector<FormField>& fields) {
         rgbir_max_ir_threshold, false, rgbir_ir_threshold_error));
     s.group = values.at("group");
     s.similarity = number("similarity", .75, .85, false, "Identity similarity must be between 0.75 and 0.85.");
-    const double interval = number("interval_ms", -INFINITY, INFINITY, true, "Enter a whole number of milliseconds.");
-    s.interval_ms = static_cast<uint32_t>(std::clamp(interval, 200., 5000.));
-    s.timeout_ms = number("timeout_ms", 1000, 3000, true, "Round timeout must be a whole number from 1000 to 3000 ms.");
+    const auto milliseconds = [&](const char* key, double low, double high) {
+        const double value = number(key, -INFINITY, INFINITY, true, "Enter a whole number of milliseconds.");
+        return static_cast<uint32_t>(std::clamp(value, low, high));
+    };
+    s.interval_ms = milliseconds("interval_ms", 100, 6000);
+    s.timeout_ms = milliseconds("timeout_ms", 1000, 15000);
     return s;
 }
 }

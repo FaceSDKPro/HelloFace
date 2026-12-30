@@ -51,6 +51,7 @@ export struct FaceImageSearchDemo {
   @State private processing: boolean = false;
   @State private pickerOpen: boolean = false;
   private visible: boolean = false;
+  private gallery: Promise<HiFaceResult<FaceSearchDatabase>> | undefined = undefined;
   // Shared by the picker and inference. Leaving the page or replacing a photo invalidates older work.
   private generation: number = 0;
   private imageWidth: number = 0;
@@ -68,6 +69,7 @@ export struct FaceImageSearchDemo {
     this.visible = false; this.generation += 1;
     this.pickerOpen = false;
     this.processing = false;
+    this.releaseGallery();
     this.releaseImages();
   }
 
@@ -130,7 +132,9 @@ export struct FaceImageSearchDemo {
     const token: number = this.generation;
     let input: RgbaImage | undefined = undefined;
     try {
-      input = await FacePhotoPicker.select(FacePhotoPicker.IMAGE_SEARCH_MAX_SIDE);
+      input = await FacePhotoPicker.select(FacePhotoPicker.IMAGE_SEARCH_MAX_SIDE, () => {
+        if (this.current(token)) this.prepareGallery();
+      });
     } catch (_) {
       if (this.current(token)) {
         this.status = DemoL10n.text("图片读取失败，请重新选择");
@@ -145,13 +149,38 @@ export struct FaceImageSearchDemo {
     if (input !== undefined) await this.load(input);
   }
 
-  /**
-   * Replace the selected photo, capture its faces, and search with a task-local database connection.
-   * Publish only a current generation; finally close the connection and release thumbnails not transferred
-   * to the visible result list.
-   *
-   * 替换所选照片、采集人脸并通过任务本地数据库连接搜索；仅发布当前图片代次，最终关闭连接并释放未交给可见结果列表的缩略图。
-   */
+  // Share the in-flight open across selections. A late open still belongs to the original visit.
+  private prepareGallery(): Promise<HiFaceResult<FaceSearchDatabase>> {
+    if (this.gallery === undefined) this.gallery = this.openGallery();
+    return this.gallery;
+  }
+
+  private async openGallery(): Promise<HiFaceResult<FaceSearchDatabase>> {
+    let db: FaceSearchDatabase | undefined = undefined;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const opened = await HiFaceSdk.openSearchDatabase(context);
+      if (opened.isFailure()) return opened;
+      db = opened.requireValue();
+      const warmed = await db.warmUp();
+      if (!warmed.isFailure()) return opened;
+      db.close();
+      return HiFaceResult.fromError<FaceSearchDatabase>(warmed.requireError());
+    } catch (_) {
+      db?.close();
+      return HiFaceResult.failure<FaceSearchDatabase>(HiFaceErrorCode.PROCESSING_FAILED, 'Unable to prepare image search');
+    }
+  }
+
+  private releaseGallery(): void {
+    const pending = this.gallery;
+    this.gallery = undefined;
+    pending?.then((result: HiFaceResult<FaceSearchDatabase>) => {
+      if (!result.isFailure()) result.requireValue().close();
+    });
+  }
+
+  // Keep each photo's identity and thumbnails scoped to its selection.
   private async load(input: RgbaImage): Promise<void> {
     const token: number = ++this.generation;
     const preview: image.PixelMap | undefined = await PixelMapResource.createRgba(input.data, input.width, input.height);
@@ -166,7 +195,6 @@ export struct FaceImageSearchDemo {
     this.selected = -1; this.draw();
     this.processing = true;
     this.status = DemoL10n.text("正在检测、矫正并搜索…");
-    let database: FaceSearchDatabase | undefined = undefined;
     const results: ImageSearchFace[] = [];
     // Until published to ArkUI, the task owns all thumbnails and releases them on early exit.
     let committed: boolean = false;
@@ -176,14 +204,21 @@ export struct FaceImageSearchDemo {
       if (extracted.isFailure()) { this.status = DemoErrorUi.describe(extracted.requireError()); return; }
       const faces: FaceImageCapture[] = extracted.requireValue();
       if (faces.length === 0) { this.status = DemoL10n.text("未检测到人脸，请更换清晰图片"); return; }
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const opened: HiFaceResult<FaceSearchDatabase> = await HiFaceSdk.openSearchDatabase(context);
-      if (opened.isFailure()) { if (this.current(token)) this.status = DemoErrorUi.describe(opened.requireError()); return; }
-      database = opened.requireValue();
+      const opened = await this.prepareGallery();
       if (!this.current(token)) return;
-      const counted: HiFaceResult<number> = await database.count();
+      if (opened.isFailure()) {
+        this.releaseGallery();
+        this.status = DemoErrorUi.describe(opened.requireError());
+        return;
+      }
+      const database = opened.requireValue();
+      const counted = await database.count();
       if (!this.current(token)) return;
-      if (counted.isFailure()) { this.status = DemoErrorUi.describe(counted.requireError()); return; }
+      if (counted.isFailure()) {
+        this.releaseGallery();
+        this.status = DemoErrorUi.describe(counted.requireError());
+        return;
+      }
       const emptyLibrary: boolean = counted.requireValue() === 0;
       for (let i: number = 0; i < faces.length; i++) {
         if (!this.current(token)) return;
@@ -223,9 +258,11 @@ export struct FaceImageSearchDemo {
       if (emptyLibrary) this.status += '\n' + DemoL10n.text("人脸库为空，请先到人脸库录入");
       this.draw();
     } catch (_) {
-      if (this.current(token)) this.status = DemoL10n.text("人脸处理未能完成，请重试");
+      if (this.current(token)) {
+        this.releaseGallery();
+        this.status = DemoL10n.text("人脸处理未能完成，请重试");
+      }
     } finally {
-      database?.close();
       if (!committed) results.forEach((result: ImageSearchFace) => { PixelMapResource.release(result.crop); });
       if (this.current(token)) this.processing = false;
     }

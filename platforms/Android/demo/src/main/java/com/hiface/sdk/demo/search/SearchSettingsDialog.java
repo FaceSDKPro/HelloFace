@@ -269,7 +269,7 @@ final class SearchSettingsDialog {
             rgbThreshold.box.setError(null);
         }
         if (!interval.integerIn(Integer.MIN_VALUE, Integer.MAX_VALUE, R.string.search_ui_error_interval)
-                || !timeout.integerIn(1000, 3000, R.string.search_ui_error_timeout)) {
+                || !timeout.integerIn(Integer.MIN_VALUE, Integer.MAX_VALUE, R.string.search_ui_error_timeout)) {
             return null;
         }
         boolean many = modes.getCheckedButtonId() == multi.getId();

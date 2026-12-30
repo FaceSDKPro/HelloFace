@@ -15,9 +15,12 @@ struct FacePhotoPicker: UIViewControllerRepresentable {
         case library(@MainActor ([Loader]) -> Void)
     }
     private let destination: Destination
+    private var onDecodeStarted: (@MainActor () -> Void)?
 
     init(maximumPixelSize: Int = 1_080,
+         onDecodeStarted: (@MainActor () -> Void)? = nil,
          onCompletion: @escaping @MainActor (Result<HiFaceRGBAImage, HiFaceError>?) -> Void) {
+        self.onDecodeStarted = onDecodeStarted
         destination = .single(maximumPixelSize, onCompletion)
     }
 
@@ -92,6 +95,7 @@ struct FacePhotoPicker: UIViewControllerRepresentable {
             //
             // 文件表示避免先把大尺寸 HEIF/JPEG 整体复制进 Data；回调内同步完成缩略解码，
             // 不让系统临时 URL 逃出其有效生命周期。
+            parent.onDecodeStarted?()
             decoding = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, error in
                 let result: Result<HiFaceRGBAImage, HiFaceError>
                 if let url {

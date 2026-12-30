@@ -346,7 +346,8 @@ void FaceWorkflow::startFlow(char mode, bool record_video) {
         config.face_acquisition_timeout_ms = HIFACE_FLOW_DEFAULT_FACE_ACQUISITION_TIMEOUT_MS;
         config.face_lost_timeout_ms = HIFACE_FLOW_DEFAULT_FACE_LOST_TIMEOUT_MS;
         config.multiple_faces_timeout_ms = HIFACE_FLOW_DEFAULT_MULTIPLE_FACES_TIMEOUT_MS;
-        config.final_capture_timeout_ms = HIFACE_FLOW_DEFAULT_FINAL_CAPTURE_TIMEOUT_MS;
+        config.final_capture_timeout_ms = liveness
+                ? HIFACE_LIVENESS_FINAL_CAPTURE_TIMEOUT_MS : HIFACE_FLOW_DEFAULT_FINAL_CAPTURE_TIMEOUT_MS;
     }
     if (verification) {
         config.verification_reference = reference_.data();
@@ -603,14 +604,16 @@ void rgbir::PairedOverlay::advance(RgbIrView& view, int64_t now) {
 }
 
 void rgbir::PairedOverlay::update(RgbIrView& view, const Sample& sample, const SearchFeedback& feedback, int64_t now) {
-    const auto& rgb = sample.search;
-    const auto& ir = sample.infrared;
-    auto boxes = pairedBoxes(rgb, feedback);
+    // A timeout may select an earlier pair for the result card. Draw only the current pair.
+    const auto& live = sample.live();
+    const auto& rgb = live.search;
+    const auto& ir = live.infrared;
+    auto boxes = pairedBoxes(rgb, sample.preview ? searchFeedback(live) : feedback);
     const bool single = boxes.size() == 1 && rgb.detected_count == 1 && rgb.face_count == 1 && !sample.ir_only_face;
     const bool continuous = single && last_frame >= 0 && now >= last_frame && now - last_frame <= 300 &&
         source == ir.source_id && pair < ir.pair_id && view.analysis_width == rgb.image_width &&
         view.analysis_height == rgb.image_height && nearby(boxes.front(), view.boxes->front());
-    const bool interval = continuous && rgb.progress == HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL &&
+    const bool interval = !sample.preview && continuous && rgb.progress == HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL &&
         rgb.end_reason == HIFACE_SEARCH_END_NONE && ir.input_status == HIFACE_SEARCH_IR_NOT_EVALUATED &&
         !ir.has_score && !ir.ir_detected_count && !rgb.has_liveness_score && !rgb.faces[0].has_similarity;
     view.guidance = feedback.guidance;
@@ -622,7 +625,7 @@ void rgbir::PairedOverlay::update(RgbIrView& view, const Sample& sample, const S
     // A fresh verdict always supersedes the last one. Coalesce only repeated scores for the same ID.
     const auto& scores = feedback.scores;
     if (single && scores.available()) {
-        const bool changed = !continuous || reason != rgb.end_reason || rejected != feedback.rejected ||
+        const bool changed = !continuous || reason != sample.search.end_reason || rejected != feedback.rejected ||
             scores.face_id != view.scores.face_id || !view.scores.available();
         if (changed || now >= next_refresh) {
             view.scores = scores;
@@ -631,7 +634,7 @@ void rgbir::PairedOverlay::update(RgbIrView& view, const Sample& sample, const S
         } else {
             pending = scores;
         }
-        reason = rgb.end_reason;
+        reason = sample.search.end_reason;
         rejected = feedback.rejected;
         result_until = now + 1500;
     } else if (!interval) {
@@ -686,13 +689,18 @@ bool FaceWorkflow::process(const CameraFrame& input) {
         if (prepared == HIFACE_STATUS_FRAME_SKIPPED) return false;
         check(prepared, "prepare camera search");
         std::unique_ptr<HiFaceSearchBatchOpaque, decltype(&hiface_search_batch_destroy_v1)> batch(raw, hiface_search_batch_destroy_v1);
+        HiFaceSearchCameraResultV1 preview{}; preview.struct_size = sizeof(preview);
+        check(hiface_search_batch_read_v1(raw, &preview), "read camera search preview");
         check(hiface_search_batch_resolve_v1(raw, database_.handle), "resolve camera search");
         check(hiface_session_search_complete_v1(session_.handle, raw), "complete camera search");
         HiFaceSearchCameraResultV1 result{}; result.struct_size = sizeof(result);
         check(hiface_search_batch_read_v1(raw, &result), "read camera search");
         if (settings_.return_frame_jpeg && result.end_reason != HIFACE_SEARCH_END_NONE)
             search_frame_image = copySearchFrameImage(session_.handle, raw, result.frame_id);
-        status = search_overlay.update(boxes, result, settings_.search_multi, monotonicMilliseconds());
+        // An earlier timeout sample belongs to its own scene, never to the live preview.
+        const bool earlier = result.frame_id != preview.frame_id;
+        status = search_overlay.update(boxes, earlier ? preview : result, settings_.search_multi, monotonicMilliseconds());
+        if (earlier) status = cameraSearchStatus(result, settings_.search_multi);
     } else {
         std::array<HiFaceFaceV1, HIFACE_MAX_FACES> faces{};
         HiFaceFrameResultV1 result{}; result.struct_size = sizeof(result); result.faces = faces.data(); result.capacity = faces.size();

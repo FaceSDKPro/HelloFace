@@ -48,6 +48,8 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     // Serialize database lookups after SDK extraction; results are posted back through main.
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ImageSearchGallery gallery =
+            new ImageSearchGallery(() -> HiFaceSdk.openSearchDatabase(getApplicationContext()));
     private HiFaceSdk sdk;
     private FacePhotoPicker picker;
     private FaceRequest request;
@@ -107,6 +109,11 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
 
     private void pickPhoto() {
         picker.pick(new FacePhotoPicker.Callback() {
+            @Override
+            public void onDecodeStarted() {
+                worker.execute(gallery::prepare);
+            }
+
             @Override
             public void onPicked(Bitmap bitmap) {
                 load(bitmap);
@@ -171,48 +178,48 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
             main.post(() -> render(token, faces, results, false));
             return;
         }
-        HiFaceResult<FaceSearchDatabase> opened = HiFaceSdk.openSearchDatabase(getApplicationContext());
+        HiFaceResult<FaceSearchDatabase> opened = gallery.get();
         if (opened.isFailure()) {
             main.post(() -> showError(token, opened.requireError()));
             return;
         }
-        try (FaceSearchDatabase db = opened.requireValue()) {
-            HiFaceResult<Long> count = db.count(null, null);
-            if (count.isFailure()) {
-                main.post(() -> showError(token, count.requireError()));
+        FaceSearchDatabase db = opened.requireValue();
+        HiFaceResult<Long> count = db.count(null, null);
+        if (count.isFailure()) {
+            gallery.close();
+            main.post(() -> showError(token, count.requireError()));
+            return;
+        }
+        for (FaceImageCapture face : faces) {
+            if (generation != token) {
                 return;
             }
-            for (FaceImageCapture face : faces) {
-                if (generation != token) {
-                    return;
-                }
-                ResultFace result = new ResultFace(face);
-                if (face.getCapture().isFailure()) {
-                    result.label = face.getCapture().requireError().getCode() == HiFaceErrorCode.IMAGE_FACE_TOO_SMALL
-                            ? getString(R.string.image_search_face_too_small)
-                            : DemoErrorUi.messageFor(this, face.getCapture().requireError());
+            ResultFace result = new ResultFace(face);
+            if (face.getCapture().isFailure()) {
+                result.label = face.getCapture().requireError().getCode() == HiFaceErrorCode.IMAGE_FACE_TOO_SMALL
+                        ? getString(R.string.image_search_face_too_small)
+                        : DemoErrorUi.messageFor(this, face.getCapture().requireError());
+            } else {
+                // The default query returns the best match in the entire library if its score is at least 0.80.
+                HiFaceResult<List<FaceSearchMatch>> found = db.search(face.getCapture().requireValue().getFeature(),
+                        FaceSearchConfig.defaultConfig());
+                if (found.isFailure()) {
+                    result.label = DemoErrorUi.messageFor(this, found.requireError());
+                } else if (found.requireValue().isEmpty()) {
+                    result.label = getString(R.string.image_search_unmatched);
                 } else {
-                    // The default query returns the best match in the entire library if its score is at least 0.80.
-                    HiFaceResult<List<FaceSearchMatch>> found = db.search(face.getCapture().requireValue().getFeature(),
-                            FaceSearchConfig.defaultConfig());
-                    if (found.isFailure()) {
-                        result.label = DemoErrorUi.messageFor(this, found.requireError());
-                    } else if (found.requireValue().isEmpty()) {
-                        result.label = getString(R.string.image_search_unmatched);
-                    } else {
-                        FaceSearchMatch match = found.requireValue().get(0);
-                        result.matched = true;
-                        result.label = match.getEntry().getFaceId() + "," + String.format(Locale.ROOT, "%.2f",
-                                match.getScore());
-                    }
+                    FaceSearchMatch match = found.requireValue().get(0);
+                    result.matched = true;
+                    result.label = match.getEntry().getFaceId() + "," + String.format(Locale.ROOT, "%.2f",
+                            match.getScore());
                 }
-                // Build labels once for both the photo and thumbnails; never fabricate IDs or scores for errors.
-                //
-                // 标签只组装一次，照片和缩略图共用；错误结果不伪造 ID 或分数。
-                results.add(result);
             }
-            main.post(() -> render(token, faces, results, count.requireValue() == 0));
+            // Build labels once for both the photo and thumbnails; never fabricate IDs or scores for errors.
+            //
+            // 标签只组装一次，照片和缩略图共用；错误结果不伪造 ID 或分数。
+            results.add(result);
         }
+        main.post(() -> render(token, faces, results, count.requireValue() == 0));
     }
 
     /** Labels and captures share SDK detection order. Only bounds, labels and thumbnail Bitmaps outlive this call. */
@@ -304,9 +311,19 @@ public final class FaceImageSearchActivity extends AppCompatActivity {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // Opening the system picker may hide the activity. Keep the gallery across that transition.
+        if (!worker.isShutdown() && level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) {
+            worker.execute(gallery::close);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         cancelSearch();
         picker.close();
+        worker.execute(gallery::close);
         worker.shutdown();
         clearThumbnails();
         photo.setPhoto(null);

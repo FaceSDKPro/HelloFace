@@ -33,6 +33,9 @@ actor FaceSearchDatabase {
     var entryCount: UInt64 = 1
     private(set) var searches = 0
     func clear() { entryCount = 0; searches = 0 }
+    private(set) var warmups = 0
+    private(set) var closes = 0
+    func warmUp() throws { warmups += 1 }
     func count() throws -> UInt64 { entryCount }
     func search(feature: String) throws -> [FaceSearchMatch] {
         searches += 1
@@ -41,7 +44,7 @@ actor FaceSearchDatabase {
         }
         return [FaceSearchMatch(entry: .init(faceID: feature), score: 0.95)]
     }
-    func close() {}
+    func close() { closes += 1 }
 }
 enum DemoErrorPresentation {
     static func message(for error: Error) -> String {
@@ -90,13 +93,37 @@ final class HiFaceSDK: Sendable {
     @MainActor static func main() async throws {
         // Load the command-line language override before Foundation first reads the system locale.
         precondition(UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first == "en")
+        try await galleryFollowsScreenLifetime()
         try await pickerFailureRejectsPendingSearch()
         try await replacingPhotoRejectsOldResult()
         try await stopRejectsPendingSearch()
         try await pickerFailurePreservesCompletedPhoto()
         try await searchErrorOnlyAffectsOneFace()
         try await emptyLibraryKeepsDetectionsWithoutSearching()
-        print("Image search model: 6 regressions passed")
+        print("Image search model: 7 regressions passed")
+    }
+
+    @MainActor static func galleryFollowsScreenLifetime() async throws {
+        let model = ImageSearchModel()
+        let work = HiFaceSDK.latest!.work
+        model.prepareGallery()
+        model.prepareGallery()
+        try await waitUntil { await HiFaceSDK.database.warmups == 1 }
+        for name in ["first", "second"] {
+            model.load(HiFaceRGBAImage(name: name))
+            try await waitUntil { await work.hasCapture(name) }
+            await work.complete(name, with: [face(name)])
+            try await waitUntil { !model.processing }
+            precondition(model.faces.first?.label == name + ",0.95")
+        }
+        let uses = await HiFaceSDK.database.warmups
+        precondition(uses == 1)
+        model.stop()
+        try await waitUntil { await HiFaceSDK.database.closes == 1 }
+        model.prepareGallery()
+        try await waitUntil { await HiFaceSDK.database.warmups == 2 }
+        model.stop()
+        try await waitUntil { await HiFaceSDK.database.closes == 2 }
     }
 
     @MainActor static func pickerFailureRejectsPendingSearch() async throws {

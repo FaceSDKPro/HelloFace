@@ -10,10 +10,12 @@ import android.system.Os;
 import android.system.OsConstants;
 import androidx.annotation.Nullable;
 import com.hiface.sdk.capture.FaceCaptureResult;
+import com.hiface.sdk.search.FaceSearchFeatureEntry;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -64,15 +66,15 @@ public final class FacePhotoStore {
         return out.toString();
     }
 
-    private File file(Context context, String id, boolean create) throws IOException {
-        File directory = new File(context.getNoBackupFilesDir(), "face-photos-v1/" + library);
+    private File directory(Context context) {
+        return new File(context.getNoBackupFilesDir(), "face-photos-v1/" + library);
+    }
+
+    private static File file(File directory, String id) {
         String encoded = key(id);
         while (encoded.length() > 120) {
             directory = new File(directory, encoded.substring(0, 120));
             encoded = encoded.substring(120);
-        }
-        if (create && !directory.isDirectory() && !directory.mkdirs()) {
-            throw new IOException("Cannot create private photo directory");
         }
         return new File(directory, encoded + ".jpg");
     }
@@ -98,8 +100,12 @@ public final class FacePhotoStore {
         synchronized (LOCK) {
             File temporary = null;
             try {
-                File target = file(context, id, true);
-                temporary = File.createTempFile("photo-", ".tmp", target.getParentFile());
+                File target = file(directory(context), id);
+                File parent = target.getParentFile();
+                if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+                    throw new IOException("Cannot create private photo directory");
+                }
+                temporary = File.createTempFile("photo-", ".tmp", parent);
                 try (FileOutputStream stream = new FileOutputStream(temporary)) {
                     if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)) {
                         throw new IOException("JPEG encoding failed");
@@ -132,7 +138,7 @@ public final class FacePhotoStore {
     public Bitmap load(Context context, String id) {
         synchronized (LOCK) {
             try {
-                File target = file(context, id, false);
+                File target = file(directory(context), id);
                 if (!target.isFile() || target.length() > 1024 * 1024) {
                     return null;
                 }
@@ -145,7 +151,7 @@ public final class FacePhotoStore {
                 options.inJustDecodeBounds = false;
                 options.inSampleSize = 2;
                 return BitmapFactory.decodeFile(target.getPath(), options);
-            } catch (IOException | RuntimeException error) {
+            } catch (RuntimeException error) {
                 return null;
             }
         }
@@ -215,24 +221,55 @@ public final class FacePhotoStore {
         IO.execute(work);
     }
 
+    // After a successful batch, only remove portraits for the IDs just overwritten.
+    //
+    // 特征批次提交后只清理本批覆盖的头像。空库一次判断，缺图时避免逐条抛出 ENOENT。
+    public void removeImported(Context context, List<FaceSearchFeatureEntry> batch) {
+        synchronized (LOCK) {
+            File root;
+            try {
+                root = directory(context);
+                if (!root.isDirectory()) {
+                    return;
+                }
+            } catch (RuntimeException unavailable) {
+                return;
+            }
+            for (FaceSearchFeatureEntry entry : batch) {
+                try {
+                    File target = file(root, entry.getFaceId());
+                    if (target.delete()) {
+                        pruneEmptyParents(root, target);
+                    }
+                } catch (IllegalArgumentException | SecurityException ignored) {
+                    // A failed optional photo cleanup must not invalidate the committed batch.
+                }
+            }
+        }
+    }
+
+    private static void pruneEmptyParents(File root, File target) {
+        for (File parent = target.getParentFile(); parent != null && !parent.equals(root);
+                parent = parent.getParentFile()) {
+            if (!parent.delete()) {
+                break;
+            }
+        }
+    }
+
     public boolean remove(Context context, String id) {
         synchronized (LOCK) {
             try {
-                File target = file(context, id, false);
+                File root = directory(context);
+                File target = file(root, id);
                 try {
                     Os.remove(target.getPath());
                 } catch (ErrnoException e) {
                     if (e.errno != OsConstants.ENOENT) return false;
                 }
-                File root = new File(context.getNoBackupFilesDir(), "face-photos-v1/" + library);
-                for (File parent = target.getParentFile(); parent != null && !parent.equals(
-                        root); parent = parent.getParentFile()) {
-                    if (!parent.delete()) {
-                        break;
-                    }
-                }
+                pruneEmptyParents(root, target);
                 return true;
-            } catch (IOException | RuntimeException ignored) {
+            } catch (RuntimeException ignored) {
                 return false;
             }
         }

@@ -80,9 +80,9 @@ export struct SearchSettingsDialog {
                 (value: string): void => { this.draftRgbThresholdText = value; }, InputType.NUMBER_DECIMAL)
             }
             this.SearchField(DemoL10n.text("匹配成功后的间隔"), this.draftIntervalText,
-              DemoL10n.text("范围200-5000毫秒，默认200毫秒。"),
+              DemoL10n.text("范围100-6000毫秒，默认100毫秒。"),
               (value: string): void => { this.draftIntervalText = value; })
-            this.SearchField(DemoL10n.text("每轮搜索超时"), this.draftTimeoutText, DemoL10n.text("1000–3000 毫秒；超时后开始下一轮。"),
+            this.SearchField(DemoL10n.text("每轮搜索超时"), this.draftTimeoutText, DemoL10n.text("1000–15000 毫秒，默认 3000 毫秒。超出范围自动调整到最近的边界。"),
               (value: string): void => { this.draftTimeoutText = value; })
             if (this.searchSettingsError.length > 0) {
               Text(this.searchSettingsError).fontSize(12).fontColor(DemoTheme.searchError).width('100%')
@@ -143,8 +143,8 @@ export struct SearchSettingsDialog {
   }
 
   private commitSearchSettingsDraft(): void {
-    if (!/^-?\d+$/.test(this.draftIntervalText.trim()) ||
-      ![this.draftThresholdText, this.draftTimeoutText, this.draftMaxFacesText].every((value: string): boolean => /^\d+(\.\d+)?$/.test(value.trim()))) {
+    if (!/^-?\d+$/.test(this.draftIntervalText.trim()) || !/^-?\d+$/.test(this.draftTimeoutText.trim()) ||
+      ![this.draftThresholdText, this.draftMaxFacesText].every((value: string): boolean => /^\d+(\.\d+)?$/.test(value.trim()))) {
       this.searchSettingsError = DemoL10n.text("请输入有效数字");
       return;
     }

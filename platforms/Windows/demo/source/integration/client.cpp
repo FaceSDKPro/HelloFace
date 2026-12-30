@@ -16,14 +16,27 @@ HiFaceCaptureConfigV1 captureConfig(const FaceCaptureConfig& config) {
         !std::isfinite(config.minSharpness) || config.minSharpness < 0 ||
         config.minSharpness > HIFACE_MAX_MIN_SHARPNESS)
         throw std::invalid_argument("Invalid capture output or minSharpness outside [0,6]");
-    return {output, config.minSharpness};
+    if (config.quality & ~HIFACE_CAPTURE_QUALITY_ALL)
+        throw std::invalid_argument("Invalid capture quality selection");
+    return {output, config.minSharpness, config.quality};
 }
-void checkCaptureQuality(const FaceCaptureQuality& q, float threshold) {
-    if (!std::isfinite(q.x) || !std::isfinite(q.y) ||
-        !std::isfinite(q.width) || q.width <= 0 || !std::isfinite(q.height) || q.height <= 0 ||
-        !(q.confidence >= 0 && q.confidence <= 1) || q.min_sharpness != threshold ||
-        q.has_sharpness != (threshold > 0 ? 1u : 0u) || !std::isfinite(q.sharpness) ||
-        (threshold > 0 ? q.sharpness < 0 : q.sharpness != 0))
+void checkCaptureQuality(const HiFaceCaptureResultV1& target, uint32_t requested) {
+    const auto& q = target.quality;
+    const auto score = [](float value) { return value >= 0 && value <= 1; };
+    if (!std::isfinite(target.x) || !std::isfinite(target.y)
+        || !std::isfinite(target.width) || target.width <= 0 || !std::isfinite(target.height) || target.height <= 0
+        || q.requested != requested
+        || q.has_detection_confidence != !!(requested & HIFACE_CAPTURE_QUALITY_DETECTION_CONFIDENCE)
+        || (q.has_detection_confidence && !score(q.detection_confidence))
+        || q.has_left_eye > !!(requested & HIFACE_CAPTURE_QUALITY_EYE_OPEN_SCORE)
+        || q.has_right_eye > !!(requested & HIFACE_CAPTURE_QUALITY_EYE_OPEN_SCORE)
+        || (q.has_left_eye && !score(q.left_eye_open_score)) || (q.has_right_eye && !score(q.right_eye_open_score))
+        || q.has_head_pose > !!(requested & HIFACE_CAPTURE_QUALITY_HEAD_POSE)
+        || (q.has_head_pose && (!std::isfinite(q.pitch) || !std::isfinite(q.yaw) || !std::isfinite(q.roll)))
+        || q.has_sharpness != !!(requested & HIFACE_CAPTURE_QUALITY_SHARPNESS)
+        || (q.has_sharpness && (!std::isfinite(q.sharpness) || q.sharpness < 0))
+        || q.has_brightness != !!(requested & HIFACE_CAPTURE_QUALITY_BRIGHTNESS)
+        || (q.has_brightness && (!(q.brightness >= 0 && q.brightness <= 255) || q.brightness != std::floor(q.brightness))))
         check(HIFACE_STATUS_INTERNAL_ERROR, "invalid capture quality");
 }
 int32_t HIFACE_CALL receiveSearchImage(const uint8_t* jpeg, size_t size, uint32_t width,
@@ -140,7 +153,14 @@ HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* referen
         throw std::invalid_argument("RGB liveness threshold must be between 0.80 and 0.99");
     HiFaceFlowConfigV1 config{};
     config.struct_size = sizeof(config); config.api_version = HIFACE_C_API_VERSION_V1;
-    if (options.kind == FlowKind::Capture) config.capture = captureConfig(options.capture);
+    if (options.kind == FlowKind::Capture) {
+        config.capture = captureConfig(options.capture);
+        if (!std::isfinite(options.capture.maxPoseAngle))
+            throw std::invalid_argument("maxPoseAngle must be finite");
+        config.has_max_pose_angle = 1;
+        config.max_pose_angle = std::clamp(options.capture.maxPoseAngle,
+            HIFACE_CAPTURE_POSE_ANGLE_MIN, HIFACE_CAPTURE_POSE_ANGLE_MAX);
+    }
     config.mode = options.kind == FlowKind::Capture
         ? (config.capture.output != HIFACE_CAPTURE_ALIGNED_ONLY ? HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE : HIFACE_FLOW_GUIDED_CAPTURE)
         : options.kind == FlowKind::Liveness ? HIFACE_FLOW_ACTION_LIVENESS
@@ -162,7 +182,8 @@ HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* referen
         config.face_acquisition_timeout_ms = HIFACE_FLOW_DEFAULT_FACE_ACQUISITION_TIMEOUT_MS;
         config.face_lost_timeout_ms = HIFACE_FLOW_DEFAULT_FACE_LOST_TIMEOUT_MS;
         config.multiple_faces_timeout_ms = HIFACE_FLOW_DEFAULT_MULTIPLE_FACES_TIMEOUT_MS;
-        config.final_capture_timeout_ms = HIFACE_FLOW_DEFAULT_FINAL_CAPTURE_TIMEOUT_MS;
+        config.final_capture_timeout_ms = options.kind == FlowKind::Liveness
+            ? HIFACE_LIVENESS_FINAL_CAPTURE_TIMEOUT_MS : HIFACE_FLOW_DEFAULT_FINAL_CAPTURE_TIMEOUT_MS;
     }
     if (options.kind == FlowKind::Verification) {
         if (!reference) throw std::runtime_error("Verification requires a reference feature");
@@ -175,6 +196,8 @@ void Client::startSearch() {
     // 直到模型、Core 搜索均启动成功才按搜索模式处理下一帧。
     search_enabled_ = false;
     load(HIFACE_MODEL_FEATURE);
+    if (search_.quality & (HIFACE_SEARCH_QUALITY_EYE_OPEN_SCORE | HIFACE_SEARCH_QUALITY_HEAD_POSE))
+        load(HIFACE_MODEL_LANDMARKS);
     if (search_.liveness) {
         load(HIFACE_MODEL_SILENT_LIVENESS_S);
         load(HIFACE_MODEL_SILENT_LIVENESS_M);
@@ -185,22 +208,26 @@ void Client::startSearch() {
     config.threshold = search_.threshold; config.interval_ms = search_.interval_ms; config.timeout_ms = search_.timeout_ms;
     config.rgb_liveness_threshold = search_.rgb_liveness_threshold;
     config.return_frame_jpeg = search_.return_frame_jpeg;
+    config.quality = search_.quality;
     config.group = search_.group.c_str(); config.tag = search_.tag.c_str();
     check(hiface_session_search_start_v1(session_, &config), "start camera search");
     search_enabled_ = true;
 }
 void Client::configureSearch(const SearchOptions& options) {
+    if ((options.multi_face && options.quality) || (options.quality & ~HIFACE_SEARCH_QUALITY_ALL))
+        throw std::invalid_argument("Search quality requires valid single-face options");
     if (!std::isfinite(options.threshold) || options.threshold < .75f || options.threshold > .85f
         || !(options.rgb_liveness_threshold >= HIFACE_SEARCH_RGB_LIVENESS_MIN
              && options.rgb_liveness_threshold <= HIFACE_SEARCH_RGB_LIVENESS_MAX)
         || options.max_faces < 1 || options.max_faces > 5
-        || options.timeout_ms < 1000 || options.timeout_ms > 3000 || (options.multi_face && options.liveness)
+        || (options.multi_face && options.liveness)
         || options.group.size() > HIFACE_SEARCH_MAX_TEXT_BYTES || options.tag.size() > HIFACE_SEARCH_MAX_TEXT_BYTES
         || options.group.find('\0') != std::string::npos || options.tag.find('\0') != std::string::npos)
-        throw std::runtime_error("Search: threshold .75-.85, RGB liveness .80-.99, max faces 1-5, timeout 1000-3000 ms. M:N disables liveness");
+        throw std::runtime_error("Search: threshold .75-.85, RGB liveness .80-.99, max faces 1-5. M:N disables liveness");
     if (flow_active_) throw std::runtime_error("Cancel the active camera flow before changing search settings");
     auto next = options;
-    next.interval_ms = std::clamp<uint32_t>(options.interval_ms, 200, 5000);
+    next.interval_ms = std::clamp<uint32_t>(options.interval_ms, 100, 6000);
+    next.timeout_ms = std::clamp<uint32_t>(options.timeout_ms, 1000, 15000);
     if (!search_enabled_ || search_paused_) {
         search_ = std::move(next);
         return;
@@ -371,7 +398,7 @@ void Client::completeFlow(FrameUpdate& update, const std::function<bool()>& curr
     if (mode == HIFACE_FLOW_GUIDED_CAPTURE || mode == HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE) {
         if (completed.metadata.outcome != HIFACE_FLOW_OUTCOME_PASSED)
             check(HIFACE_STATUS_INTERNAL_ERROR, "unexpected capture outcome");
-        checkCaptureQuality(completed.quality(), flow_capture_.min_sharpness);
+        checkCaptureQuality(completed.metadata.capture, flow_capture_.quality);
     }
     if (media.jpeg_size) {
         completed.frameJpeg.assign(media.jpeg, media.jpeg + media.jpeg_size);
@@ -484,6 +511,9 @@ CaptureResult Client::capture(const Image& image, bool include_feature) {
 CaptureResult Client::captureImage(const Image& image, const FaceCaptureConfig& config) {
     validateImage(image);
     const auto options = captureConfig(config);
+    HiFaceCaptureResultV1 target{};
+    if (options.quality & (HIFACE_CAPTURE_QUALITY_EYE_OPEN_SCORE | HIFACE_CAPTURE_QUALITY_HEAD_POSE))
+        load(HIFACE_MODEL_LANDMARKS);
     CaptureResult result;
     if (config.output != FaceCaptureOutput::ALIGNED_ONLY) {
         load(HIFACE_MODEL_FEATURE);
@@ -493,10 +523,15 @@ CaptureResult Client::captureImage(const Image& image, const FaceCaptureConfig& 
         result.preview = {HIFACE_ALIGNED_PREVIEW_SIDE, HIFACE_ALIGNED_PREVIEW_SIDE,
                           std::vector<uint8_t>(HIFACE_ALIGNED_PREVIEW_RGBA_BYTES)};
     check(hiface_session_capture_image_v1(session_, image.rgba.data(), image.rgba.size(), image.width,
-        image.height, &options, &result.quality, result.feature ? result.feature->data() : nullptr,
+        image.height, &options, &target, result.feature ? result.feature->data() : nullptr,
         result.feature ? result.feature->size() : 0, result.preview.rgba.empty() ? nullptr : result.preview.rgba.data(),
         result.preview.rgba.size()), "capture image");
-    checkCaptureQuality(result.quality, options.min_sharpness);
+    checkCaptureQuality(target, options.quality);
+    result.x = target.x;
+    result.y = target.y;
+    result.width = target.width;
+    result.height = target.height;
+    if (options.quality) result.quality = target.quality;
     if (result.feature) result.text = encodeFeature(*result.feature);
     return result;
 }

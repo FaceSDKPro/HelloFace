@@ -10,31 +10,53 @@ final class CameraPreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     private var previewObservation: NSKeyValueObservation?
-    private var orientation: AVCaptureVideoOrientation = .portrait
-    private var mirrored = false
+    private var rotationMonitor: PreviewRotationMonitor?
+    private weak var model: CameraDemoModel?
 
-    func attach(_ session: AVCaptureSession) {
-        previewLayer.session = session
+    func attach(_ model: CameraDemoModel) {
+        self.model = model
+        model.previewView = self
+        previewLayer.session = model.pipeline.captureSession
         // Camera startup and lens switches can create a connection after the SwiftUI update.
         //
         // 相机启动和切换镜头时，新的预览连接可能晚于 SwiftUI 更新才就绪。
         previewObservation = previewLayer.observe(\.isPreviewing, options: [.new]) { [weak self] _, change in
             guard change.newValue == true else { return }
-            Task { @MainActor [weak self] in self?.applyConnectionSettings() }
+            Task { @MainActor [weak self] in self?.model?.refreshVideoRotation() }
         }
     }
 
-    func update(orientation: AVCaptureVideoOrientation, mirrored: Bool) {
-        self.orientation = orientation
-        self.mirrored = mirrored
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        rotationMonitor = nil
+        guard window != nil else { return }
+        Task { @MainActor [weak self] in self?.model?.refreshVideoRotation() }
+    }
+
+    func stopObserving() {
+        previewObservation = nil
+        rotationMonitor = nil
+        if model?.previewView === self { model?.previewView = nil }
+        model = nil
+    }
+
+    @discardableResult
+    func update(orientation: AVCaptureVideoOrientation, mirrored: Bool) -> CameraVideoRotation? {
         #if DEBUG
         if isAccessibilityElement { accessibilityValue = String(orientation.rawValue) }
         #endif
-        applyConnectionSettings()
-    }
-
-    private func applyConnectionSettings() {
-        previewLayer.connection?.configureVideo(orientation: orientation, mirrored: mirrored)
+        guard window != nil, let connection = previewLayer.connection else { return nil }
+        if #available(iOS 17.0, *) {
+            guard let input = connection.cameraInput else { return nil }
+            if rotationMonitor?.input !== input {
+                rotationMonitor = PreviewRotationMonitor(input: input, layer: previewLayer) { [weak self] in
+                    self?.model?.refreshVideoRotation()
+                }
+            }
+        }
+        let rotation = rotationMonitor?.read()
+        connection.configureVideo(orientation: orientation, rotation: rotation, mirrored: mirrored)
+        return rotation
     }
 }
 
@@ -44,17 +66,17 @@ final class CameraPreviewView: UIView {
 /// 将既有采集会话连接到预览层并应用显示镜像的 SwiftUI 桥接；不提交 SDK 分析帧。
 @MainActor
 struct CameraPreview: UIViewRepresentable {
-    private let pipeline: CameraPipeline
+    private let model: CameraDemoModel
     private let mirrored: Bool
     private let orientation: AVCaptureVideoOrientation
 
     init(_ model: CameraDemoModel) {
-        pipeline = model.pipeline
+        self.model = model
         mirrored = model.previewMirrored
         orientation = model.videoOrientation
     }
 
-    func makeCoordinator() -> CameraPipeline { pipeline }
+    func makeCoordinator() -> CameraPipeline { model.pipeline }
 
     func makeUIView(context: Context) -> CameraPreviewView {
         let view = CameraPreviewView()
@@ -72,7 +94,7 @@ struct CameraPreview: UIViewRepresentable {
             view.accessibilityIdentifier = "camera.preview"
         }
         #endif
-        view.attach(pipeline.captureSession)
+        view.attach(model)
         view.previewLayer.videoGravity = .resizeAspect
         return view
     }
@@ -82,6 +104,7 @@ struct CameraPreview: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: CameraPreviewView, coordinator: CameraPipeline) {
+        view.stopObserving()
         // Detaching during stopRunning() can block the main thread after the home screen appears.
         //
         // 等相机队列完成停机后再解绑预览，避免首页已显示却无法响应点击。

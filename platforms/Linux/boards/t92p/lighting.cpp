@@ -73,7 +73,6 @@ struct CameraLighting::Board {
         constexpr int white_duty_ns = 1'000'000 * white_duty_percent / 100;
         if (active && writeValue(duty, white_duty_ns) && writeValue(enable, 1)) {
             state.applied(true);
-            std::fprintf(stderr, "[Lighting] white=%d%%\n", white_duty_percent);
             return true;
         }
         const bool disabled = writeValue(enable, 0);
@@ -83,7 +82,6 @@ struct CameraLighting::Board {
                 std::fprintf(stderr, "[Lighting] white PWM write failed\n");
         } else {
             state.applied(false);
-            std::fprintf(stderr, "[Lighting] white=0%%\n");
         }
         return state.isApplied(active);
     }
@@ -130,7 +128,6 @@ bool InfraredLighting::Board::setActive(bool active, bool shutdown) noexcept {
     if (!state.shouldWrite(active, shutdown)) return state.isApplied(active);
     if (writeValue(value_path, active ? 1 : 0)) {
         state.applied(active);
-        std::fprintf(stderr, "[Lighting] infrared=%s\n", active ? "on" : "off");
         return true;
     }
     const int error = errno;

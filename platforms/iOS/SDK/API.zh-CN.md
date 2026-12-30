@@ -1,6 +1,6 @@
 [English](API.md) | **简体中文**
 
-# HiFace iOS 0.8.70 SDK API 指南
+# HiFace iOS 0.8.80 SDK API 指南
 
 ## 快速开始
 
@@ -84,11 +84,36 @@ struct ContentView: View {
 
 `minSharpness` 指定录入人脸所需的最低清晰度分数。**当人脸清晰度分数低于设定值时，SDK 会过滤该照片，不予录入。** 分数等于或高于设定值时，通过清晰度检查。
 
-默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时仅关闭清晰度检测，其他录入条件不变。
+默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时关闭清晰度过滤，其他录入条件不变。
 
 自定义阈值示例为 `try FaceCaptureConfig(output: .both, minSharpness: 2.5)`。
 
-录入结果的 `quality` 包含目标框、检测置信度、实际阈值和清晰度分数。检测置信度和清晰度是两个独立指标。清晰度分数可以超过 `6`。关闭清晰度检测时，分数为空。`.featureOnly` 同样默认检查清晰度。
+`maxPoseAngle` 仅用于相机引导录入。默认值为 `18`，俯仰、左右转头、歪头三个角度都须在 ±18° 内，包含边界。传入有限数，单位为度。小于 15 按 15 处理，大于 30 按 30 处理，区间内保留小数。传 `0` 会采用 ±15°。单张图片和批量导入忽略该参数。
+
+以下配置允许三轴分别偏转至 ±20.5°。
+
+```swift
+let quality = FaceCaptureQualityConfig(detectionConfidence: true, eyeOpenScore: true,
+    headPose: true, sharpness: true, brightness: true)
+let config = try FaceCaptureConfig(maxPoseAngle: 20.5, quality: quality)
+sdk.startCameraCapture(config: config, callbacks: callbacks)
+```
+
+**录入和 1:N 搜索的质量字段**
+
+从录入结果的 `x`、`y`、`width`、`height` 读取目标框。`FaceCaptureResult.quality` 和相机录入的 `FaceFlowResult.quality` 都返回 `FaceCaptureQuality`，`FaceSearchFace.quality` 返回 `FaceSearchQuality`。
+
+| 配置开关 | 在质量对象上读取 | 含义和范围 |
+|---|---|---|
+| `detectionConfidence` | `detectionConfidence` | 人脸检测置信度，0–1。与身份相似度、活体分数相互独立。 |
+| `eyeOpenScore` | `eyeOpenScore?.left` / `eyeOpenScore?.right` | 按本人左右眼分别计分，各 0–1，越高表示睁得越充分。 |
+| `headPose` | `headPose?.pitch` / `headPose?.yaw` / `headPose?.roll` | 采样帧的俯仰、偏航和翻滚角，单位为度。 |
+| `sharpness` | `sharpness` | 越高越清晰，分数可超过 6。 |
+| `brightness` | `brightness` | 人脸中心区域平均亮度，整数 0–255。 |
+
+五项默认全关，此时质量对象为 `nil`。单项未请求或无法测量时，该项为 `nil`。左右眼独立判断，实际 0 分仍为 0。
+
+`minSharpness = 2` 时，即使关闭 `sharpness`，分数低于 2 仍会被过滤。设为 0 并开启 `sharpness` 可只取分数。关闭 `headPose` 后相机仍按 `maxPoseAngle` 检查平滑角度，开启时返回抓拍帧实测角度。照片和仅取特征的录入也支持这五项。
 
 评分会降低噪声和运动拖影对清晰度判断的干扰。评分过程不会改变头像或用于提取特征的图像。建议先用默认值 2，在目标设备上用清晰、失焦、运动模糊和暗光样本验证后再调整。
 
@@ -214,19 +239,53 @@ try await database.updateMetadata(faceID: "face-001", extra: "staff-001")
 | `mode` | `.singleFace` / `.multiFace`，默认 `.singleFace` | 单人模式只处理最大人脸；多人模式按 `maxFacesPerFrame` 限制处理人数。 |
 | `needsLiveness` | `true` / `false`；单人默认 `true`，多人默认 `false` | 是否开启 RGB 静默活体；多人模式不能设为 `true`。 |
 | `rgbLivenessThreshold` | 0.80–0.99，默认 0.88 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
-| `returnFrameJPEG` | 默认 `false` | 设为 `true` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
+| `returnFrameJPEG` | 默认 `false` | 设为 `true` 时才请求本轮结果帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
+| `quality` | 默认 `nil` | 仅 1:N 可选。M:N 设置质量项会报参数错误。 |
 | `threshold` | 0.75–0.85（含端点），默认 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
-| `searchIntervalMilliseconds` | 200–5,000 ms，默认 200 ms | 仅匹配成功后等待，期间继续检测人脸。低于 200（含 0）按 200 处理，高于 5,000 按 5,000 处理。 |
-| `searchTimeoutMilliseconds` | 1,000–3,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。 |
+| `searchIntervalMilliseconds` | 100–6,000 ms，默认 100 ms | 仅匹配成功后等待，期间继续检测人脸。低于 100（含 0）按 100 处理，高于 6,000 按 6,000 处理。 |
+| `searchTimeoutMilliseconds` | 1,000–15,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。低于 1,000（含 0）按 1,000 处理，高于 15,000 按 15,000 处理。 |
 | `maxFacesPerFrame` | 1–5，默认 3 | 多人模式处理上限。单人模式仅处理最大脸。 |
+
+**单人搜索质量**
+
+仅 1:N 可传入 `quality`。M:N 必须省略该配置，即使五项都关闭。字段和单位见录入部分的质量表。仅对已评分帧和有脸的本轮结果按需测量。纯检测预览和成功间隔内不测量。返回质量无需开启 JPEG，也不影响匹配和活体阈值。
+
+睁眼分数根据眼部几何比例估算。左右眼和头姿在同一帧共用一次模型推理，两项都关闭时跳过该模型。
+
+```swift
+let config = try FaceSearchSessionConfiguration(
+    mode: .singleFace, quality: FaceSearchQualityConfiguration(
+        detectionConfidence: true, eyeOpenScore: true, headPose: true,
+        sharpness: true, brightness: true))
+```
+
+未开启质量时 `face.quality` 返回 `nil`。单项未请求或无法测量时对应值为 `nil`，左右眼可独立缺测。
+
+在 `onResult` 中从 `FaceSearchResult` 读取左右眼。只使用结果帧的数据，避免混入最新 `onFrame` 的测量值。
+
+```swift
+let eyes = result.frame.faces.first?.quality?.eyeOpenScore
+let left = eyes?.left
+let right = eyes?.right
+```
+
+**超时返回哪一帧**
+
+人脸库中有候选记录且不在成功间隔内时，从首次选中人脸开始计时。等待人脸出现不占用时限，未匹配重试不重新计时。轮内检测到整帧无人脸时，本轮直接结束。
+
+`.timeout` 优先保留截止前完成的有效匹配。没有达标项时，返回本轮最高有效相似度所在的整帧。同分取较新帧，没有有效分数时返回超时当帧。多人模式保留同一帧的所有选中人脸。结果可能早于当前预览，请按 `frame.frameID` 关联人脸框、分数和可选 JPEG。
+
+有效相似度要求在截止前完成查库，启用活体时还须通过同帧活体检查。实测 0 分也参与比较。
+
+例如阈值为 0.80，本轮只有 0.76 和 0.71 两个有效分数，超时返回 0.76 所在帧，身份 ID 为空。若请求了质量，测量值也来自该帧。
 
 **如何判断一次新的匹配**
 
-只有本轮返回 `.matchFound` 时才开始成功间隔。多人搜索还要逐脸检查 `thresholdPassed`，不能把同一帧里的其他人都视为已匹配。
+先检查本轮结束原因。只有 `.matchFound` 和 `.timeout` 可能包含有效匹配。再逐脸检查 `thresholdPassed`，仅使用达标人脸的身份。只有 `.matchFound` 会启动成功间隔。
 
 例如将 `searchIntervalMilliseconds` 设为 `5000`。命中后继续送帧，间隔内仍检测人脸。收到 `.successInterval` 时，本帧没有新的查库结果，请勿重复签到或放行。间隔结束后，SDK 在下一张符合条件的帧上重新搜索。
 
-`startCameraSearch` 立即返回会话，准备期间继续送入新帧。`pause()` 保留相机流程占用，切换采集或验证前先 `close()`；`resume()` 恢复，`update(configuration:)` 替换配置并作废旧结果。`onFrame` 只更新显示，业务读取 `onResult`；技术错误会暂停会话，修复后可 `resume()`，已关闭会话不能复用。
+`startCameraSearch` 立即返回会话，准备期间继续送帧。`update(configuration:)` 替换配置并作废旧结果。`onFrame` 用于显示，业务读取 `onResult`。运行中的技术错误会暂停搜索，修复后可用 `resume()` 恢复。
 
 开启活体后，人脸框宽或高超过旋转后画面对应边长的 70% 时提示后退，等待新帧。关闭活体的 1:N 和 M:N 搜索沿用原尺寸规则。
 
@@ -236,6 +295,10 @@ Demo 用最新检测坐标画框。成功间隔内，若相邻检测相隔不超
 
 人脸特征应原样保存。更换为不兼容的模型时，从原照片重新提取并导入。应用负责取得用户同意，以及保护和删除照片和特征。
 
+**打卡后切换流程**
+
+`onResult` 只表示本轮搜索结束，`pause()` 仍占用相机流程。同一 SDK 实例切换到相机录入、独立活体或 1:1 验证前，先停止送帧并调用 `faceSearchSession.close()`，否则新请求会报 `.busy`（1401）。新流程结束或取消后，用 `startCameraSearch` 新建会话。
+
 ## 错误处理与资源释放
 
 静态图和实时接口返回 Swift `Result`，配置初始化和人脸库接口可能抛错。按 `HiFaceError.code` 处理。相机回调在 `MainActor` 交付。功能页复用同一个 SDK，用完调用 `close()`。
@@ -243,7 +306,7 @@ Demo 用最新检测坐标画框。成功间隔内，若相邻检测相隔不超
 | 情况 | 处理方式 |
 |---|---|
 | `.notReady` | 模型初始化、运行时正忙或相机跳帧时，丢弃当前帧，继续送入最新帧。 |
-| `.busy` | 等静态任务完成，或先结束当前相机流程。 |
+| `.busy` (1401) | 静态任务繁忙时等任务完成。相机流程冲突时，对搜索会话调用 `close()`，对未完成的单次请求调用 `cancel()`。 |
 | `.invalidArgument` | 检查参数、帧格式与缓冲区。 |
 | `.deviceClockInvalid` (1608) | 核对并校准设备时间。 |
 | `.closed` | 停止向此实例继续提交任务。 |
@@ -251,7 +314,7 @@ Demo 用最新检测坐标画框。成功间隔内，若相邻检测相隔不超
 | `.databaseError` | 检查人脸库路径、权限及存储状态；保留原数据，避免自动删库。 |
 | `.internalError` | 停止本次请求，记录 SDK 版本及错误码并联系支持。 |
 
-采集、活体、验证和连续搜索共用一个相机流程槽。切换功能或退出页面时，先停止送帧，再取消请求或关闭搜索，然后关闭 SDK。`onError` 用于技术失败，业务结果读取对应结论。
+同一 SDK 实例一次只能运行一个相机流程。切换时无需关闭 SDK。相机和预览由应用管理。`onError` 用于技术失败，业务结果读取对应结论。
 
 相机输入须在同步送帧调用返回前保持有效。静态图任务在 `await` 返回前保留输入。结果图片可能为空，不代表失败或通过。
 

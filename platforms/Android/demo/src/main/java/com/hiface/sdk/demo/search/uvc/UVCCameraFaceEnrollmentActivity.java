@@ -269,7 +269,7 @@ public final class UVCCameraFaceEnrollmentActivity extends AppCompatActivity {
         show(R.string.uvc_enroll_opening, false);
         try {
             // Score the final frame once. Save the aligned face and its feature only after confirmation.
-            captureRequest = sdk.capture().startCameraCapture(FaceCaptureConfig.enrollment(), captureListener(epoch));
+            captureRequest = sdk.capture().startCameraCapture(FaceCaptureConfig.builder().build(), captureListener(epoch));
             Surface surface = surfaces.open(preview);
             manager = new UvcCameraManager(this, cameraListener(epoch));
             actualConfig = settings.streamConfig();

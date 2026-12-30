@@ -76,6 +76,7 @@ public final class FaceCaptureOverlayView extends View {
     private static final float STATUS_TEXT_GAP_DP = 12f;
     private static final float STATUS_TEXT_HORIZONTAL_MARGIN_DP = 24f;
     private static final float STATUS_TEXT_SIZE_SP = 19f;
+    private static final float FLOW_PROMPT_SIZE_SP = 22f;
 
     /**
      * Background mask formed by subtracting the transparent circle from the fullscreen rectangle.
@@ -109,11 +110,12 @@ public final class FaceCaptureOverlayView extends View {
     private float countdownProgress = 1f;
     private String statusText = "";
     /**
-     * Text already ellipsized to available width, avoiding string allocation on every countdown frame.
+     * Text fitted to the available width before drawing the countdown frames.
      *
-     * 已按可用宽度省略的绘制文字，避免倒计时每帧重新分配字符串。
+     * 提前按可用宽度排版，避免倒计时每帧重新计算。
      */
     private String displayedStatusText = "";
+    private float emphasizedTextSizePx;
     private float statusTextBaseline;
     @Nullable
     private ValueAnimator countdownAnimator;
@@ -148,6 +150,16 @@ public final class FaceCaptureOverlayView extends View {
         statusTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
 
         setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    /** Give 1:1 verification and liveness prompts extra weight, including on fallback fonts. */
+    @MainThread
+    public void emphasizeStatusText() {
+        emphasizedTextSizePx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, FLOW_PROMPT_SIZE_SP, getResources().getDisplayMetrics());
+        statusTextPaint.setFakeBoldText(true);
+        updateStatusTextLayout();
+        invalidate();
     }
 
     /**
@@ -360,11 +372,21 @@ public final class FaceCaptureOverlayView extends View {
         }
         float horizontalMargin = STATUS_TEXT_HORIZONTAL_MARGIN_DP * density;
         float availableWidth = Math.max(0f, getWidth() - horizontalMargin * 2f);
-        displayedStatusText = TextUtils.ellipsize(
-                statusText,
-                statusTextPaint,
-                availableWidth,
-                TextUtils.TruncateAt.END).toString();
+        if (emphasizedTextSizePx > 0f && availableWidth > 0f) {
+            // Fit long prompts on narrow screens and restore the full size for the next action.
+            statusTextPaint.setTextSize(emphasizedTextSizePx);
+            float width = statusTextPaint.measureText(statusText);
+            if (width > availableWidth) {
+                statusTextPaint.setTextSize(emphasizedTextSizePx * availableWidth / width);
+            }
+            displayedStatusText = statusText;
+        } else {
+            displayedStatusText = TextUtils.ellipsize(
+                    statusText,
+                    statusTextPaint,
+                    availableWidth,
+                    TextUtils.TruncateAt.END).toString();
+        }
 
         float ringOuterTop = ringBounds.top - Math.max(
                 trackPaint.getStrokeWidth(),

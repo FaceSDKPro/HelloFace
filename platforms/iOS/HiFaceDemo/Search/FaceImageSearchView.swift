@@ -17,11 +17,7 @@ private struct ImageSearchFace: Identifiable {
     let matched: Bool
 }
 
-/// Own one SDK and the current offline image-search task. Detect/extract all faces, search through a
-/// separately opened database, and publish only results matching the current photo version; each database
-/// connection is closed on success or error.
-///
-/// 持有一份 SDK 与当前离线图片搜索任务；检测/提取全部人脸，经独立数据库连接搜索，仅发布匹配当前图片版本的结果，连接在成功或异常时均关闭。
+/// Keep one gallery per screen. Only the latest selection may publish matches.
 @MainActor
 private final class ImageSearchModel: ObservableObject {
     @Published private(set) var preview: CGImage?
@@ -35,6 +31,31 @@ private final class ImageSearchModel: ObservableObject {
     //
     // 换图和离开页面时递增，异步模型/数据库结果必须属于当前这一轮。
     private var version = 0
+    private var gallery: Task<FaceSearchDatabase, Error>?
+
+    // Share one in-flight open across selections. The picker calls this only for a selected asset.
+    func prepareGallery() {
+        guard gallery == nil else { return }
+        gallery = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let database = try HiFaceSDK.openSearchDatabase()
+            do {
+                try Task.checkCancellation()
+                try await database.warmUp()
+                return database
+            } catch {
+                await database.close()
+                throw error
+            }
+        }
+    }
+
+    func releaseGallery() {
+        guard let pending = gallery else { return }
+        gallery = nil
+        pending.cancel()
+        Task { if let database = try? await pending.value { await database.close() } }
+    }
 
     /// Cancel the previous photo request, replace the source preview, and collect per-face matches/errors.
     /// Check cancellation and photo version around asynchronous boundaries so a replaced image cannot
@@ -45,6 +66,7 @@ private final class ImageSearchModel: ObservableObject {
         task?.cancel()
         version += 1
         let token = version
+        prepareGallery()
         preview = image.makeCGImage()
         faces = []
         processing = true
@@ -63,39 +85,34 @@ private final class ImageSearchModel: ObservableObject {
                     status = DemoL10n.text("未检测到人脸，请更换清晰图片")
                     return
                 }
-                let database = try await Task.detached { try HiFaceSDK.openSearchDatabase() }.value
+                guard let gallery else { return }
+                let database = try await gallery.value
+                try Task.checkCancellation()
                 var output: [ImageSearchFace] = []
-                let count: UInt64
-                do {
-                    count = try await database.count()
-                    for (index, face) in captures.enumerated() {
-                        try Task.checkCancellation()
-                        var label: String
-                        var matched = false
-                        var crop: CGImage?
-                        switch face.capture {
-                        case .failure(let error):
-                            label = error.code == .imageFaceTooSmall
-                                ? DemoL10n.text("人脸太小") : DemoErrorPresentation.message(for: error)
-                        case .success(let capture):
-                            crop = capture.alignedFace?.makeCGImage()
-                            do {
-                                // The default query returns the best match in the entire library if its score is at least 0.80.
-                                //
-                                // 照片查询默认搜索全库，只返回相似度达到 0.80 的最佳匹配。
-                                if count > 0, let feature = capture.feature, let match = try await database.search(feature: feature).first {
-                                    label = match.entry.faceID + "," + String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), match.score)
-                                    matched = true
-                                } else { label = DemoL10n.text("未匹配") }
-                            } catch let error as HiFaceError { label = DemoErrorPresentation.message(for: error) }
-                        }
-                        output.append(ImageSearchFace(id: index, bounds: face.bounds,
-                                                      crop: crop, label: label, matched: matched))
+                let count = try await database.count()
+                for (index, face) in captures.enumerated() {
+                    try Task.checkCancellation()
+                    var label: String
+                    var matched = false
+                    var crop: CGImage?
+                    switch face.capture {
+                    case .failure(let error):
+                        label = error.code == .imageFaceTooSmall
+                            ? DemoL10n.text("人脸太小") : DemoErrorPresentation.message(for: error)
+                    case .success(let capture):
+                        crop = capture.alignedFace?.makeCGImage()
+                        do {
+                            // The default query returns the best match in the entire library if its score is at least 0.80.
+                            //
+                            // 照片查询默认搜索全库，只返回相似度达到 0.80 的最佳匹配。
+                            if count > 0, let feature = capture.feature, let match = try await database.search(feature: feature).first {
+                                label = match.entry.faceID + "," + String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), match.score)
+                                matched = true
+                            } else { label = DemoL10n.text("未匹配") }
+                        } catch let error as HiFaceError { label = DemoErrorPresentation.message(for: error) }
                     }
-                    await database.close()
-                } catch {
-                    await database.close()
-                    throw error
+                    output.append(ImageSearchFace(id: index, bounds: face.bounds,
+                                                  crop: crop, label: label, matched: matched))
                 }
                 guard !Task.isCancelled, token == version else { return }
                 faces = output
@@ -105,6 +122,7 @@ private final class ImageSearchModel: ObservableObject {
                 if count == 0 { status += "\n" + DemoL10n.text("人脸库为空，请先到人脸库录入") }
             } catch {
                 guard !Task.isCancelled, token == version else { return }
+                releaseGallery()
                 processing = false
                 status = DemoErrorPresentation.message(for: error)
             }
@@ -124,12 +142,13 @@ private final class ImageSearchModel: ObservableObject {
     /// 离页或选图失败时先取消任务并推进图片版本；可保留已完成的展示数据，但旧任务不能再更新当前版本。
     func stop() {
         task?.cancel(); task = nil; version += 1
+        releaseGallery()
         if processing {
             processing = false
             status = DemoL10n.text("选择一张包含人脸的图片")
         }
     }
-    deinit { sdk.close() }
+    deinit { gallery?.cancel(); sdk.close() }
 }
 
 /// Offline image-search screen composing source overlays, selectable thumbnails, and its page-owned
@@ -184,7 +203,8 @@ struct FaceImageSearchView: View {
         .environment(\.colorScheme, .light).preferredColorScheme(.light)
         .navigationBarHidden(true)
         .sheet(isPresented: $picking) {
-            FacePhotoPicker(maximumPixelSize: FacePhotoPicker.imageSearchMaximumPixelSize) { result in
+            FacePhotoPicker(maximumPixelSize: FacePhotoPicker.imageSearchMaximumPixelSize,
+                            onDecodeStarted: model.prepareGallery) { result in
                 picking = false
                 switch result {
                 case .success(let image): selected = nil; model.load(image)
@@ -192,6 +212,9 @@ struct FaceImageSearchView: View {
                 case nil: break
                 }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            if !model.processing { model.releaseGallery() }
         }
         .onDisappear(perform: model.stop)
     }

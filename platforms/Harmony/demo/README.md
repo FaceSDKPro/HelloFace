@@ -23,7 +23,9 @@ In [FaceLivenessFlow](src/main/ets/liveness/FaceLivenessFlow.ets) and [FaceVerif
 
 The Demo uses the SDK default of 0.88. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
 
-To try 1:1 with passive liveness alone, turn off action liveness and keep passive liveness on. The three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
+The final stage of 1:1 verification lasts up to four seconds by default. Pitch, yaw and roll must each be within ±25° (inclusive) for all seven passive liveness samples. During identity-only comparison, these limits guide prompts only.
+
+The timer starts when the last action is complete. If you disable both action and passive liveness, it starts when the camera locks onto a face. If you disable actions and keep passive liveness on, the timer starts when the face first meets the size, landmark and pose requirements. In this mode, a steady frontal face allows the first sample at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 
 ## 1:1 reference enrollment
 

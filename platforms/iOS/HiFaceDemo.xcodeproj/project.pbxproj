@@ -27,6 +27,7 @@
 		B20000000000000000000005 /* CameraDemoModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* CameraDemoModel.swift */; };
 		100000000000000000000004 /* CameraPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000004 /* CameraPipeline.swift */; };
 		100000000000000000000005 /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000005 /* CameraPreview.swift */; };
+		BB7DA4D90B6540B681B63A42 /* CameraVideoRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB7DA4D90B6540B681B63A41 /* CameraVideoRotation.swift */; };
 		10000000000000000000000C /* CameraResolutionPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000D /* CameraResolutionPolicy.swift */; };
 		100000000000000000000008 /* CameraSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000009 /* CameraSettings.swift */; };
 		B2000000000000000000000A /* FaceCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A /* FaceCaptureView.swift */; };
@@ -95,6 +96,7 @@
 		B10000000000000000000005 /* CameraDemoModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraDemoModel.swift; sourceTree = "<group>"; };
 		200000000000000000000004 /* CameraPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPipeline.swift; sourceTree = "<group>"; };
 		200000000000000000000005 /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreview.swift; sourceTree = "<group>"; };
+		BB7DA4D90B6540B681B63A41 /* CameraVideoRotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraVideoRotation.swift; sourceTree = "<group>"; };
 		20000000000000000000000D /* CameraResolutionPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraResolutionPolicy.swift; sourceTree = "<group>"; };
 		200000000000000000000009 /* CameraSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSettings.swift; sourceTree = "<group>"; };
 		B1000000000000000000000A /* FaceCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceCaptureView.swift; sourceTree = "<group>"; };
@@ -230,6 +232,7 @@
 				B10000000000000000000005 /* CameraDemoModel.swift */,
 				200000000000000000000004 /* CameraPipeline.swift */,
 				200000000000000000000005 /* CameraPreview.swift */,
+				BB7DA4D90B6540B681B63A41 /* CameraVideoRotation.swift */,
 				20000000000000000000000D /* CameraResolutionPolicy.swift */,
 				200000000000000000000009 /* CameraSettings.swift */,
 			);
@@ -504,6 +507,7 @@
 				B20000000000000000000005 /* CameraDemoModel.swift in Sources */,
 				100000000000000000000004 /* CameraPipeline.swift in Sources */,
 				100000000000000000000005 /* CameraPreview.swift in Sources */,
+				BB7DA4D90B6540B681B63A42 /* CameraVideoRotation.swift in Sources */,
 				10000000000000000000000C /* CameraResolutionPolicy.swift in Sources */,
 				100000000000000000000008 /* CameraSettings.swift in Sources */,
 				B2000000000000000000000A /* FaceCaptureView.swift in Sources */,
@@ -624,14 +628,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 37;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = HiFaceDemo/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.8.70;
+				MARKETING_VERSION = 0.8.80;
 				PRODUCT_BUNDLE_IDENTIFIER = com.hiface.sdk.public;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -646,7 +650,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 37;
+				CURRENT_PROJECT_VERSION = 40;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEPLOYMENT_POSTPROCESSING = YES;
 				DEVELOPMENT_TEAM = "";
@@ -655,7 +659,7 @@
 				INFOPLIST_FILE = HiFaceDemo/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.8.70;
+				MARKETING_VERSION = 0.8.80;
 				PRODUCT_BUNDLE_IDENTIFIER = com.hiface.sdk.public;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

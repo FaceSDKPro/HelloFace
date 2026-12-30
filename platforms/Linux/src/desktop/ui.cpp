@@ -1746,7 +1746,7 @@ void DemoUi::detectionSettings(const ViewState& s, Rect b) {
     settingsFooter(footer, s, "", selected != defaults.detection_faces || contours != defaults.detailed);
 }
 const char* DemoUi::matchIntervalHint() {
-    return chineseLabels() ? u8"范围200-5000毫秒，默认200毫秒。" : "200–5000 ms, default 200 ms.";
+    return chineseLabels() ? u8"范围100-6000毫秒，默认100毫秒。" : "100–6000 ms, default 100 ms.";
 }
 void DemoUi::searchSettings(const ViewState& s, Rect b) {
     const bool multi = values_["setting:search_multi"] == "1";
@@ -1776,7 +1776,7 @@ void DemoUi::searchSettings(const ViewState& s, Rect b) {
         {"rgb_liveness_threshold", "RGB liveness threshold", "0.80 to 0.99. Default 0.88.",
          {matching.x + inset, matching.y + 147, field_width, field_height}},
         {"search_interval", "Match interval (ms)", "", {timing.x + inset, timing.y + 47, time_width, field_height}},
-        {"search_timeout", "Round timeout", "1000 to 3000 ms",
+        {"search_timeout", "Round timeout", "1000 to 15000 ms",
          {timing.x + inset + (split_timing ? 0 : half + 12), timing.y + (split_timing ? 127 : 47), time_width, field_height}},
     };
     settings_viewport_ = {left, top, width, std::max(1, footer.y - top - 12)};

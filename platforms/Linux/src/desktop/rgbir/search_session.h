@@ -24,6 +24,9 @@ struct Sample {
     bool ir_only_face = false;
     // Owned scene copy survives destruction of the SDK's temporary search batch.
     std::shared_ptr<const SearchFrameImage> frame_image;
+    // Only populated for a timeout that selected an earlier RGB/IR pair.
+    std::shared_ptr<const Sample> preview;
+    const Sample& live() const { return preview ? *preview : *this; }
 };
 
 // One worker's SDK paired-search session borrowing the caller's database. Keep that database alive

@@ -67,6 +67,8 @@ final class CameraDemoModel: ObservableObject {
     @Published var cameraResolution = DemoL10n.text("等待相机画面")
     @Published private(set) var previewFrameSize = CGSize(width: 3, height: 4)
     @Published private(set) var videoOrientation: AVCaptureVideoOrientation = .portrait
+    weak var previewView: CameraPreviewView?
+    private var previewRotation: CameraVideoRotation?
     @Published var cameraZoom = DemoL10n.text("等待倍率")
     @Published var cameraNotice: String?
     @Published var status = DemoL10n.text("正在启动…")
@@ -243,6 +245,7 @@ final class CameraDemoModel: ObservableObject {
     /// 仅在页面活动、未挂起且相机已就绪时放行业务；优先恢复保留的搜索会话，否则创建所选流程，最后开启分析送帧。
     private func cameraDidStart() {
         guard started, !suspended, !isSwitchingCamera else { return }
+        refreshVideoRotation()
         cameraReady = true
         if needsCameraSettings {
             needsCameraSettings = false
@@ -575,12 +578,22 @@ final class CameraDemoModel: ObservableObject {
         if orientation.isLandscape != (previewFrameSize.width > previewFrameSize.height) {
             previewFrameSize = CGSize(width: previewFrameSize.height, height: previewFrameSize.width)
         }
+        refreshVideoRotation(interfaceChanged: true)
+    }
+
+    /// Keep the SDK's video data output aligned with the visible preview, even with portrait lock.
+    ///
+    /// 即使界面锁定竖屏，送入 SDK 的视频帧也要与可见预览方向一致。
+    func refreshVideoRotation(interfaceChanged: Bool = false) {
+        let rotation = previewView?.update(orientation: videoOrientation, mirrored: previewMirrored)
+        guard interfaceChanged || (rotation != nil && rotation != previewRotation) else { return }
+        previewRotation = rotation
 
         // pause() invalidates pending search callbacks. Resume the same session after old-orientation frames drain.
         //
         // pause() 使待交付的搜索回调失效，旧方向的帧排空后再恢复同一会话。
         let activeSearch = phase == .running && cameraReady && !isSwitchingCamera ? searchSession : nil
-        pipeline.setVideoOrientation(video) { [weak self] in
+        pipeline.setVideoOrientation(videoOrientation, rotation: rotation) { [weak self] in
             guard let self, started, !suspended, cameraReady, !isSwitchingCamera, phase == .running else { return }
             activeSearch?.resume()
         }
@@ -600,6 +613,7 @@ final class CameraDemoModel: ObservableObject {
         let preservesLivenessRequest = mode == .liveness && phase == .running && request != nil
         let accepted = pipeline.switchCamera { [weak self] usable in
             guard let self, started else { return }
+            if usable { refreshVideoRotation() }
             isSwitchingCamera = false
             guard usable, cameraReady, phase.needsCameraFlow else { return }
             if preservesLivenessRequest, request != nil {

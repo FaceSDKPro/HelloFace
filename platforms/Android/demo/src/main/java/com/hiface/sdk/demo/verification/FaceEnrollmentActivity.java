@@ -44,7 +44,7 @@ public final class FaceEnrollmentActivity extends CameraFlowActivity {
         }
 
         // Score the final frame once. Save the aligned face and its feature only after confirmation.
-        startCameraFlowRequest(() -> hiFaceSdk.capture().startCameraCapture(FaceCaptureConfig.enrollment(), new FaceCaptureListener() {
+        startCameraFlowRequest(() -> hiFaceSdk.capture().startCameraCapture(FaceCaptureConfig.builder().build(), new FaceCaptureListener() {
             @Override
             public void onProgress(@NonNull FaceFlowProgress progress) {
                 if (isCameraFlowRunning()) {

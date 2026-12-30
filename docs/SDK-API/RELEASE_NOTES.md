@@ -1,3 +1,3 @@
-# HiFace 0.8.70
+# HiFace 0.8.80
 
-- The public APIs are unchanged from 0.8.61. Applications using 0.8.61 can upgrade without changing their SDK calls.
+- When a search reads an updated gallery, it discards previous candidates so that a timeout cannot return scores or an image from the earlier gallery.

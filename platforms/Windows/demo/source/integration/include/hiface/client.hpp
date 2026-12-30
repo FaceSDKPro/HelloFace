@@ -13,12 +13,14 @@ struct SearchOptions {
     /// 普通搜索需要特征和搜索授权。仅单人搜索可开启 liveness，开启后还需 RGB 活体授权。
     bool multi_face = false, liveness = true;
     uint32_t max_faces = 3;
-    /// 匹配成功后等待下一轮的毫秒数，低于 200 按 200 处理，高于 5000 按 5000 处理。
-    uint32_t interval_ms = 200, timeout_ms = 3000;
+    /// 匹配成功后等待下一轮的毫秒数，默认 100，低于 100 按 100 处理，高于 6000 按 6000 处理。
+    uint32_t interval_ms = 100, timeout_ms = 3000;
     float threshold = HIFACE_DEFAULT_VERIFICATION_THRESHOLD;
     std::string group, tag;
     float rgb_liveness_threshold = HIFACE_DEFAULT_SILENT_LIVENESS_THRESHOLD;
     bool return_frame_jpeg = false;
+    // 仅 1:N 可按位组合 HIFACE_SEARCH_QUALITY_*，默认关闭。结果见 faces[0].quality。
+    uint32_t quality = 0;
 };
 /// 仅取特征时不返回对齐图或场景图。仅取图时不加载特征模型。
 enum class FaceCaptureOutput : int32_t {
@@ -30,14 +32,18 @@ struct FaceCaptureConfig {
     FaceCaptureOutput output = FaceCaptureOutput::BOTH;
     /// 人脸录入的最低清晰度分数，默认为 2，须为 [0, 6] 内的有限数。阈值越高，要求越严格。
     /// 分数低于设定值时，SDK 会过滤该照片，不予录入。分数等于或高于设定值时通过清晰度检查。
-    /// 设为 0 仅关闭清晰度检测，其他录入条件不变。
+    /// 设为 0 仅关闭清晰度过滤，其他录入条件不变。
     float minSharpness = HIFACE_DEFAULT_MIN_SHARPNESS;
+    /// 仅相机引导录入。俯仰、偏航、翻滚各自允许的最大绝对角度，含边界。
+    /// 默认 18°，须为有限数，超出 [15, 30] 时取最近边界。图片录入忽略此值。
+    float maxPoseAngle = HIFACE_CAPTURE_POSE_ANGLE_DEFAULT;
+    /// 组合 HIFACE_CAPTURE_QUALITY_*，默认全关。只选择返回值，不改变阈值。
+    uint32_t quality = 0;
     static FaceCaptureConfig enrollment(FaceCaptureOutput output = FaceCaptureOutput::BOTH) {
         return {output, HIFACE_DEFAULT_MIN_SHARPNESS};
     }
 };
-/// 旋转后、未镜像的目标像素框和检测置信度。仅在 has_sharpness 为 1 时读取 sharpness。
-/// 清晰度分数已考虑噪声和方向性模糊，可以超过 6。
+/// 与 1:N 搜索共用同帧测量字段，读取每项前检查对应的 has_*。
 using FaceCaptureQuality = HiFaceCaptureQualityV1;
 enum class FlowKind { Capture, Liveness, Verification };
 struct FlowOptions {
@@ -62,7 +68,9 @@ struct DetailedFace {
     std::vector<HiFaceMeshPointV1> mesh;
 };
 struct CaptureResult {
-    FaceCaptureQuality quality{};
+    /// 录入目标框，基于旋转后、未镜像的原图像素。
+    float x = 0, y = 0, width = 0, height = 0;
+    std::optional<FaceCaptureQuality> quality;
     std::optional<Feature> feature;
     Image preview;
     std::string text;
@@ -77,8 +85,10 @@ struct ImageFaceCapture {
 };
 struct FlowResult {
     HiFaceFlowResultV1 metadata{};
-    /// 仅在引导录入成功后读取。只取特征时仍返回质量信息，preview 和 frameJpeg 为空。
-    const FaceCaptureQuality& quality() const noexcept { return metadata.capture; }
+    /// 目标框见 metadata.capture。未请求质量项时返回 nullptr。
+    const FaceCaptureQuality* quality() const noexcept {
+        return metadata.capture.quality.requested ? &metadata.capture.quality : nullptr;
+    }
     Image preview;
     std::string feature;
     // 活体/验证的可选 RGBA 显示适配；录入通过 frameJpeg 返回整图，避免再复制一份像素。
@@ -89,9 +99,10 @@ struct FlowResult {
 };
 HiFaceFlowConfigV1 flowConfig(const FlowOptions& options, const Feature* reference = nullptr);
 struct FrameUpdate {
-    // Same terminal RGB sample, quality 95, <=480 per side; empty if unavailable.
+    // A timeout can select an earlier frame. Its faces, scores and optional JPEG share frame_id.
     //
-    // 同一结束采样的 RGB 场景 JPEG，质量 95、宽高均 <=480；无图时为空，不缓存旧图。
+    // 超时可能返回本轮最高相似度的较早帧。框、分数与可选 JPEG 均对应 frame_id。
+    // JPEG 质量 95、宽高均 <=480，无图时为空。请勿将较早帧的坐标绘制到实时预览。
     uint64_t frame_id = 0;
     std::vector<uint8_t> frame_jpeg;
     uint32_t frame_width = 0, frame_height = 0;
@@ -124,14 +135,17 @@ public:
     void loadAllModels();
     void setLiveness(bool enabled);
     void configureSearch(const SearchOptions& options);
+    /// 暂停或恢复搜索。切换到单次相机流程时无需手动暂停。
     void pauseSearch(bool paused);
     void configureDetection(uint32_t max_faces, bool detailed);
     void useSearch(bool enabled);
     /// 引导录入仅在稳定保持结束后对抓拍帧评分。每次调用 process 后检查 FrameUpdate::event。
     /// 收到 HIFACE_STAGE_FACE_TOO_BLURRY 时重置界面倒计时，继续送帧，等待 SDK 重新判断稳定性。
     /// 默认没有采集超时。成功后从 FrameUpdate::result 取结果，提前退出调用 cancelFlow()。
+    /// 与 beginFlow() 一样，自动停止搜索，完成或取消后恢复已启用且未暂停的搜索。
     void startCameraCapture(const FaceCaptureConfig& config = FaceCaptureConfig::enrollment());
-    /// 启动一次采集、活体或验证，期间停止搜索。参考特征在调用内复制。
+    /// 启动一次采集、活体或验证，自动停止搜索。参考特征在调用内复制。
+    /// 完成或调用 cancelFlow() 后，已启用且未暂停的搜索自动恢复。
     void beginFlow(const FlowOptions& options);
     /// 取消当前流程。相机及其输入缓冲区仍由宿主管理。
     void cancelFlow();

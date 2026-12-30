@@ -75,8 +75,8 @@ std::vector<FormField> settingsFields(const DemoSettings& s) {
         {"search_faces", "M:N max faces (1..5)", std::to_string(s.search_faces)},
         {"rgb_liveness_threshold", "RGB liveness threshold (0.80..0.99)", number(s.rgb_liveness_threshold)},
         {"search_threshold", "Search threshold (0.75..0.85)", number(s.search_threshold)},
-        {"search_interval", "Match interval (ms)", std::to_string(std::clamp(s.search_interval, 200u, 5000u))},
-        {"search_timeout", "Search round timeout ms (1000..3000)", std::to_string(s.search_timeout)},
+        {"search_interval", "Match interval (ms)", std::to_string(std::clamp(s.search_interval, 100u, 6000u))},
+        {"search_timeout", "Search round timeout ms (1000..15000)", std::to_string(std::clamp(s.search_timeout, 1000u, 15000u))},
         {"group", "Search group (empty = all)", s.group}, {"tag", "Search tag (empty = all)", s.tag},
         {"camera_width", "Camera width (even, 2..1920)", std::to_string(s.camera_width)},
         {"camera_height", "Camera height (even, 2..1080)", std::to_string(s.camera_height)},
@@ -118,10 +118,13 @@ DemoSettings parseSettings(const std::vector<FormField>& fields) {
     s.search_faces = integer("search_faces", 1, 5); s.search_threshold = number("search_threshold", .75, .85);
     if (values.count("rgb_liveness_threshold"))
         s.rgb_liveness_threshold = number("rgb_liveness_threshold", .80, .99);
-    const double interval = number("search_interval", -INFINITY, INFINITY);
-    require(std::floor(interval) == interval, "Expected integer: search_interval");
-    s.search_interval = static_cast<uint32_t>(std::clamp(interval, 200., 5000.));
-    s.search_timeout = integer("search_timeout", 1000, 3000);
+    const auto milliseconds = [&](const char* key, double low, double high) {
+        const double value = number(key, -INFINITY, INFINITY);
+        require(std::floor(value) == value, std::string("Expected integer: ") + key);
+        return static_cast<uint32_t>(std::clamp(value, low, high));
+    };
+    s.search_interval = milliseconds("search_interval", 100, 6000);
+    s.search_timeout = milliseconds("search_timeout", 1000, 15000);
     s.group = values["group"]; s.tag = values["tag"];
     s.camera_width = integer("camera_width", 2, 1920); s.camera_height = integer("camera_height", 2, 1080);
     require(!(s.camera_width & 1), "camera_width must be even");

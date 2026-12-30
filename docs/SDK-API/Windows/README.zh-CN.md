@@ -1,6 +1,6 @@
 [English](README.md) | **简体中文**
 
-# HiFace Windows SDK · 0.8.70
+# HiFace Windows SDK · 0.8.80
 
 
 ## 快速开始
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](example.zh-CN.html) 加载内置 CPU 模型并检测空白图。成功时输出 `Built-in CPU models and blank RGBA detection passed without external model files`。示例构建会把 DLL 复制到可执行文件所在目录。
 
-在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace 0.8.70 CONFIG REQUIRED COMPONENTS C)` 并链接 `HiFace::HiFace`。先用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，通过 `hiface_windows_session_load_model_v1` 加载需要的模型，最后调用 `hiface_session_prepare_loaded_models_v1`。部署时把 `bin/` 的 x64 DLL 放到程序旁，并部署应用所需的 CRT。
+在自己的项目中，将 `CMAKE_PREFIX_PATH` 指向 SDK 目录，调用 `find_package(HiFace 0.8.80 CONFIG REQUIRED COMPONENTS C)` 并链接 `HiFace::HiFace`。先用 `hiface_runtime_configure_v1` 配置运行时，再用 `hiface_session_create_v1` 创建会话，通过 `hiface_windows_session_load_model_v1` 加载需要的模型，最后调用 `hiface_session_prepare_loaded_models_v1`。部署时把 `bin/` 的 x64 DLL 放到程序旁，并部署应用所需的 CRT。
 
 ## API 参考
 
@@ -60,18 +60,29 @@ cmake --build build --config Release --target hiface_model_consumer
 ```c
 HiFaceCaptureConfigV1 config = HIFACE_CAPTURE_ENROLLMENT_INIT;
 config.output = HIFACE_CAPTURE_FEATURE_ONLY;
-HiFaceCaptureQualityV1 quality = {0};
+config.quality = HIFACE_CAPTURE_QUALITY_SHARPNESS | HIFACE_CAPTURE_QUALITY_BRIGHTNESS;
+HiFaceCaptureResultV1 target = {0};
 float feature[HIFACE_FACE_FEATURE_DIMENSION];
 HiFaceStatus status = hiface_session_capture_image_v1(
-    session, rgba, rgba_size, width, height, &config, &quality,
+    session, rgba, rgba_size, width, height, &config, &target,
     feature, HIFACE_FACE_FEATURE_DIMENSION, NULL, 0);
 ```
 
 `min_sharpness` 指定录入人脸所需的最低清晰度分数。**当人脸清晰度分数低于设定值时，SDK 会过滤该照片，不予录入。** 分数等于或高于设定值时，通过清晰度检查。
 
-默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时仅关闭清晰度检测，其他录入条件不变。仅提取特征时也应用相同的阈值。
+默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时关闭清晰度过滤，其他录入条件不变。仅提取特征时也应用相同的阈值。
 
-`quality` 包含框坐标、检测置信度和实际阈值。检测置信度和清晰度是两个独立指标。仅在 `has_sharpness` 为 1 时读取 `sharpness`，分数可以超过 `6`。
+在 `target.x/y/width/height` 读取目标框，在 `target.quality` 读取测量值。相机将选项写入 `flow.capture.quality`，从 `HiFaceFlowResultV1.capture` 读取同一结构。默认全部关闭，`quality.requested` 为 0。使用 `HIFACE_CAPTURE_QUALITY_ALL` 打开全部五项。`quality.requested` 只记录请求项，实际是否有值由对应的 `has_*` 表示。单眼缺测只影响该侧，实际 0 分保留。
+
+| 可按位组合的返回项 | `quality` 字段 | 读取前检查 |
+|---|---|---|
+| `HIFACE_CAPTURE_QUALITY_DETECTION_CONFIDENCE` | `detection_confidence`，人脸检测置信度，0–1 | `has_detection_confidence` |
+| `HIFACE_CAPTURE_QUALITY_EYE_OPEN_SCORE` | `left_eye_open_score`、`right_eye_open_score`，本人左右眼各 0–1 | `has_left_eye` / `has_right_eye` |
+| `HIFACE_CAPTURE_QUALITY_HEAD_POSE` | `pitch`、`yaw`、`roll`，抓拍帧角度，单位为度 | `has_head_pose` |
+| `HIFACE_CAPTURE_QUALITY_SHARPNESS` | `sharpness`，可超过 6 | `has_sharpness` |
+| `HIFACE_CAPTURE_QUALITY_BRIGHTNESS` | `brightness`，人脸中心区域平均亮度，0–255 | `has_brightness` |
+
+`min_sharpness = 2` 时，即使不请求清晰度，低于 2 仍会被过滤。关闭头姿返回也不影响相机的 `max_pose_angle` 检查。将 `min_sharpness` 设为 0 并请求清晰度可只测量、不过滤。照片请求眼睛或头姿时须加载 `HIFACE_MODEL_LANDMARKS`。
 
 评分会降低噪声和运动拖影对清晰度判断的干扰。评分过程不会改变头像或用于提取特征的图像。建议先用默认值 2，在目标设备上用清晰、失焦、运动模糊和暗光样本验证后再调整。
 
@@ -89,13 +100,16 @@ flow.struct_size = sizeof(flow);
 flow.api_version = HIFACE_C_API_VERSION_V1;
 flow.mode = HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE;
 flow.capture = enrollment;
+flow.has_max_pose_angle = 1;
+flow.max_pose_angle = 20.5f;
 flow.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
 flow.frontal_hold_ms = HIFACE_CAPTURE_FRONTAL_HOLD_MS;
 HiFaceStatus started = hiface_session_face_flow_start_v1(session, &flow, now_ms);
 ```
 
 - 只取图时将 `flow.mode` 改为 `HIFACE_FLOW_GUIDED_CAPTURE`，并将 `flow.capture.output` 设为 `HIFACE_CAPTURE_ALIGNED_ONLY`。只取特征时保留示例的模式，改用 `HIFACE_CAPTURE_FEATURE_ONLY`。
-- `flow.capture` 全为零时，SDK 根据模式选择输出，清晰度阈值仍为 2。要关闭评分，保留有效的 `output`，设置 `flow.capture.min_sharpness = 0`。
+- `flow.capture` 全为零时，SDK 根据模式选择输出，清晰度阈值仍为 2。要关闭清晰度过滤，保留有效的 `output`，设置 `flow.capture.min_sharpness = 0`。
+- `flow.has_max_pose_angle = 0` 使用默认值 18°。设为 `1` 时，`flow.max_pose_angle` 指定俯仰、偏航和翻滚各自允许的最大绝对角度，包含边界。仅用于相机引导录入，须为有限数，支持小数。低于 15 取 15（包括显式传入的 0），高于 30 取 30。
 - 示例显式设置了 `HIFACE_CAPTURE_FRONTAL_HOLD_MS`（700 ms）。直接调用 C 接口时，`frontal_hold_ms = 0` 会跳过保持时长，仍须通过稳定性检查。
 
 启动成功后持续调用 `hiface_session_process_camera_yuv420_v1`。默认要求一张合格人脸，SDK 在最近 500 ms 内至少收集 3 帧人脸框判断稳定性。检查 `out_event.kind` 和 `out_event.stage` 来更新界面。
@@ -115,6 +129,16 @@ HiFaceStatus started = hiface_session_face_flow_start_v1(session, &flow, now_ms)
 
 使用 `auto config = hiface::FaceCaptureConfig::enrollment();`，按需设置 `config.output` 和 `config.minSharpness`。人脸清晰度分数低于 `config.minSharpness` 时，SDK 会过滤该照片，不予录入。
 
+`maxPoseAngle` 仅用于相机引导录入。默认值为 `18`，俯仰、左右转头、歪头三个角度都须在 ±18° 内，包含边界。传入有限数，单位为度。小于 15 按 15 处理，大于 30 按 30 处理，区间内保留小数。传 `0` 会采用 ±15°。单张图片和批量导入忽略该参数。
+
+```cpp
+auto config = hiface::FaceCaptureConfig::enrollment();
+config.maxPoseAngle = 20.5f;
+config.quality = HIFACE_CAPTURE_QUALITY_ALL;
+client.startCameraCapture(config);
+```
+
+- 未请求质量时，照片的 `quality` 为 `std::nullopt`，相机的 `quality()` 返回 `nullptr`。人脸框仍可从照片结果或相机的 `metadata.capture` 读取。
 - 图片调用 `client.captureImage(image, config)`，成功后读取 `CaptureResult::quality`。错误通过 `hiface::Error::status` 判断。
 - 相机调用 `client.startCameraCapture(config)`。调用 `client.process(frame)` 后读取 `FrameUpdate::event`，成功后从 `FrameUpdate::result` 取得 `FlowResult::quality()`。退出时调用 `client.cancelFlow()`。
 - C++ 默认保持 700 ms。自定义时将配置写入 `FlowOptions::capture`，设置 `frontal_hold_ms` 后调用 `beginFlow`。Windows Demo 使用 1000 ms。
@@ -163,9 +187,11 @@ C++ 通用图片采集的 `include_feature` 控制是否从照片中提取人脸
 | `face_lost_timeout_ms` | 推荐 300 ms，小于等于 0 时停用 | 已锁定的人脸离开画面的最长等待时间。 |
 | `multiple_faces_allowed` | 0 或 1，推荐 0 | 是否允许其他人脸同时出现；不提供跨帧身份跟踪。 |
 | `multiple_faces_timeout_ms` | 推荐 500 ms，小于等于 0 时停用 | 不允许多人时，持续多人画面的最长等待时间。 |
-| `final_capture_timeout_ms` | 除引导录入外须大于 0，推荐 3,000 ms | 最终取样的时限。 |
+| `final_capture_timeout_ms` | 除引导录入外须大于 0 | 独立活体和所有 1:1 模式均建议使用 4,000 ms。 |
 | `min_face_size_pixels` | 必须为有限值且大于 0，建议 100 px | 采集所需的最小人脸宽、高；最终动态验证仍可采样较小的人脸。必须显式填写。 |
 | `frontal_hold_ms` | 大于等于 0，建议 1,000 ms | 静默活体先保持正脸 400 ms，再按此时长均匀采集 7 帧。1:1 加静默活体且无动作时，计划采样跨度至少为 1,150 ms，最快在正脸合格后 1,550 ms 完成。 |
+
+1:1 验证的最终阶段默认限时 4 秒。俯仰、左右转头和歪头的角度均以 ±25° 为正脸范围，包含边界。开启静默活体时，7 帧采样都须满足角度要求。仅比对身份时，角度只影响提示。
 
 示例使用已就绪的 `session`。`now_ms` 与后续送帧使用同一单调时钟，单位为毫秒。示例将 RGB 静默活体阈值设为 0.92。若保留 `rgb_liveness_threshold` 的初始值 0，则使用默认值 0.88。
 
@@ -179,7 +205,7 @@ config.action_timeout_ms = 3000;
 config.face_acquisition_timeout_ms = 10000;
 config.face_lost_timeout_ms = HIFACE_FLOW_DEFAULT_FACE_LOST_TIMEOUT_MS;
 config.multiple_faces_timeout_ms = HIFACE_FLOW_DEFAULT_MULTIPLE_FACES_TIMEOUT_MS;
-config.final_capture_timeout_ms = 3000;
+config.final_capture_timeout_ms = HIFACE_LIVENESS_FINAL_CAPTURE_TIMEOUT_MS;
 config.frontal_hold_ms = 1000;
 config.min_face_size_pixels = 100.0f;
 config.verification_threshold = 0.80f;
@@ -265,15 +291,57 @@ Windows C++ 的 `Database::save` 使用 `Person::extra`。`std::nullopt` 表示�
 | `multi_face` | 0 或 1，推荐 0 | 0 为单人搜索，只处理最大人脸；1 为多人搜索，按 `max_faces` 限制处理人数。 |
 | `need_liveness` | 0 或 1，单人推荐 1 | 1 开启 RGB 静默活体，0 关闭；多人搜索必须为 0。 |
 | `rgb_liveness_threshold` | 0.80–0.99，0 表示默认 0.88 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
-| `return_frame_jpeg` | 默认 `0` | 设为 `1` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
+| `return_frame_jpeg` | 默认 `0` | 设为 `1` 时才请求本轮结果帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
+| `quality` | 默认 `0` | 仅 1:N 可选。M:N 设置质量项会报参数错误。 |
 | `threshold` | 必填，0.75–0.85（含端点），推荐 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
 | `max_faces` | 1–5，多人可从 3 开始 | 多人模式每帧处理上限。单人仅处理最大脸。 |
-| `interval_ms` | 200–5,000 ms，默认 200 ms | 仅匹配成功后等待，期间继续检测人脸。低于 200（含 0）按 200 处理，高于 5,000 按 5,000 处理。 |
-| `timeout_ms` | 1,000–3,000 ms，推荐 3,000 | 从首次选中人脸开始计算的单轮时限。 |
+| `interval_ms` | 100–6,000 ms，默认 100 ms | 仅匹配成功后等待，期间继续检测人脸。低于 100（含 0）按 100 处理，高于 6,000 按 6,000 处理。 |
+| `timeout_ms` | 1,000–15,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。低于 1,000（含 0）按 1,000 处理，高于 15,000 按 15,000 处理。 |
+
+**单人搜索质量**
+
+仅 1:N 支持质量测量。M:N 的 `quality` 必须为 0。`HIFACE_SEARCH_QUALITY_*` 与录入表中的五项一一对应，读取时使用相同的 `has_*` 标志。仅对已评分帧和有脸的本轮结果按需测量。纯检测预览和成功间隔内不测量。返回质量无需开启 JPEG，也不影响匹配和活体阈值。
+
+睁眼分数根据眼部几何比例估算。左右眼和头姿在同一帧共用一次模型推理，两项都关闭时跳过该模型。
+
+```cpp
+hiface::SearchOptions options;
+options.quality = HIFACE_SEARCH_QUALITY_DETECTION_CONFIDENCE |
+                  HIFACE_SEARCH_QUALITY_EYE_OPEN_SCORE |
+                  HIFACE_SEARCH_QUALITY_HEAD_POSE |
+                  HIFACE_SEARCH_QUALITY_SHARPNESS |
+                  HIFACE_SEARCH_QUALITY_BRIGHTNESS;
+client.configureSearch(options);
+```
+
+C 接口在 `HiFaceSearchCameraConfigV1.quality` 组合相同的标志位。检查 `face_count` 和各项 `has_*`，左右眼独立判断。使用 C 接口请求眼睛或头姿前，加载 `HIFACE_MODEL_LANDMARKS`。
+
+在 `client.process(frame)` 返回的 `hiface::FrameUpdate update` 上读取本轮结果。
+
+```cpp
+if (update.end_reason != HIFACE_SEARCH_END_NONE && !update.faces.empty()) {
+    const auto& q = update.faces.front().quality;
+    std::optional<float> left, right;
+    if (q.has_left_eye) left = q.left_eye_open_score;
+    if (q.has_right_eye) right = q.right_eye_open_score;
+}
+```
+
+**超时返回哪一帧**
+
+人脸库中有候选记录且不在成功间隔内时，从首次选中人脸开始计时。等待人脸出现不占用时限，未匹配重试不重新计时。轮内检测到整帧无人脸时，本轮直接结束。
+
+超时优先保留截止前完成的匹配。没有达标项时，`HIFACE_SEARCH_END_TIMEOUT` 返回本轮最高有效相似度所在的整帧，同分取较新帧。没有有效分数时返回超时当帧。请按 `frame_id` 关联人脸框、分数和可选 JPEG。M:N 保留所选帧内的全部选中人脸。C 接口可在 resolve 前读取批次获取当前预览。
+
+有效相似度要求在截止前完成查库，启用活体时还须通过同帧活体检查。实测 0 分也参与比较。
+
+例如阈值为 0.80，本轮只有 0.76 和 0.71 两个有效分数，超时返回 0.76 所在帧，身份 ID 为空。若请求了质量，测量值也来自该帧。
 
 **如何判断一次新的匹配**
 
-只有本轮返回 `HIFACE_SEARCH_END_MATCH_FOUND` 时才开始成功间隔。多人搜索还要逐脸检查 `threshold_passed`，不能把同一帧里的其他人都视为已匹配。
+先检查本轮结束原因。只有 `HIFACE_SEARCH_END_MATCH_FOUND` 和 `HIFACE_SEARCH_END_TIMEOUT` 可能包含有效匹配。再逐脸检查 `threshold_passed`，仅使用达标人脸的身份。只有 `HIFACE_SEARCH_END_MATCH_FOUND` 会启动成功间隔。
+
+C++ 的 `FrameUpdate::matched` 只对应搜索的 `HIFACE_SEARCH_END_MATCH_FOUND`。为保留超时前完成的匹配，请同时检查 `update.end_reason` 和各脸的 `threshold_passed`。
 
 例如将 `interval_ms` 设为 `5000`。命中后继续送帧，间隔内仍检测人脸。收到 `HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL` 时，本帧没有新的查库结果，请勿重复签到或放行。间隔结束后，SDK 在下一张符合条件的帧上重新搜索。
 
@@ -283,13 +351,19 @@ prepare 成功且返回非空 batch 后，才继续 resolve、complete、read；
 
 开启活体后，人脸框宽或高超过旋转后画面对应边长的 70% 时提示后退，等待新帧。关闭活体的 1:N 和 M:N 搜索沿用原尺寸规则。 Windows C++ 使用 `SearchOptions.rgb_liveness_threshold` 和 `SearchOptions.return_frame_jpeg`。
 
-先读 `end_reason`，再按 `has_similarity` 和 `has_liveness_score` 读取分数。活体拒绝直接结束本轮，保留活体分数，不提取特征、不查库、不返回身份或相似度。设置 `return_frame_jpeg=1` 后，在释放批次或送入下一帧前调用 `hiface_session_search_copy_jpeg_v1`，在回调内复制图像数据。
+先读 `end_reason`，再按 `has_similarity` 和 `has_liveness_score` 读取分数。活体拒绝直接结束本轮，保留活体分数，不提取特征、不查库、不返回身份或相似度。若已请求，仍可能返回同帧质量和整帧图。设置 `return_frame_jpeg=1` 后，在释放批次或送入下一帧前调用 `hiface_session_search_copy_jpeg_v1`，在回调内复制图像数据。
 
 人脸特征应原样保存。更换不兼容的模型时，从原照片重新提取特征并导入。应用负责取得用户同意，以及保护和删除照片与特征。
 
 从索引 0 开始顺序调用 `hiface_search_results_get_v1`，每次先填 `out_entry.struct_size`。读到末尾时返回 `NOT_FOUND`，空结果在索引 0 就返回该状态。遇到其他错误时丢弃本批已读条目，并保留原始错误码。`hiface_search_results_count_v1` 在读取被拒绝时也返回 0，单凭数量无法区分无匹配和授权失败。
 
 结果中的字符串和特征指针只借用到结果销毁，需保留时先复制；只有 query 的 `score` 有相似度含义。`get` 缺失返回 `NOT_FOUND`，无匹配 query 返回 `OK` 加空结果；`contains` 和 `delete` 用输出值表示是否存在/实际删除。
+
+**打卡后切换流程**
+
+匹配成功只结束一轮搜索。使用 C 接口时，先停止送帧并调用 `hiface_session_search_stop_v1(session)`，再用同一会话启动相机录入、独立活体或 1:1 验证，否则会返回 `HIFACE_STATUS_BUSY`。复制结果后或取消时调用 `hiface_session_face_flow_stop_v1(session)`，再按需重启搜索。
+
+C++ 的 `Client::beginFlow()` 和 `Client::startCameraCapture()` 自动停止搜索。流程完成或调用 `cancelFlow()` 后，若搜索已启用且未暂停，会自动恢复。
 
 ## 错误处理与资源释放
 

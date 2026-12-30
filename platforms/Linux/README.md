@@ -19,7 +19,9 @@ In [FaceWorkflow::startFlow](src/desktop/workflow.cpp), `HiFaceFlowConfigV1.rgb_
 
 The Demo uses the SDK default of 0.88. You can set any value from 0.80 to 0.99 inclusive in code. Standalone liveness always runs the passive check. For 1:1, it runs only when enabled. The SDK drops the highest and lowest of seven scores. The average of the other five must meet the threshold. The 1:1 identity score must also meet its own threshold (default 0.80). Face Search has a separate 1:N setting.
 
-To try 1:1 with passive liveness alone, turn off action liveness and keep passive liveness on. The three-second sampling window starts when the face meets the size, landmark and pose requirements. With a steady frontal face, the first sample is due at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
+The final stage of 1:1 verification lasts up to four seconds by default. Pitch, yaw and roll must each be within ±25° (inclusive) for all seven passive liveness samples. During identity-only comparison, these limits guide prompts only.
+
+The timer starts when the last action is complete. If you disable both action and passive liveness, it starts when the camera locks onto a face. If you disable actions and keep passive liveness on, the timer starts when the face first meets the size, landmark and pose requirements. In this mode, a steady frontal face allows the first sample at 400 ms and the seventh at 1.55 seconds. Changing the score threshold leaves this window unchanged.
 
 ## Landscape desktop behavior
 
@@ -170,8 +172,8 @@ Searching/final-result flicker. Pending, rejected/unknown and confirmed
 matches use gray, red and green overlays; liveness rejection overrides identity similarity. Overlays expire after
 1.2 seconds without a fresh analysis result, or 0.5 seconds without preview frames, and clear on camera reconnect.
 
-**Match interval** defaults to 200 ms for RGB Face Search (1:N and M:N), including after a settings reset.
-Entered and saved values below 200 ms, including 0, become 200 ms. Values above 5,000 ms become 5,000 ms.
+**Match interval** defaults to 100 ms for RGB Face Search (1:N and M:N), including after a settings reset.
+Entered and saved values below 100 ms, including 0, become 100 ms. Values above 6,000 ms become 6,000 ms.
 After a match, detection keeps updating the boxes while the next recognition round waits.
 On detection-only frames, a uniquely associated box can keep its last confirmed color, identity and scores for
 up to one second from the original match. Moving the box never extends this deadline. A gap over 300 ms, a lost
@@ -302,7 +304,7 @@ regular search, with 10% extra width on each side for display. Gray means pendin
 Red indicates a mismatch or rejected liveness. A green box shows up to eight
 characters of the Face ID, similarity and the IR score for that pair.
 
-The dual-camera match interval defaults to 200 ms. Reset restores 200 ms. For both new and saved settings, values below 200 ms are raised to 200 ms and values above 5000 ms are capped at 5000 ms.
+The dual-camera match interval defaults to 100 ms. Reset restores 100 ms. For both new and saved settings, values below 100 ms are raised to 100 ms and values above 6000 ms are capped at 6000 ms.
 
 During the interval, a single continuously detected face can keep its green box and label at the
 latest position for up to 500 ms from the match. A gap over 300 ms, a large jump, a missing or additional face,

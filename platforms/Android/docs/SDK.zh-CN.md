@@ -6,11 +6,11 @@
 
 使用 Android 6.0 / API 23 或更高版本的 ARM64 或 ARMv7 设备。
 
-当前接入示例版本为 `0.8.70`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
+当前接入示例版本为 `0.8.80`。将随包提供的 `maven-repository` 加入项目的 Gradle 仓库配置，保留 `google()` 和 `mavenCentral()` 下载依赖。通过 Maven Central 获取 HiFace 前请确认同版本已上架。在应用模块添加：
 
 ```kotlin
 dependencies {
-    implementation("io.github.facesdkpro:hiface-android:0.8.70")
+    implementation("io.github.facesdkpro:hiface-android:0.8.80")
 }
 android {
     androidResources { noCompress += "bphfm" }
@@ -122,15 +122,45 @@ cameraPreview.setFrameListener(frame -> {
 | `sdk.capture().captureImage(bitmap, config, callback)` | 图片录入，选取面积最大的有效人脸，返回 `FaceCaptureResult`。 |
 | `sdk.capture().startCameraCapture(config, listener)` | 相机引导录入，持续提交帧，成功后通过回调取得结果。 |
 
-人脸库和 1:1 基准录入共用 `FaceCaptureConfig.enrollment()`。默认 `BOTH` 同时返回 333×333 对齐图和人脸特征编码。`ALIGNED_ONLY` 只取图，无需特征模型。`FEATURE_ONLY` 只取特征，不返回对齐图或相机整帧 JPEG。批量只取特征可用 `FaceCaptureConfig.enrollment(FaceCaptureOutput.FEATURE_ONLY)`。
+人脸库和 1:1 基准录入共用 `FaceCaptureConfig.builder().build()`。默认 `BOTH` 同时返回 333×333 对齐图和人脸特征编码。`ALIGNED_ONLY` 只取图，无需特征模型。`FEATURE_ONLY` 只取特征，不返回对齐图或相机整帧 JPEG。批量只取特征可用 `FaceCaptureConfig.builder().output(FaceCaptureOutput.FEATURE_ONLY).build()`。
 
 `minSharpness` 指定录入人脸所需的最低清晰度分数。**当人脸清晰度分数低于设定值时，SDK 会过滤该照片，不予录入。** 分数等于或高于设定值时，通过清晰度检查。
 
-默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时仅关闭清晰度检测，其他录入条件不变。
+默认值为 `2`，取值范围为 `[0, 6]`，支持小数。阈值越高，对照片清晰度的要求越严格。设为 `0` 时关闭清晰度过滤，其他录入条件不变。
 
-自定义阈值示例为 `new FaceCaptureConfig(FaceCaptureOutput.BOTH, 2.5f)`。
+自定义阈值示例为 `FaceCaptureConfig.builder().minSharpness(2.5f).build()`。
 
-录入结果的 `getQuality()` 包含目标框、检测置信度、实际阈值和清晰度分数。检测置信度和清晰度是两个独立指标。清晰度分数可以超过 `6`。关闭清晰度检测时，分数为空。`FEATURE_ONLY` 同样默认检查清晰度。
+`maxPoseAngle` 仅用于相机引导录入。默认值为 `18`，俯仰、左右转头、歪头三个角度都须在 ±18° 内，包含边界。传入有限数，单位为度。小于 15 按 15 处理，大于 30 按 30 处理，区间内保留小数。传 `0` 会采用 ±15°。单张图片和批量导入忽略该参数。
+
+以下配置允许三轴分别偏转至 ±20.5°。
+
+```java
+FaceCaptureConfig config = FaceCaptureConfig.builder()
+    .output(FaceCaptureOutput.BOTH)
+    .minSharpness(2.0f)
+    .maxPoseAngle(20.5f)
+    .quality(FaceCaptureQualityConfig.builder()
+        .detectionConfidence(true).eyeOpenScore(true).headPose(true)
+        .sharpness(true).brightness(true).build())
+    .build();
+sdk.capture().startCameraCapture(config, listener);
+```
+
+**录入和 1:N 搜索的质量字段**
+
+在 `FaceCaptureResult` 上调用 `getX()`、`getY()`、`getWidth()` 和 `getHeight()` 读取目标框。`FaceCaptureResult.getQuality()` 返回 `FaceCaptureQuality`，`FaceSearchFace.getQuality()` 返回 `FaceSearchQuality`。
+
+| 配置开关 | 在质量对象上读取 | 含义和范围 |
+|---|---|---|
+| `detectionConfidence` | `getDetectionConfidence()` | 人脸检测置信度，0–1。与身份相似度、活体分数相互独立。 |
+| `eyeOpenScore` | `getEyeOpenScore()` → `getLeft()` / `getRight()` | 按本人左右眼分别计分，各 0–1，越高表示睁得越充分。 |
+| `headPose` | `getHeadPose()` → `getPitch()` / `getYaw()` / `getRoll()` | 采样帧的俯仰、偏航和翻滚角，单位为度。 |
+| `sharpness` | `getSharpness()` | 越高越清晰，分数可超过 6。 |
+| `brightness` | `getBrightness()` | 人脸中心区域平均亮度，整数 0–255。 |
+
+五项默认全关，此时质量对象为 `null`。单项未请求或无法测量时，该项为 `null`。左右眼独立判断，实际 0 分仍为 0。
+
+`minSharpness = 2` 时，即使关闭 `sharpness`，分数低于 2 仍会被过滤。设为 0 并开启 `sharpness` 可只取分数。关闭 `headPose` 后相机仍按 `maxPoseAngle` 检查平滑角度，开启时返回抓拍帧实测角度。照片和仅取特征的录入也支持这五项。
 
 评分会降低噪声和运动拖影对清晰度判断的干扰。评分过程不会改变头像或用于提取特征的图像。建议先用默认值 2，在目标设备上用清晰、失焦、运动模糊和暗光样本验证后再调整。
 
@@ -164,7 +194,7 @@ JPEG 是与 333×333 对齐图同一结束帧的完整画面，质量 95、等�
 仅取特征、静态图片入口、无有效帧或编码失败时 JPEG 为 `null`，宽高为 0；有效特征与对齐图仍可使用。SDK 不落盘或缓存历史画面。
 
 ```java
-FaceRequest request = sdk.capture().startCameraCapture(FaceCaptureConfig.enrollment(), new FaceCaptureListener() {
+FaceRequest request = sdk.capture().startCameraCapture(FaceCaptureConfig.builder().build(), new FaceCaptureListener() {
     @Override
     public void onProgress(@NonNull FaceFlowProgress progress) {
         if (progress.getStage() == FaceFlowStage.FACE_TOO_BLURRY) {
@@ -301,29 +331,80 @@ HiFaceResult<Boolean> updated =
 | `mode` | `SINGLE_FACE` / `MULTI_FACE`，默认 `SINGLE_FACE` | 单人模式只处理最大人脸；多人模式按 `maxFacesPerFrame` 限制处理人数。 |
 | `needLiveness` | `true` / `false`；单人默认 `true`，多人默认 `false` | 是否开启 RGB 静默活体；多人模式不能设为 `true`。双目 IR 搜索自动关闭 RGB 活体。 |
 | `rgbLivenessThreshold` | 0.80–0.99，默认 0.88 | 只影响单人 RGB 活体搜索，分数等于阈值时通过。设置此值不会开启活体。 |
-| `returnFrameJpeg` | 默认 `false` | 设为 `true` 时才请求本轮终帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
+| `returnFrameJpeg` | 默认 `false` | 设为 `true` 时才请求本轮结果帧 JPEG。关闭时跳过结果图缩放和编码，检测框仍按原图坐标返回。 |
+| `quality` | 默认 `null` | 仅 1:N 可选。M:N 设置质量项会报参数错误。 |
 | `threshold` | 0.75–0.85（含端点），默认 0.80 | 相机连续搜索的身份匹配门槛；相似度大于等于该值才算身份匹配，活体仍须单独通过。 |
-| `searchIntervalMillis` | 200–5,000 ms，默认 200 ms | 仅匹配成功后等待，期间继续检测人脸。低于 200（含 0）按 200 处理，高于 5,000 按 5,000 处理。 |
-| `searchTimeoutMillis` | 1,000–3,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。 |
+| `searchIntervalMillis` | 100–6,000 ms，默认 100 ms | 仅匹配成功后等待，期间继续检测人脸。低于 100（含 0）按 100 处理，高于 6,000 按 6,000 处理。 |
+| `searchTimeoutMillis` | 1,000–15,000 ms，默认 3,000 ms | 从首次选中人脸开始计算的单轮时限。低于 1,000（含 0）按 1,000 处理，高于 15,000 按 15,000 处理。 |
 | `maxFacesPerFrame` | 1–5，默认 3 | 多人模式处理上限。单人模式仅处理最大脸。 |
+
+**单人搜索质量**
+
+仅 1:N 可传入 `quality`。M:N 必须省略该配置，即使五项都关闭。字段和单位见录入部分的质量表。仅对已评分帧和有脸的本轮结果按需测量。纯检测预览和成功间隔内不测量。返回质量无需开启 JPEG，也不影响匹配和活体阈值。
+
+睁眼分数根据眼部几何比例估算。左右眼和头姿在同一帧共用一次模型推理，两项都关闭时跳过该模型。
+
+```java
+FaceSearchSessionConfig config = FaceSearchSessionConfig.builder()
+    .mode(FaceSearchMode.SINGLE_FACE)
+    .threshold(0.80f)
+    .needLiveness(true)
+    .returnFrameJpeg(true)
+    .quality(FaceSearchQualityConfig.builder()
+        .detectionConfidence(true)
+        .eyeOpenScore(true)
+        .headPose(true)
+        .sharpness(true)
+        .brightness(true)
+        .build())
+    .build();
+```
+
+未开启质量时 `face.getQuality()` 返回 `null`。单项未请求或无法测量时对应值为 `null`，左右眼可独立缺测。
+
+在 `onResult` 中从 `FaceSearchResult` 读取左右眼。只使用结果帧的数据，避免混入最新 `onFrame` 的测量值。
+
+```java
+for (FaceSearchFace face : result.getFrame().getFaces()) {
+    FaceSearchQuality q = face.getQuality();
+    if (q == null) continue;
+    FaceSearchQuality.EyeOpenScore eyes = q.getEyeOpenScore();
+    Float left = eyes == null ? null : eyes.getLeft();
+    Float right = eyes == null ? null : eyes.getRight();
+}
+```
+
+**超时返回哪一帧**
+
+人脸库中有候选记录且不在成功间隔内时，从首次选中人脸开始计时。等待人脸出现不占用时限，未匹配重试不重新计时。轮内检测到整帧无人脸时，本轮直接结束。
+
+`TIMEOUT` 优先保留截止前完成的有效匹配。没有达标项时，返回本轮最高有效相似度所在的整帧。同分取较新帧，没有有效分数时返回超时当帧。多人模式保留同一帧的所有选中人脸。结果可能早于当前预览，请按 `getFrame().getFrameId()` 关联人脸框、分数和可选 JPEG。
+
+有效相似度要求在截止前完成查库，启用活体时还须通过同帧活体检查。实测 0 分也参与比较。
+
+例如阈值为 0.80，本轮只有 0.76 和 0.71 两个有效分数，超时返回 0.76 所在帧，身份 ID 为空。若请求了质量，测量值也来自该帧。
 
 **如何判断一次新的匹配**
 
-只有本轮返回 `FaceSearchResult.EndReason.MATCH_FOUND` 时才开始成功间隔。多人搜索还要逐脸检查 `isThresholdPassed()`，不能把同一帧里的其他人都视为已匹配。
+先检查本轮结束原因。只有 `FaceSearchResult.EndReason.MATCH_FOUND` 和 `FaceSearchResult.EndReason.TIMEOUT` 可能包含有效匹配。再逐脸检查 `isThresholdPassed()`，仅使用达标人脸的身份。只有 `FaceSearchResult.EndReason.MATCH_FOUND` 会启动成功间隔。
 
 例如将 `searchIntervalMillis` 设为 `5000`。命中后继续送帧，间隔内仍检测人脸。收到 `FaceSearchProgress.Stage.SUCCESS_INTERVAL` 时，本帧没有新的查库结果，请勿重复签到或放行。间隔结束后，SDK 在下一张符合条件的帧上重新搜索。RGB 与 RGB/IR 双目搜索使用同一规则。
 
-`startCameraSearch` 立即返回 `FaceSearchSession`，准备期间继续送新帧。`pause()` 保留会话及相机流程占用，`resume()` 恢复，`setConfig()` 替换配置并使旧结果失效；切换采集或验证前需 `close()` 搜索会话。`onFrame` 用于显示，业务读取 `onResult`。开库或准备失败修复后可 `resume()`；因 SDK 关闭或流程冲突而被拒绝的会话须重新创建。
+`startCameraSearch` 立即返回 `FaceSearchSession`，准备期间继续送帧。`setConfig()` 替换配置并作废旧结果。`onFrame` 用于显示，业务读取 `onResult`。开库或准备失败时，修复后可用 `resume()` 重试。因 SDK 关闭或流程冲突被拒绝的会话须重新创建。
 
 开启活体后，人脸框宽或高超过旋转后画面对应边长的 70% 时提示后退，等待新帧。关闭活体的 1:N 和 M:N 搜索沿用原尺寸规则。
 
 先看 `getEndReason()`。`SPOOF_DETECTED` 表示活体未通过。本轮直接结束，保留活体分数，不提取特征、不查库，也不返回身份或相似度。`getFrameId()` 标识同一次采样。`getFrameJpeg()` 是可选的结束帧整图，绘制人脸框时按原始帧尺寸换算。
 
+**打卡后切换流程**
+
+`onResult` 只表示本轮搜索结束，`pause()` 仍占用相机流程。同一 SDK 实例切换到相机录入、独立活体或 1:1 验证前，先停止送帧并调用 `faceSearchSession.close()`，否则新请求会报 `BUSY`（1401）。新流程结束或取消后，用 `startCameraSearch` 新建会话。
+
 ### RGB/IR 双目搜索
 
 双目页在 RGB 预览上沿用普通人脸搜索的框样式，显示框左右各加宽 10%。灰框表示待判定，红框表示未匹配或活体拒绝。只有同一帧对确认身份且 IR 活体通过时才显示绿框和身份。框上显示 Face ID 前 8 个字符、相似度和 `getInfrared().getRealScore()` 返回的 IR 活体分数。点底部结果可查看完整 ID。
 
-双目搜索匹配成功后默认间隔 200 毫秒，重置后恢复为 200 毫秒。小于 200 毫秒按 200 毫秒处理，大于 5000 毫秒按 5000 毫秒处理。
+双目搜索匹配成功后默认间隔 100 毫秒，重置后恢复为 100 毫秒。小于 100 毫秒按 100 毫秒处理，大于 6000 毫秒按 6000 毫秒处理。
 
 在 `SUCCESS_INTERVAL` 期间，若画面中持续只有一张位置相近的人脸，绿框和标签随新坐标移动，从匹配时算起最多保留 500 ms。相邻检测间隔超过 300 ms、位置突变、人脸消失、出现多人或 IR 校验失败时，立即清除框上的旧匹配。底部结果每 500 ms 最多刷新一次同一人的重复评分，身份或判定变化立即更新，距上次完成识别满 1.5 秒后过期。保留内容仅供显示，业务判断须使用 SDK 当前结果。
 
@@ -365,7 +446,7 @@ FaceSearchSessionConfig config = FaceSearchSessionConfig.builder()
 | 情况 | 处理方式 |
 |---|---|
 | `NOT_READY` | 模型初始化、运行时正忙或相机跳帧时，丢弃当前帧，继续送入最新帧。 |
-| `BUSY` | 等静态任务完成，或先结束当前相机流程。 |
+| `BUSY` (1401) | 静态任务繁忙时等任务完成。相机流程冲突时，对搜索会话调用 `close()`，对未完成的单次请求调用 `cancel()`。 |
 | `INVALID_ARGUMENT` | 检查参数、帧格式与缓冲区。 |
 | `DEVICE_CLOCK_INVALID` (1608) | 核对并校准设备时间。 |
 | `CLOSED` | 停止向此实例继续提交任务。 |
@@ -373,7 +454,7 @@ FaceSearchSessionConfig config = FaceSearchSessionConfig.builder()
 | `DATABASE_ERROR` | 检查人脸库路径、权限及存储状态；保留原数据，避免自动删库。 |
 | `INTERNAL_ERROR` | 停止本次请求，记录 SDK 版本及错误码并联系支持。 |
 
-采集、活体、验证和连续搜索共用一个相机流程槽。切换功能或退出页面时，先停止送帧，再取消请求或关闭搜索，然后关闭 SDK。`onError` 用于技术失败，业务结果读取对应结论。
+同一 SDK 实例一次只能运行一个相机流程。切换时无需关闭 SDK。相机和预览由应用管理。`onError` 用于技术失败，业务结果读取对应结论。
 
 相机帧缓冲区借用到 `processFrame` 返回，返回后才可交还相机；静态图异步采集在方法返回前完成快照。取消会抑制尚未开始的回调，不补发终态；已开始的回调可能完成，应用仍应核对当前页面或请求标识。绑定 `lifecycleOwner` 后在主线程构建，`close()` 也在主线程调用；Fragment 仅服务当前视图时绑定其 View Lifecycle。
 

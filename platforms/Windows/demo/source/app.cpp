@@ -2,6 +2,7 @@
 #include "app.h"
 #include "win_util.h"
 #include "enrollment_draft.h"
+#include "search_overlay.h"
 #include "search_power.h"
 #include "workflow_state.h"
 #include "face_photo_store.h"
@@ -880,6 +881,7 @@ void App::run() {
                         std::chrono::steady_clock::now().time_since_epoch()).count();
                     const bool previous_idle = search_power.idle();
                     search_power.observeFrame(state.analysis_at_ms, detected_at, !update.faces.empty());
+                    state.analysis_at_ms = searchOverlayTimestamp(update, state.update.frame_id, captured_ms);
                     // Apply the new cadence on this result, including unmatched/rejected faces.
                     //
                     // 本帧即切换节奏，未匹配或活体拒绝的人脸同样唤醒。

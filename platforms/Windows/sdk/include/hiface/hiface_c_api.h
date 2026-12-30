@@ -671,36 +671,52 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_capture_rgba_v1(
         float* out_feature, size_t out_feature_count,
         uint8_t* out_preview_rgba, size_t out_preview_size);
 
+/** 录入与单人搜索共用的同帧质量。requested 为本帧请求的项目，读取各值前检查对应的 has_*。
+ * 眼睛按本人左右分别评分，0..1 表示睁开程度。头姿为度，清晰度沿用录入标尺，亮度为 0..255。 */
+typedef struct HiFaceSearchQualityV1 {
+    uint32_t requested;
+    uint32_t has_detection_confidence, has_left_eye, has_right_eye, has_head_pose, has_sharpness, has_brightness;
+    float detection_confidence, left_eye_open_score, right_eye_open_score;
+    float pitch, yaw, roll, sharpness, brightness;
+} HiFaceSearchQualityV1;
+typedef HiFaceSearchQualityV1 HiFaceCaptureQualityV1;
+#define HIFACE_CAPTURE_QUALITY_DETECTION_CONFIDENCE HIFACE_SEARCH_QUALITY_DETECTION_CONFIDENCE
+#define HIFACE_CAPTURE_QUALITY_EYE_OPEN_SCORE HIFACE_SEARCH_QUALITY_EYE_OPEN_SCORE
+#define HIFACE_CAPTURE_QUALITY_HEAD_POSE HIFACE_SEARCH_QUALITY_HEAD_POSE
+#define HIFACE_CAPTURE_QUALITY_SHARPNESS HIFACE_SEARCH_QUALITY_SHARPNESS
+#define HIFACE_CAPTURE_QUALITY_BRIGHTNESS HIFACE_SEARCH_QUALITY_BRIGHTNESS
+#define HIFACE_CAPTURE_QUALITY_ALL HIFACE_SEARCH_QUALITY_ALL
+
 /**
  * 图片和相机录入共用配置。HIFACE_CAPTURE_ENROLLMENT_INIT 默认同时返回对齐图和特征，阈值为 2。
  * min_sharpness 指定录入人脸所需的最低清晰度分数，须为 [0, 6] 内的有限数。阈值越高，要求越严格。
  * 分数低于设定值时，SDK 会过滤该照片，不予录入。分数等于或高于设定值时通过清晰度检查。
- * 关闭评分时保留有效的 output，将 min_sharpness 设为 0。只取特征时也遵循同一阈值。
+ * min_sharpness 设为 0 时关闭过滤，仍可单独请求分数。只取特征时也遵循同一阈值。
  */
 typedef struct HiFaceCaptureConfigV1 {
     HiFaceCaptureOutputV1 output;
     float min_sharpness;
+    /* HIFACE_CAPTURE_QUALITY_* 位或，默认 0。眼睛或头姿需要加载 landmarks。 */
+    uint32_t quality;
 } HiFaceCaptureConfigV1;
-#define HIFACE_CAPTURE_ENROLLMENT_INIT { HIFACE_CAPTURE_BOTH, HIFACE_DEFAULT_MIN_SHARPNESS }
+#define HIFACE_CAPTURE_ENROLLMENT_INIT { HIFACE_CAPTURE_BOTH, HIFACE_DEFAULT_MIN_SHARPNESS, 0 }
 
-/** 最大脸左上角和宽高使用旋转后、未镜像的像素坐标。confidence 是检测置信度。
- * has_sharpness 为 1 才能读取 sharpness。分数已考虑噪声和方向性模糊，可以大于 6。 */
-typedef struct HiFaceCaptureQualityV1 {
+/** 目标框为旋转后、未镜像的原图像素。quality.requested 为 0 表示未请求质量。 */
+typedef struct HiFaceCaptureResultV1 {
     float x, y, width, height;
-    float confidence, sharpness, min_sharpness;
-    uint32_t has_sharpness;
-} HiFaceCaptureQualityV1;
+    HiFaceCaptureQualityV1 quality;
+} HiFaceCaptureResultV1;
 
 /**
  * 图片录入只检查面积最大的有效人脸。config 传 NULL 使用 HIFACE_CAPTURE_ENROLLMENT_INIT。
  * 缓冲区须与 output 一致，大小同 hiface_session_capture_rgba_v1。未请求的输出传 NULL 和 0。
- * out_quality 可空。成功或 HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY 时可读取目标质量。
+ * out_capture 可空。成功或 HIFACE_STATUS_IMAGE_FACE_TOO_BLURRY 时可读取目标质量。
  * 最大脸模糊时不改选其他人，也不交付图像或特征。批量导入应跳过此图并保留同 ID 的原记录。
  */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_capture_image_v1(
         HiFaceSessionHandle session,
         const uint8_t* rgba, size_t rgba_size, int32_t width, int32_t height,
-        const HiFaceCaptureConfigV1* config, HiFaceCaptureQualityV1* out_quality,
+        const HiFaceCaptureConfigV1* config, HiFaceCaptureResultV1* out_capture,
         float* out_feature, size_t out_feature_count,
         uint8_t* out_preview_rgba, size_t out_preview_size);
 
@@ -777,7 +793,9 @@ typedef struct HiFaceFlowConfigV1 {
      * 七帧去极值均分达到该值即通过活体检测。设置阈值不改变 mode。 */
     float rgb_liveness_threshold;
     int64_t multiple_faces_timeout_ms;
-    /* 引导录入通常设为 0。显式设置最终阶段时限后，抓拍模糊不会延长该时限。 */
+    /* 所有 1:1 推荐 HIFACE_FLOW_DEFAULT_FINAL_CAPTURE_TIMEOUT_MS（4000 ms）。
+     * 独立活体推荐 HIFACE_LIVENESS_FINAL_CAPTURE_TIMEOUT_MS（4000 ms）。
+     * 引导录入通常设为 0。显式设置最终阶段时限后，抓拍模糊不会延长该时限。 */
     int64_t final_capture_timeout_ms;
     /* 引导录入建议显式赋 HIFACE_CAPTURE_FRONTAL_HOLD_MS（700 ms）。
      * 0 跳过保持时长，仍需先通过稳定性检查。 */
@@ -789,15 +807,20 @@ typedef struct HiFaceFlowConfigV1 {
     /* FaceVerification/FaceAuthentication only. Borrowed for start() and securely copied. */
     const float* verification_reference;
     size_t verification_reference_count;
-    /* 仅引导录入使用。capture 两个字段均为 0 时按 mode 选择输出，仍使用默认阈值 2。
-     * 若要关闭评分，请显式指定与 mode 匹配的 output，并将 min_sharpness 设为 0。 */
+    /* 仅引导录入使用。capture 的 output 和 min_sharpness 均为 0 时按 mode 选择输出，仍使用默认阈值 2。
+     * 若要关闭过滤，请显式指定与 mode 匹配的 output，并将 min_sharpness 设为 0。 */
     HiFaceCaptureConfigV1 capture;
+    /* 仅相机引导录入使用。0 表示未指定，默认 18°。设为 1 时读取 max_pose_angle。 */
+    uint32_t has_max_pose_angle;
+    /* 俯仰、偏航、翻滚各自允许的最大绝对角度（度，含边界）。须为有限数。
+     * 小于 15 按 15 处理，大于 30 按 30 处理，区间内保留小数。图片录入不读取此参数。 */
+    float max_pose_angle;
 } HiFaceFlowConfigV1;
 
 #if UINTPTR_MAX == UINT64_MAX
-#  define HIFACE_FLOW_CONFIG_V1_MIN_SIZE 120u
+#  define HIFACE_FLOW_CONFIG_V1_MIN_SIZE 124u
 #else
-#  define HIFACE_FLOW_CONFIG_V1_MIN_SIZE 112u
+#  define HIFACE_FLOW_CONFIG_V1_MIN_SIZE 116u
 #endif
 
 /**
@@ -829,13 +852,14 @@ typedef struct HiFaceFlowResultV1 {
     uint32_t preview_rgba_bytes;
     uint32_t feature_count;
     /* 仅引导录入成功时有效，和图片录入使用同一评分口径。 */
-    HiFaceCaptureQualityV1 capture;
+    HiFaceCaptureResultV1 capture;
 } HiFaceFlowResultV1;
 
-#define HIFACE_FLOW_RESULT_V1_MIN_SIZE 64u
+#define HIFACE_FLOW_RESULT_V1_MIN_SIZE 108u
 
 /**
  * 开始一次流程；成功的重复调用会重置状态机，失败则保留原流程。
+ * 从连续搜索切换时，先调用 hiface_session_search_stop_v1，否则返回 HIFACE_STATUS_BUSY。
  * now_ms 必须是非负的单调时钟毫秒值；后续相机帧使用同一时钟源。
  * 后续实时送帧的公开检测请求不会限制流程：拒绝多人时 core 自动检查第二张脸，流程所需
  * 的详细关键点也会自动执行。
@@ -982,17 +1006,20 @@ HIFACE_API uint64_t HIFACE_CALL hiface_search_local_revision_v1(HiFaceSearchData
 typedef struct HiFaceSearchBatchOpaque* HiFaceSearchBatchHandle;
 typedef struct HiFaceSearchCameraConfigV1 {
     uint32_t struct_size;
-    uint32_t multi_face; /* 0 = 1:N, 1 = M:N; neither mode checks head pose */
+    uint32_t multi_face; /* 0 = 1:N, 1 = M:N. Quality is descriptive only. */
     /* 普通搜索只需特征和搜索授权。单人搜索设为 1 还需 RGB 活体授权，执行单帧静默检测。 */
     uint32_t need_liveness;
     uint32_t max_faces; /* 1..5; single mode always selects one */
     float threshold; /* finite [0.75, 0.85], inclusive match */
-    uint32_t interval_ms; /* success only, clamped to 200..5000 ms, default 200 (including zero) */
-    uint32_t timeout_ms; /* 1000..3000; default 3000 */
+    uint32_t interval_ms; /* success only, clamped to 100..6000 ms (zero becomes 100), default 100 */
+    uint32_t timeout_ms; /* per round, clamped to 1000..15000 ms (zero becomes 1000), suggested 3000 */
     const char* group; /* null/empty = unrestricted, otherwise exact */
     const char* tag;
     float rgb_liveness_threshold; /* 0 = default 0.88, otherwise [0.80, 0.99]. Only used with need_liveness. */
     uint32_t return_frame_jpeg; /* 0 = no scene (default), 1 = permit explicit terminal frame/JPEG copy */
+    /* 1:N only. OR the desired HIFACE_SEARCH_QUALITY_* flags. Zero disables all.
+       Load the landmarks model for EYE_OPEN_SCORE or HEAD_POSE. */
+    uint32_t quality;
 } HiFaceSearchCameraConfigV1;
 typedef struct HiFaceSearchCameraFaceV1 {
     float x, y, width, height;
@@ -1005,9 +1032,13 @@ typedef struct HiFaceSearchCameraFaceV1 {
     /* Detection adapter data; not repeated in the public Android search DTO. */
     float confidence;
     float landmarks[HIFACE_FACE_LANDMARK_FLOAT_COUNT];
+    HiFaceSearchQualityV1 quality;
 } HiFaceSearchCameraFaceV1;
 typedef struct HiFaceSearchCameraResultV1 {
     uint32_t struct_size;
+    /* Before resolve, the live input. After complete, TIMEOUT keeps any on-time match,
+       otherwise the highest-scoring whole frame of the round (latest on ties).
+       With no valid similarity it keeps the timeout input. Draw only on the matching frame. */
     uint64_t frame_id;
     uint32_t image_width, image_height;
     uint32_t face_count, detected_count;
@@ -1015,19 +1046,21 @@ typedef struct HiFaceSearchCameraResultV1 {
     uint32_t end_reason;
     /* HiFaceSearchStageV1; SEARCHING includes optional liveness. */
     uint32_t progress;
-    /* 1 only for a finite same-batch S/M mean completed before the deadline.
-       0 when disabled, missing, invalid or late; never inherits another batch's score. */
+    /* 1 only for a finite S/M mean from frame_id completed before the deadline.
+       0 when disabled, missing, invalid or late. */
     uint32_t has_liveness_score;
     float liveness_score; /* [0,1] when present, including zero; otherwise zero */
     HiFaceSearchCameraFaceV1 faces[HIFACE_SEARCH_MAX_FACES];
 } HiFaceSearchCameraResultV1;
 /**
- * 开始连续搜索。连续 HIFACE_IDLE_NO_FACE_TIMEOUT_MS 无人脸后，Core
+ * 开始连续搜索。匹配成功只结束一轮，切换到录入、活体或 1:1 验证前须调用 hiface_session_search_stop_v1。
+ * 连续 HIFACE_IDLE_NO_FACE_TIMEOUT_MS 无人脸后，Core
  * 自动把分析间隔限制到 HIFACE_IDLE_FRAME_INTERVAL_MS（约 5 FPS）；
  * 重新检出人脸后立即恢复。无人脸低功耗是固定行为，不需要额外配置。
  */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_search_start_v1(
         HiFaceSessionHandle session, const HiFaceSearchCameraConfigV1* config);
+/** 停止连续搜索并保留会话。宿主仍须销毁已创建的批次，并自行管理相机和预览。 */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_search_stop_v1(HiFaceSessionHandle session);
 /* Detects even with an empty gallery; rechecks filtered count once per second or immediately
  * when this database handle reports a new local revision. */
@@ -1043,7 +1076,8 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_search_batch_read_v1(
 /* Copy the completed batch's RGB scene as rotated, unmirrored RGBA, preserving aspect ratio,
  * never upscaling, both sides <=480 (search throughput takes priority).
  * Call before submitting another camera frame or stopping.
- * No history is retained; a stale/nonterminal batch returns INVALID_STATE, never another frame.
+ * With images enabled, Core keeps at most one candidate scene per active round.
+ * A stale/nonterminal batch returns INVALID_STATE. A missing scene is never substituted.
  * Null output with zero capacity queries size (RESOURCE_EXHAUSTED); outputs are zero on failure.
  * Both copy APIs require return_frame_jpeg=1, otherwise INVALID_STATE. Rejection supports a best-effort scene. */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_search_copy_frame_v1(
@@ -1055,7 +1089,7 @@ HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_search_copy_frame_v1(
 typedef int32_t (HIFACE_CALL *HiFaceSearchJpegSinkV1)(const uint8_t* jpeg, size_t size,
         uint32_t width, uint32_t height, uint64_t frame_id, void* context);
 /* Best-effort terminal RGB scene, rotated/unmirrored, <=480 per side, quality 95.
- * Copies the exact batch under the Session mutex, then encodes outside it. No files/history.
+ * Copies the selected scene under the Session mutex, then encodes outside it. No files.
  * Call before another frame or stop; null/unavailable image never changes the business result. */
 HIFACE_API HiFaceStatus HIFACE_CALL hiface_session_search_copy_jpeg_v1(
         HiFaceSessionHandle session, HiFaceSearchBatchHandle batch,

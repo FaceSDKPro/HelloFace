@@ -96,7 +96,8 @@ final class UvcSearchSettingsDialog {
                 Float score = number(threshold, Float::valueOf, .75f, .85f, R.string.search_ui_error_threshold);
                 Integer gap = number(interval, Integer::valueOf, Integer.MIN_VALUE, Integer.MAX_VALUE,
                         R.string.search_ui_error_interval);
-                Integer budget = number(timeout, Integer::valueOf, 1000, 3000, R.string.search_ui_error_timeout);
+                Integer budget = number(timeout, Integer::valueOf, Integer.MIN_VALUE, Integer.MAX_VALUE,
+                        R.string.search_ui_error_timeout);
                 if (score == null || gap == null || budget == null) {
                     return;
                 }

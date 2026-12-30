@@ -166,6 +166,14 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         findViewById(R.id.albumReference).setEnabled(false);
         picker.pick(new FacePhotoPicker.Callback() {
             @Override
+            public void onDecodeStarted() {
+                // Let the SDK initialize in the background while the selected photo decodes.
+                if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) {
+                    getPhotoSdk();
+                }
+            }
+
+            @Override
             public void onPicked(Bitmap photo) {
                 try {
                     if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) {
@@ -190,6 +198,13 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
         });
     }
 
+    private HiFaceSdk getPhotoSdk() {
+        if (photoSdk == null) {
+            photoSdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
+        }
+        return photoSdk;
+    }
+
     /**
      * Check only the largest face. A blurry target fails without selecting a smaller face.
      * Save the reference only after the user confirms the selected crop.
@@ -197,11 +212,8 @@ public final class FaceRecognitionActivity extends AppCompatActivity {
      * 只检查最大脸，模糊时拒绝本次录入，不改选小脸。用户确认裁剪图后才保存。
      */
     private void extractReference(Bitmap photo) {
-        if (photoSdk == null) {
-            photoSdk = HiFaceSdk.builder(this).lifecycleOwner(this).build();
-        }
         referenceHint.setText(R.string.image_search_processing);
-        photoRequest = photoSdk.capture().captureImage(photo, FaceCaptureConfig.enrollment(), captured -> {
+        photoRequest = getPhotoSdk().capture().captureImage(photo, FaceCaptureConfig.builder().build(), captured -> {
             photoRequest = null;
             if (captured.isFailure()) {
                 finishPhotoSelection(DemoErrorUi.messageFor(this, captured.requireError()));

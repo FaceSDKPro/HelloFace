@@ -75,23 +75,39 @@ public enum FaceCaptureOutput : Swift.Sendable, Swift.Equatable {
 public struct FaceCaptureConfig : Swift.Sendable, Swift.Equatable {
   public let output: HiFace.FaceCaptureOutput
   public let minSharpness: Swift.Float
+  public let maxPoseAngle: Swift.Float
+  public let quality: HiFace.FaceCaptureQualityConfig?
   public static func enrollment(output: HiFace.FaceCaptureOutput = .both) -> HiFace.FaceCaptureConfig
-  public init(output: HiFace.FaceCaptureOutput = .both, minSharpness: Swift.Float) throws
+  public init(output: HiFace.FaceCaptureOutput = .both, minSharpness: Swift.Float = 2, maxPoseAngle: Swift.Float = 18, quality: HiFace.FaceCaptureQualityConfig? = nil) throws
   public static func == (a: HiFace.FaceCaptureConfig, b: HiFace.FaceCaptureConfig) -> Swift.Bool
 }
+public typealias FaceCaptureQualityConfig = HiFace.FaceSearchQualityConfiguration
 public struct FaceCaptureQuality : Swift.Sendable, Swift.Equatable {
-  public let x: Swift.Float
-  public let y: Swift.Float
-  public let width: Swift.Float
-  public let height: Swift.Float
-  public let confidence: Swift.Float
+  public typealias EyeOpenScore = HiFace.FaceSearchQuality.EyeOpenScore
+  public let detectionConfidence: Swift.Float?
+  public let eyeOpenScore: HiFace.FaceCaptureQuality.EyeOpenScore?
+  public let headPose: HiFace.HeadPose?
   public let sharpness: Swift.Float?
-  public let minSharpness: Swift.Float
+  public let brightness: Swift.Int?
   public static func == (a: HiFace.FaceCaptureQuality, b: HiFace.FaceCaptureQuality) -> Swift.Bool
 }
 public struct FaceCaptureResult : Swift.Sendable, Swift.Equatable {
   public let feature: Swift.String?
-  public let quality: HiFace.FaceCaptureQuality?
+  public var x: Swift.Float {
+    get
+  }
+  public var y: Swift.Float {
+    get
+  }
+  public var width: Swift.Float {
+    get
+  }
+  public var height: Swift.Float {
+    get
+  }
+  public var quality: HiFace.FaceCaptureQuality? {
+    get
+  }
   public let alignedFace: HiFace.HiFaceAlignedImage?
   public let frameJPEG: Foundation.Data?
   public let frameWidth: Swift.Int
@@ -245,7 +261,21 @@ public struct FaceFlowResult : Swift.Sendable, Swift.Equatable {
   public let outcome: HiFace.FaceFlowOutcome
   public let alignedFace: HiFace.HiFaceAlignedImage?
   public let feature: Swift.String?
-  public let quality: HiFace.FaceCaptureQuality?
+  public var x: Swift.Float {
+    get
+  }
+  public var y: Swift.Float {
+    get
+  }
+  public var width: Swift.Float {
+    get
+  }
+  public var height: Swift.Float {
+    get
+  }
+  public var quality: HiFace.FaceCaptureQuality? {
+    get
+  }
   public let livenessScore: Swift.Float?
   public let similarity: Swift.Float?
   public let videoMP4: Foundation.Data?
@@ -512,6 +542,7 @@ public struct FaceSearchFace : Swift.Sendable, Swift.Equatable {
   public let faceID: Swift.String?
   public let group: Swift.String
   public let tag: Swift.String
+  public let quality: HiFace.FaceSearchQuality?
   public static func == (a: HiFace.FaceSearchFace, b: HiFace.FaceSearchFace) -> Swift.Bool
 }
 public struct FaceSearchFeatureEntry : Swift.Sendable, Swift.Equatable {
@@ -563,6 +594,28 @@ public struct FaceSearchProgress : Swift.Sendable, Swift.Equatable {
   public let selectedCount: Swift.Int
   public static func == (a: HiFace.FaceSearchProgress, b: HiFace.FaceSearchProgress) -> Swift.Bool
 }
+public struct FaceSearchQualityConfiguration : Swift.Sendable, Swift.Equatable {
+  public let detectionConfidence: Swift.Bool
+  public let eyeOpenScore: Swift.Bool
+  public let headPose: Swift.Bool
+  public let sharpness: Swift.Bool
+  public let brightness: Swift.Bool
+  public init(detectionConfidence: Swift.Bool = false, eyeOpenScore: Swift.Bool = false, headPose: Swift.Bool = false, sharpness: Swift.Bool = false, brightness: Swift.Bool = false)
+  public static func == (a: HiFace.FaceSearchQualityConfiguration, b: HiFace.FaceSearchQualityConfiguration) -> Swift.Bool
+}
+public struct FaceSearchQuality : Swift.Sendable, Swift.Equatable {
+  public struct EyeOpenScore : Swift.Sendable, Swift.Equatable {
+    public let left: Swift.Float?
+    public let right: Swift.Float?
+    public static func == (a: HiFace.FaceSearchQuality.EyeOpenScore, b: HiFace.FaceSearchQuality.EyeOpenScore) -> Swift.Bool
+  }
+  public let detectionConfidence: Swift.Float?
+  public let eyeOpenScore: HiFace.FaceSearchQuality.EyeOpenScore?
+  public let headPose: HiFace.HeadPose?
+  public let sharpness: Swift.Float?
+  public let brightness: Swift.Int?
+  public static func == (a: HiFace.FaceSearchQuality, b: HiFace.FaceSearchQuality) -> Swift.Bool
+}
 public struct FaceSearchResult : Swift.Sendable, Swift.Equatable {
   public let endReason: HiFace.FaceSearchEndReason
   public let livenessScore: Swift.Float?
@@ -587,10 +640,11 @@ public struct FaceSearchSessionConfiguration : Swift.Sendable, Swift.Equatable {
   public let threshold: Swift.Float
   public let rgbLivenessThreshold: Swift.Float
   public let returnFrameJPEG: Swift.Bool
+  public let quality: HiFace.FaceSearchQualityConfiguration?
   public let searchIntervalMilliseconds: Swift.Int
   public let searchTimeoutMilliseconds: Swift.Int
   public let maxFacesPerFrame: Swift.Int
-  public init(mode: HiFace.FaceSearchMode = .singleFace, group: Swift.String? = nil, tag: Swift.String? = nil, needsLiveness: Swift.Bool? = nil, threshold: Swift.Float = 0.80, rgbLivenessThreshold: Swift.Float = 0.88, returnFrameJPEG: Swift.Bool = false, searchIntervalMilliseconds: Swift.Int = 200, searchTimeoutMilliseconds: Swift.Int = 3_000, maxFacesPerFrame: Swift.Int = 3) throws
+  public init(mode: HiFace.FaceSearchMode = .singleFace, group: Swift.String? = nil, tag: Swift.String? = nil, needsLiveness: Swift.Bool? = nil, threshold: Swift.Float = 0.80, rgbLivenessThreshold: Swift.Float = 0.88, returnFrameJPEG: Swift.Bool = false, quality: HiFace.FaceSearchQualityConfiguration? = nil, searchIntervalMilliseconds: Swift.Int = 100, searchTimeoutMilliseconds: Swift.Int = 3_000, maxFacesPerFrame: Swift.Int = 3) throws
   public static let `default`: HiFace.FaceSearchSessionConfiguration
   public static func == (a: HiFace.FaceSearchSessionConfiguration, b: HiFace.FaceSearchSessionConfiguration) -> Swift.Bool
 }

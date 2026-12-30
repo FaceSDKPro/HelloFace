@@ -6,6 +6,7 @@ import com.hiface.sdk.search.FaceSearchSessionConfig;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public final class SearchSettingsDialogTest {
@@ -29,7 +30,8 @@ public final class SearchSettingsDialogTest {
     public void rgbDemoUsesSdkDefaults() {
         FaceSearchSessionConfig demo = SearchSettingsDialog.demoDefaultConfig();
         FaceSearchSessionConfig sdk = FaceSearchSessionConfig.builder().build();
-        assertEquals(200, demo.getSearchIntervalMillis());
+        assertNull(demo.getQuality());
+        assertEquals(100, demo.getSearchIntervalMillis());
         assertEquals(sdk.getSearchIntervalMillis(), demo.getSearchIntervalMillis());
         assertEquals(sdk.getMode(), demo.getMode());
         assertEquals(sdk.needsLiveness(), demo.needsLiveness());

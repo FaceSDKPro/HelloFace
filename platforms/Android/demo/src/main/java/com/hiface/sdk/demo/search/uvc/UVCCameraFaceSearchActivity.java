@@ -470,7 +470,8 @@ public final class UVCCameraFaceSearchActivity extends AppCompatActivity {
                     return;
                 }
                 overlay.showResult(result);
-                renderInfrared(epoch, result.getFrame().getInfrared());
+                // Only onFrame draws the live IR box. A timeout may refer to an older pair.
+                stats.core(epoch, result.getFrame().getInfrared());
                 statusUi.result(result);
             }
 

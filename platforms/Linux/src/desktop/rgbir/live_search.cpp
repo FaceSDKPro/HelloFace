@@ -158,14 +158,15 @@ void runSearch(const std::string& database, const RgbIrSettings& settings, Camer
                 std::fprintf(stderr, "[RGB/IR] SDK input: RGB=%dx%d IR=%dx%d\n",
                     rgb_frame.width, rgb_frame.height, ir_frame.width, ir_frame.height);
             ++stats.accepted;
-            const auto ir_status = sample->infrared.input_status;
+            const auto& live = sample->live();
+            const auto ir_status = live.infrared.input_status;
             stats.ir_passed += ir_status == HIFACE_SEARCH_IR_PASSED;
             stats.ir_rejected += ir_status == HIFACE_SEARCH_IR_REJECTED;
             stats.ir_stale += ir_status == HIFACE_SEARCH_IR_STALE_PAIR;
-            const bool rgb_face = (callbacks.lighting ? sample->search.detected_count : sample->search.face_count) != 0;
+            const bool rgb_face = (callbacks.lighting ? live.search.detected_count : live.search.face_count) != 0;
             // The search may skip IR detection when RGB has no face. Probe to keep processing awake when only IR sees a face.
             ir_only_face = callbacks.lighting && !rgb_face &&
-                (sample->infrared.ir_detected_count != 0 || search.detectInfraredPresence(ir_frame));
+                (live.infrared.ir_detected_count != 0 || search.detectInfraredPresence(ir_frame));
             sample->ir_only_face = ir_only_face;
             has_face = rgb_face || ir_only_face;
             interval = has_face ? active_interval_ms : HIFACE_IDLE_FRAME_INTERVAL_MS;
@@ -183,14 +184,14 @@ void runSearch(const std::string& database, const RgbIrSettings& settings, Camer
                 continue;
             }
             stats.result_age.add(completed_at - frame_time);
-            stats.rgb_faces += sample->search.detected_count != 0;
+            stats.rgb_faces += sample->live().search.detected_count != 0;
             stats.ir_only_faces += ir_only_face;
             power.observe(frame_time, has_face);
             capture.setSearchState(power);
             if (callbacks.sample) callbacks.sample(*sample, power.idle());
         }
-        if (report_ir && (sample->infrared.has_score || sample->search.end_reason != HIFACE_SEARCH_END_NONE))
-            reportIrDiagnostic(stderr, pair.ir, ir_frame, sample->infrared, sample->search.end_reason,
+        if (report_ir && (sample->live().infrared.has_score || sample->search.end_reason != HIFACE_SEARCH_END_NONE))
+            reportIrDiagnostic(stderr, pair.ir, ir_frame, sample->live().infrared, sample->search.end_reason,
                 settings.ir_threshold);
     }
     if (diagnostics) stats.report(latest.progress(), idle(), nowMs());

@@ -39,6 +39,7 @@ public abstract class BaseFaceFlowActivity extends CameraFlowActivity implements
     @Override
     protected void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
+        captureOverlay.emphasizeStatusText();
         getOnBackPressedDispatcher().addCallback(this, savingBack);
         findViewById(R.id.backButton).setOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         try {

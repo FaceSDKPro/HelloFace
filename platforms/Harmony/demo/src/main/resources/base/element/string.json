@@ -57,12 +57,12 @@
       "value": "0.75–0.85. Higher values require a closer match."
     },
     {
-      "name": "demo_6604a1132321",
-      "value": "200–5000 ms, default 200 ms."
+      "name": "demo_9c82cdaf83a5",
+      "value": "100–6000 ms, default 100 ms."
     },
     {
-      "name": "demo_3dd59e6d18b6",
-      "value": "1000–3000 ms. A new search starts after timeout."
+      "name": "demo_440a66c40492",
+      "value": "1000–15000 ms, default 3000 ms. Values outside this range use the nearest limit."
     },
     {
       "name": "demo_49e355644373",
@@ -2045,8 +2045,8 @@
       "value": "Enter a whole number of milliseconds"
     },
     {
-      "name": "demo_cb8865f30008",
-      "value": "Enter an integer between 1000 and 3000"
+      "name": "demo_8fd54d9a0ada",
+      "value": "Enter the search timeout in whole milliseconds"
     },
     {
       "name": "demo_f4d50d0a4d9b",

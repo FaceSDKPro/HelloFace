@@ -75,7 +75,8 @@ public final class DemoHomeActivity extends AppCompatActivity {
                 com.hiface.sdk.demo.search.FaceImageSearchActivity.class);
         bindFeatureCard(R.id.featureCameraSettings, android.R.drawable.ic_menu_manage,
                 R.string.feature_camera_settings, R.string.feature_camera_settings_desc, CameraSettingsActivity.class);
-        String aboutTitle = getString(R.string.api_about, BuildConfig.VERSION_NAME);
+        String versionLabel = BuildConfig.VERSION_NAME;
+        String aboutTitle = getString(R.string.api_about, versionLabel);
         ((TextView) findViewById(R.id.aboutText)).setText(aboutTitle);
         findViewById(R.id.aboutButton).setContentDescription(aboutTitle);
         View.OnClickListener openWebsite = ignored -> openWebsite();

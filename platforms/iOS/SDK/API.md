@@ -1,6 +1,6 @@
 **English** | [简体中文](API.zh-CN.md)
 
-# HiFace iOS 0.8.70 SDK API Guide
+# HiFace iOS 0.8.80 SDK API Guide
 
 ## Quick start
 
@@ -84,11 +84,36 @@ Use `FaceCaptureConfig.enrollment()` for gallery entries and 1:1 references. The
 
 `minSharpness` sets the minimum face sharpness score for enrollment. **The SDK filters out photos with a face sharpness score below this threshold.** A score at or above the threshold passes the sharpness check.
 
-The default is `2`. The threshold accepts finite values in `[0, 6]`, including decimals. Higher values require sharper photos. Setting the threshold to `0` disables only the sharpness check. All other enrollment requirements still apply.
+The default is `2`. The threshold accepts finite values in `[0, 6]`, including decimals. Higher values require sharper photos. Setting the threshold to `0` disables sharpness filtering. All other enrollment requirements still apply.
 
 To change the threshold, use `try FaceCaptureConfig(output: .both, minSharpness: 2.5)`.
 
-The result's `quality` contains the face box, detection confidence, applied threshold and the sharpness score. Detection confidence and sharpness are separate measures. The score can exceed `6` and is absent when scoring is disabled. The same threshold applies to `.featureOnly`.
+`maxPoseAngle` applies only to guided camera enrollment. The default is `18`, so pitch, yaw and roll must each stay within ±18°, including both endpoints. Pass a finite number in degrees. The SDK clamps values below 15 to 15 and values above 30 to 30, preserving decimals in between. Passing `0` sets a ±15° limit. Single-photo and batch imports ignore this parameter.
+
+This request allows up to 20.5° in either direction on each axis.
+
+```swift
+let quality = FaceCaptureQualityConfig(detectionConfidence: true, eyeOpenScore: true,
+    headPose: true, sharpness: true, brightness: true)
+let config = try FaceCaptureConfig(maxPoseAngle: 20.5, quality: quality)
+sdk.startCameraCapture(config: config, callbacks: callbacks)
+```
+
+**Quality fields for enrollment and 1:N search**
+
+Read the face box from `x`, `y`, `width` and `height` on the enrollment result. `FaceCaptureResult.quality` and the camera enrollment field `FaceFlowResult.quality` both return `FaceCaptureQuality`. `FaceSearchFace.quality` returns `FaceSearchQuality`.
+
+| Option | Read from the quality object | Meaning and range |
+|---|---|---|
+| `detectionConfidence` | `detectionConfidence` | Face detection confidence, 0–1. Similarity and liveness are separate scores. |
+| `eyeOpenScore` | `eyeOpenScore?.left` / `eyeOpenScore?.right` | Openness of each eye from the subject’s perspective, 0–1. Higher means more open. |
+| `headPose` | `headPose?.pitch` / `headPose?.yaw` / `headPose?.roll` | Pitch, yaw and roll of the sampled frame in degrees. |
+| `sharpness` | `sharpness` | Higher means sharper. The score can exceed 6. |
+| `brightness` | `brightness` | Mean brightness in the central face region, an integer from 0 to 255. |
+
+All five options default to off, so the quality object is `nil`. An unrequested or unavailable measurement is `nil`. Check each eye independently. Zero is a valid score.
+
+With `minSharpness = 2`, a score below 2 still fails enrollment when `sharpness` is off. Set the threshold to 0 and enable `sharpness` to measure without filtering. Camera guidance applies `maxPoseAngle` to smoothed angles even when `headPose` is off. When requested, pose comes from the captured frame. Photos and feature-only enrollment support all five options.
 
 Scoring accounts for noise and motion blur. It leaves the portrait and the image used for feature extraction unchanged. Start with the default of 2 and test sharp, out-of-focus, motion-blurred and low-light images on your target devices before adjusting it.
 
@@ -215,18 +240,52 @@ Use `sdk.startCameraSearch(configuration:callbacks:)` for continuous search. It 
 | `needsLiveness` | `true` / `false`; default `true` in single-face mode and `false` in multi-face mode | Enables RGB passive liveness. Multi-face mode rejects `true`. |
 | `rgbLivenessThreshold` | 0.80–0.99, default 0.88 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
 | `returnFrameJPEG` | Defaults to `false` | Set to `true` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
+| `quality` | Defaults to `nil` | Optional for 1:N only. M:N rejects quality options. |
 | `threshold` | 0.75–0.85 inclusive, default 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
-| `searchIntervalMilliseconds` | 200–5,000 ms, default 200 ms | Only a successful match delays the next search. Detection continues. Values below 200, including 0, become 200. Values above 5,000 become 5,000. |
-| `searchTimeoutMilliseconds` | 1,000–3,000 ms, default 3,000 ms | Time budget from the first selected face. |
+| `searchIntervalMilliseconds` | 100–6,000 ms, default 100 ms | Only a successful match delays the next search. Detection continues. Values below 100, including 0, become 100. Values above 6,000 become 6,000. |
+| `searchTimeoutMilliseconds` | 1,000–15,000 ms, default 3,000 ms | Time budget per round from the first selected face. Values below 1,000, including 0, become 1,000. Values above 15,000 become 15,000. |
 | `maxFacesPerFrame` | 1–5, default 3 | Face limit in multi-face mode. Single-face mode selects the largest face. |
+
+**Single-face search quality**
+
+Only 1:N accepts `quality`. Omit the configuration for M:N even if all five options are off. See the enrollment table for fields and units. The SDK measures requested values on scored frames and on final frames with a face. It skips detection-only previews and the interval after a match. Quality works without JPEG output and leaves match and liveness thresholds unchanged.
+
+The SDK estimates eye openness from eye geometry. Both eyes and pose share one model run per measured frame. Leave both options off to skip that model.
+
+```swift
+let config = try FaceSearchSessionConfiguration(
+    mode: .singleFace, quality: FaceSearchQualityConfiguration(
+        detectionConfidence: true, eyeOpenScore: true, headPose: true,
+        sharpness: true, brightness: true))
+```
+
+When quality is off, `face.quality` is `nil`. An unrequested or unavailable value is `nil`. Each eye can be missing independently.
+
+In `onResult`, read both eyes from `FaceSearchResult`. Keep these values with the result frame, which can precede the latest `onFrame` preview.
+
+```swift
+let eyes = result.frame.faces.first?.quality?.eyeOpenScore
+let left = eyes?.left
+let right = eyes?.right
+```
+
+**Which frame is returned on timeout?**
+
+When the gallery has candidates and the session is outside the interval after a match, the timer starts with the first selected face. Waiting for a face does not count. Retrying a match does not restart the timer. A frame with no faces ends the active round.
+
+`.timeout` preserves matches completed before the deadline. Otherwise it returns the whole frame with the highest valid similarity in the round. Ties favor the newer frame. If no score is available, it returns the timeout frame. Multi-face results keep all selected faces from one frame. The result may precede the live preview. Use `frame.frameID` to associate boxes, scores and the optional JPEG.
+
+A valid similarity requires a lookup completed before the deadline and, if enabled, a passing liveness check on that frame. A measured zero counts.
+
+For example, suppose the threshold is 0.80 and the only valid scores are 0.76 and 0.71. On timeout, the SDK returns the 0.76 frame without a face ID. Any requested measurements come from that frame.
 
 **How to recognize a new match**
 
-Only `.matchFound` starts the interval after a match. In multi-face mode, check `thresholdPassed` for each face. A match for one person does not identify everyone in the frame.
+Check the end reason first. Only `.matchFound` and `.timeout` can contain valid matches. Check `thresholdPassed` for each face before using its identity. Only `.matchFound` starts the interval after a match.
 
 For example, set `searchIntervalMilliseconds` to `5000`. Keep submitting frames after a match so detection continues. A frame marked `.successInterval` has no new lookup result. Do not use it to record another check-in or grant access again. Search resumes on the next eligible frame after the interval.
 
-`startCameraSearch` immediately returns a session; keep feeding fresh frames during preparation. `pause()` retains the camera-flow slot, so close it before capture or verification. `resume()` resumes it; `update(configuration:)` replaces settings and invalidates old results. Use `onFrame` for display and `onResult` for business decisions. Technical errors pause the session; fix the cause before `resume()`. Closed sessions cannot be reused.
+`startCameraSearch` returns a session immediately. Keep sending fresh frames during preparation. `update(configuration:)` replaces the settings and invalidates old results. Use `onFrame` for display and `onResult` for decisions. A runtime error pauses search. Fix the cause before calling `resume()`.
 
 With liveness enabled, search asks the user to move back if the face box exceeds 70% of the oriented frame width or height. Searches without liveness retain their existing size rules.
 
@@ -236,6 +295,10 @@ Check `endReason` first. `.spoofDetected` ends the round before feature extracti
 
 Store returned features as-is. When changing to an incompatible model, re-extract features from the original photos and reimport them. The host app handles consent, protection, and deletion of photos and features.
 
+**Switching after check-in**
+
+`onResult` marks the end of one round. `pause()` still reserves the camera flow. To avoid `.busy` (1401), stop sending frames and call `faceSearchSession.close()` before starting camera enrollment, standalone liveness or 1:1 verification on the same SDK instance. After completion or cancellation, call `startCameraSearch` for a new session.
+
 ## Errors and cleanup
 
 Static and frame APIs return Swift `Result`; configuration initializers and database APIs may throw. Branch on `HiFaceError.code`. Camera callbacks are delivered on `MainActor`. Keep one SDK per feature screen and close it when finished.
@@ -243,7 +306,7 @@ Static and frame APIs return Swift `Result`; configuration initializers and data
 | Condition | What to do |
 |---|---|
 | `.notReady` | While models initialize, the runtime is busy, or a camera frame is skipped, drop the old frame and keep submitting the latest one. |
-| `.busy` | Wait for static jobs to finish or end the current camera flow. |
+| `.busy` (1401) | Wait for static jobs to finish. For a camera conflict, call `close()` on the search session or `cancel()` on the active request. |
 | `.invalidArgument` | Check the parameters, frame format, and buffers. |
 | `.deviceClockInvalid` (1608) | Check and correct the device clock. |
 | `.closed` | Stop sending work to this instance. |
@@ -251,7 +314,7 @@ Static and frame APIs return Swift `Result`; configuration initializers and data
 | `.databaseError` | Check the database path, permissions and storage; preserve the data rather than deleting it automatically. |
 | `.internalError` | Stop this request and contact support with the SDK version and error code. |
 
-Capture, liveness, verification, and continuous search share one camera flow slot. When switching or leaving, stop feeding frames, cancel the request or close the search, then close the SDK. `onError` reports technical failures. Inspect the outcome for business results.
+Each SDK instance runs one camera flow at a time. Keep the SDK open when switching. The app manages the camera and preview. `onError` reports technical failures. Use the outcome for business decisions.
 
 Keep camera input valid until the synchronous frame call returns, and retain static-image input until its awaited operation finishes. Result images are optional and do not indicate acceptance.
 

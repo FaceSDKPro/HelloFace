@@ -637,7 +637,29 @@ public final class FaceSearchStore implements AutoCloseable {
         return id;
     }
 
-    /** Decode one URI at a time on the library worker. Keep the crop only after the write succeeds. */
+    private static final class LocalPhoto {
+        final String id;
+        final Bitmap bitmap;
+
+        LocalPhoto(String id, Bitmap bitmap) {
+            this.id = id;
+            this.bitmap = bitmap;
+        }
+    }
+
+    @Nullable
+    private LocalPhoto decodeLocalPhoto(Uri uri, String folder, Request<?> request) {
+        if (request.isStopping()) return null;
+        try {
+            String id = photoId(uri, folder);
+            if (request.isStopping()) return null;
+            return new LocalPhoto(id, FacePhotoPicker.decode(photoContext.getContentResolver(), uri));
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    /** Decode at most one photo ahead. Inference, writes and progress stay in selection order. */
     @MainThread
     Request<ImportSummary> importPhotos(List<Uri> photos, String folder, FaceCaptureApi capture,
             ProgressCallback progress, Callback<ImportSummary> callback) {
@@ -645,44 +667,45 @@ public final class FaceSearchStore implements AutoCloseable {
             if (photos.isEmpty() || photos.size() > LOCAL_PHOTO_LIMIT) return invalidImport("Choose 1 to 100 photos");
             int saved = 0, processed = 0;
             String singlePhotoId = null;
-            for (Uri uri : photos) {
-                if (request.isStopping()) break;
-                Bitmap bitmap;
-                String id;
-                try {
-                    id = photoId(uri, folder);
-                    bitmap = FacePhotoPicker.decode(photoContext.getContentResolver(), uri);
-                } catch (IOException | RuntimeException unreadable) {
+            try (PhotoLookahead<LocalPhoto> input = new PhotoLookahead<>(photos.size(),
+                    index -> decodeLocalPhoto(photos.get(index), folder, request), photo -> photo.bitmap.recycle())) {
+                while (processed < photos.size() && !request.isStopping()) {
+                    LocalPhoto photo = input.next();
+                    if (photo == null) {
+                        if (request.isStopping() || Thread.currentThread().isInterrupted()) break;
+                        processed++;
+                        request.postProgress(processed, photos.size(), saved, processed - saved);
+                        continue;
+                    }
+                    String id = photo.id;
+                    Bitmap bitmap = photo.bitmap;
+                    HiFaceResult<FaceCaptureResult> result;
+                    try {
+                        if (request.isStopping()) break;
+                        result = capture.captureImageBlocking(bitmap, FaceCaptureConfig.builder().build());
+                    } finally {
+                        bitmap.recycle();
+                    }
+                    if (request.isStopping()) break;
+                    if (result.isFailure()) {
+                        HiFaceErrorCode code = result.requireError().getCode();
+                        if (code == HiFaceErrorCode.IMAGE_FACE_TOO_BLURRY) request.blurry++;
+                        else if (code != HiFaceErrorCode.IMAGE_NO_FACE && code != HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) {
+                            return HiFaceResult.failure(result.requireError());
+                        }
+                    } else {
+                        FaceCaptureResult face = result.requireValue();
+                        synchronized (LIBRARY_WRITES) {
+                            HiFaceResult<Boolean> write = saveFeature(db, id, face.getFeature(), "", request);
+                            if (write.isFailure()) return HiFaceResult.failure(write.requireError());
+                            saved++;
+                            if (photos.size() == 1) singlePhotoId = id;
+                            FacePhotoStore.SEARCH.save(photoContext, id, face);
+                        }
+                    }
                     processed++;
                     request.postProgress(processed, photos.size(), saved, processed - saved);
-                    continue;
                 }
-                HiFaceResult<FaceCaptureResult> result;
-                try {
-                    if (request.isStopping()) break;
-                    result = capture.captureImageBlocking(bitmap, FaceCaptureConfig.enrollment());
-                } finally {
-                    bitmap.recycle();
-                }
-                if (request.isStopping()) break;
-                if (result.isFailure()) {
-                    HiFaceErrorCode code = result.requireError().getCode();
-                    if (code == HiFaceErrorCode.IMAGE_FACE_TOO_BLURRY) request.blurry++;
-                    else if (code != HiFaceErrorCode.IMAGE_NO_FACE && code != HiFaceErrorCode.IMAGE_FACE_TOO_SMALL) {
-                        return HiFaceResult.failure(result.requireError());
-                    }
-                } else {
-                    FaceCaptureResult face = result.requireValue();
-                    synchronized (LIBRARY_WRITES) {
-                        HiFaceResult<Boolean> write = saveFeature(db, id, face.getFeature(), "", request);
-                        if (write.isFailure()) return HiFaceResult.failure(write.requireError());
-                        saved++;
-                        if (photos.size() == 1) singlePhotoId = id;
-                        FacePhotoStore.SEARCH.save(photoContext, id, face);
-                    }
-                }
-                processed++;
-                request.postProgress(processed, photos.size(), saved, processed - saved);
             }
             return HiFaceResult.success(new ImportSummary(saved, processed - saved, processed < photos.size(), singlePhotoId, request.blurry));
         }, callback, progress, true);
@@ -733,9 +756,7 @@ public final class FaceSearchStore implements AutoCloseable {
             }
             HiFaceResult<Boolean> result = db.saveFeatures(batch);
             if (result.isSuccess() && context != null) {
-                for (FaceSearchFeatureEntry entry : batch) {
-                    FacePhotoStore.SEARCH.remove(context, entry.getFaceId());
-                }
+                FacePhotoStore.SEARCH.removeImported(context, batch);
             }
             return result;
         }
@@ -879,7 +900,7 @@ public final class FaceSearchStore implements AutoCloseable {
         int imported = 0;
         int failed = 0;
         List<FaceSearchFeatureEntry> batch = new ArrayList<>(IMAGE_WRITE_BATCH_SIZE);
-        FaceCaptureConfig config = FaceCaptureConfig.enrollment(FaceCaptureOutput.FEATURE_ONLY);
+        FaceCaptureConfig config = FaceCaptureConfig.builder().output(FaceCaptureOutput.FEATURE_ONLY).build();
         ExecutorService downloads = Executors.newFixedThreadPool(IMAGE_PREFETCH_COUNT,
                 task -> new Thread(task, "HiFaceDemo-ImageDownload"));
         try (ImageDecoder decoder = new ImageDecoder(); JsonReader reader = reader(IMAGE_DEMO_ASSET)) {

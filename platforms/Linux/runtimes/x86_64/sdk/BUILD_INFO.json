@@ -1,5 +1,5 @@
 {
-  "version": "0.8.70",
+  "version": "0.8.80",
   "channel": "stable",
   "architecture": "x86_64",
   "glibc_baseline": "2.35",

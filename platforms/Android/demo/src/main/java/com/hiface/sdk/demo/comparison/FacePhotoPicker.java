@@ -27,7 +27,6 @@ import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 
 /**
  * System photo selection and preprocessing: decode in the background for the intended use; image
@@ -63,6 +62,11 @@ public final class FacePhotoPicker implements AutoCloseable {
      */
     @FunctionalInterface
     public interface Callback {
+        // Runs on the main thread after a selection, never for a canceled picker.
+        @MainThread
+        default void onDecodeStarted() {
+        }
+
         // The recipient owns the decoded Bitmap and releases it after its last use.
         void onPicked(@NonNull Bitmap bitmap);
 
@@ -127,8 +131,9 @@ public final class FacePhotoPicker implements AutoCloseable {
         }
 
         try {
+            callback.onDecodeStarted();
             executor.execute(() -> decodeInBackground(uri, callback));
-        } catch (RejectedExecutionException error) {
+        } catch (RuntimeException error) {
             callback.onError(error);
         }
     }

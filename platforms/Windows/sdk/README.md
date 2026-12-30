@@ -1,6 +1,6 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# HiFace Windows SDK · 0.8.70
+# HiFace Windows SDK · 0.8.80
 
 
 ## Quick start
@@ -15,7 +15,7 @@ cmake --build build --config Release --target hiface_model_consumer
 
 [model_consumer.cpp](../examples/model_consumer.cpp) loads the built-in CPU models and runs detection on a blank image. It prints `Built-in CPU models and blank RGBA detection passed without external model files` on success. The example build copies the DLLs next to the executable.
 
-For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.70 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
+For your own project, set `CMAKE_PREFIX_PATH` to the SDK folder, call `find_package(HiFace 0.8.80 CONFIG REQUIRED COMPONENTS C)`, and link `HiFace::HiFace`. Configure the runtime once with `hiface_runtime_configure_v1`, create a session with `hiface_session_create_v1`, load the requested models with `hiface_windows_session_load_model_v1`, then call `hiface_session_prepare_loaded_models_v1`. Deploy the x64 DLLs in `bin/` alongside your executable and include your application's CRT.
 
 ## API reference
 
@@ -60,18 +60,29 @@ Initialize `HiFaceCaptureConfigV1` with `HIFACE_CAPTURE_ENROLLMENT_INIT`. The de
 ```c
 HiFaceCaptureConfigV1 config = HIFACE_CAPTURE_ENROLLMENT_INIT;
 config.output = HIFACE_CAPTURE_FEATURE_ONLY;
-HiFaceCaptureQualityV1 quality = {0};
+config.quality = HIFACE_CAPTURE_QUALITY_SHARPNESS | HIFACE_CAPTURE_QUALITY_BRIGHTNESS;
+HiFaceCaptureResultV1 target = {0};
 float feature[HIFACE_FACE_FEATURE_DIMENSION];
 HiFaceStatus status = hiface_session_capture_image_v1(
-    session, rgba, rgba_size, width, height, &config, &quality,
+    session, rgba, rgba_size, width, height, &config, &target,
     feature, HIFACE_FACE_FEATURE_DIMENSION, NULL, 0);
 ```
 
 `min_sharpness` sets the minimum face sharpness score for enrollment. **The SDK filters out photos with a face sharpness score below this threshold.** A score at or above the threshold passes the sharpness check.
 
-The default is `2`. The threshold accepts finite values in `[0, 6]`, including decimals. Higher values require sharper photos. Setting the threshold to `0` disables only the sharpness check. All other enrollment requirements still apply. Feature-only enrollment uses the same threshold.
+The default is `2`. The threshold accepts finite values in `[0, 6]`, including decimals. Higher values require sharper photos. Setting the threshold to `0` disables sharpness filtering. All other enrollment requirements still apply. Feature-only enrollment uses the same threshold.
 
-`quality` contains the face box, detection confidence and applied threshold. Detection confidence and sharpness are separate measures. Read `sharpness` only if `has_sharpness` is 1. Scores can exceed `6`.
+Read the face box from `target.x/y/width/height` and measurements from `target.quality`. For the camera, set `flow.capture.quality` and read the same structure in `HiFaceFlowResultV1.capture`. All options default to off and `quality.requested` is 0. Use `HIFACE_CAPTURE_QUALITY_ALL` for all five. `quality.requested` records the requested options. Each `has_*` flag indicates whether a value is available. A missing eye score affects only that eye. Zero is a valid score.
+
+| Option (combine with bitwise OR) | Fields in `quality` | Check before reading |
+|---|---|---|
+| `HIFACE_CAPTURE_QUALITY_DETECTION_CONFIDENCE` | `detection_confidence`, face detection confidence, 0–1 | `has_detection_confidence` |
+| `HIFACE_CAPTURE_QUALITY_EYE_OPEN_SCORE` | `left_eye_open_score` and `right_eye_open_score`, 0–1 per eye from the subject’s perspective | `has_left_eye` / `has_right_eye` |
+| `HIFACE_CAPTURE_QUALITY_HEAD_POSE` | `pitch`, `yaw`, `roll` of the captured frame in degrees | `has_head_pose` |
+| `HIFACE_CAPTURE_QUALITY_SHARPNESS` | `sharpness`, can exceed 6 | `has_sharpness` |
+| `HIFACE_CAPTURE_QUALITY_BRIGHTNESS` | `brightness`, mean brightness in the central face region, 0–255 | `has_brightness` |
+
+With `min_sharpness = 2`, a score below 2 still fails enrollment when sharpness output is off. Camera guidance still checks `max_pose_angle` when pose output is off. Set `min_sharpness` to 0 and request sharpness to score without filtering. Load `HIFACE_MODEL_LANDMARKS` for eye scores or pose on photos.
 
 Scoring accounts for noise and motion blur. It leaves the portrait and the image used for feature extraction unchanged. Start with the default of 2 and test sharp, out-of-focus, motion-blurred and low-light images on your target devices before adjusting it.
 
@@ -89,13 +100,16 @@ flow.struct_size = sizeof(flow);
 flow.api_version = HIFACE_C_API_VERSION_V1;
 flow.mode = HIFACE_FLOW_GUIDED_CAPTURE_WITH_FEATURE;
 flow.capture = enrollment;
+flow.has_max_pose_angle = 1;
+flow.max_pose_angle = 20.5f;
 flow.min_face_size_pixels = HIFACE_FLOW_DEFAULT_MIN_FACE_SIZE_PIXELS;
 flow.frontal_hold_ms = HIFACE_CAPTURE_FRONTAL_HOLD_MS;
 HiFaceStatus started = hiface_session_face_flow_start_v1(session, &flow, now_ms);
 ```
 
 - For an image only, set `flow.mode` to `HIFACE_FLOW_GUIDED_CAPTURE` and `flow.capture.output` to `HIFACE_CAPTURE_ALIGNED_ONLY`. For a feature only, keep the mode shown above and set the output to `HIFACE_CAPTURE_FEATURE_ONLY`.
-- If both fields of `flow.capture` are zero, the SDK chooses the output from the mode and still uses a threshold of 2. To disable scoring, keep a valid `output` and set `flow.capture.min_sharpness = 0`.
+- If `flow.capture.output` and `flow.capture.min_sharpness` are both zero, the SDK chooses the output from the mode and still uses a threshold of 2. To disable filtering, keep a valid `output` and set `flow.capture.min_sharpness = 0`.
+- Leave `flow.has_max_pose_angle` at zero for the 18° default. Set it to `1` to specify `flow.max_pose_angle` in degrees for guided camera enrollment only. The limit applies to the absolute value of pitch, yaw and roll separately, including the endpoints. Supply a finite number. The SDK clamps values below 15 (including an explicit zero) to 15 and values above 30 to 30, preserving decimals in between.
 - The example sets `HIFACE_CAPTURE_FRONTAL_HOLD_MS` (700 ms) explicitly. In C, `frontal_hold_ms = 0` skips the hold duration. The face still has to be stable.
 
 After startup succeeds, keep calling `hiface_session_process_camera_yuv420_v1`. By default the SDK requires one qualifying face and at least three face boxes from the last 500 ms to assess stability. Read `out_event.kind` and `out_event.stage` to update the UI.
@@ -115,6 +129,16 @@ The example sets all timeouts to zero, so enrollment can continue indefinitely i
 
 Use `auto config = hiface::FaceCaptureConfig::enrollment();` and set `config.output` and `config.minSharpness` as needed. The SDK filters out photos with a face sharpness score below `config.minSharpness`.
 
+`maxPoseAngle` applies only to guided camera enrollment. The default is `18`, so pitch, yaw and roll must each stay within ±18°, including both endpoints. Pass a finite number in degrees. The SDK clamps values below 15 to 15 and values above 30 to 30, preserving decimals in between. Passing `0` sets a ±15° limit. Single-photo and batch imports ignore this parameter.
+
+```cpp
+auto config = hiface::FaceCaptureConfig::enrollment();
+config.maxPoseAngle = 20.5f;
+config.quality = HIFACE_CAPTURE_QUALITY_ALL;
+client.startCameraCapture(config);
+```
+
+- With all options off, photo `quality` is `std::nullopt` and camera `quality()` returns `nullptr`. Read the box from the photo result or camera `metadata.capture`.
 - For photos, call `client.captureImage(image, config)` and read `CaptureResult::quality` on success. Check `hiface::Error::status` on failure.
 - For the camera, call `client.startCameraCapture(config)`. Inspect `FrameUpdate::event` after `client.process(frame)` and read `FlowResult::quality()` from `FrameUpdate::result` on success. Call `client.cancelFlow()` when leaving.
 - The C++ default hold is 700 ms. To customize it, set `FlowOptions::capture` and `frontal_hold_ms` before calling `beginFlow`. The Windows Demo uses 1000 ms.
@@ -163,9 +187,11 @@ Choose a mode with `hiface_session_face_flow_start_v1` and keep feeding frames. 
 | `face_lost_timeout_ms` | Suggested 300 ms; zero or less disables it | Wait after the selected face leaves the frame. |
 | `multiple_faces_allowed` | 0 or 1; suggested 0 | Allows additional faces; it does not provide cross-frame identity tracking. |
 | `multiple_faces_timeout_ms` | Suggested 500 ms; zero or less disables it | Wait while multiple faces remain when they are disallowed. |
-| `final_capture_timeout_ms` | Greater than 0 except for guided enrollment; suggested 3,000 ms | Time budget for final capture. |
+| `final_capture_timeout_ms` | Greater than 0 except for guided enrollment | Allow 4,000 ms for standalone liveness and all 1:1 verification modes. |
 | `min_face_size_pixels` | Finite and greater than 0; suggested 100 px | Minimum capture face width and height; final verification may still sample smaller faces. Explicitly required. |
 | `frontal_hold_ms` | At least 0, suggested 1,000 ms | Passive liveness schedules seven samples over this duration after a 400 ms frontal hold. For 1:1 verification with passive liveness and no actions, the schedule spans at least 1,150 ms. The earliest possible completion is 1,550 ms after the first eligible frontal frame. |
+
+The final stage of 1:1 verification lasts up to four seconds by default. Pitch, yaw and roll must each be within ±25° (inclusive) for all seven passive liveness samples. During identity-only comparison, these limits guide prompts only.
 
 Use a prepared `session`. Read `now_ms` in milliseconds from the same monotonic clock used for subsequent frames. This example sets the RGB liveness threshold to 0.92. Leave `rgb_liveness_threshold` at zero to use 0.88.
 
@@ -179,7 +205,7 @@ config.action_timeout_ms = 3000;
 config.face_acquisition_timeout_ms = 10000;
 config.face_lost_timeout_ms = HIFACE_FLOW_DEFAULT_FACE_LOST_TIMEOUT_MS;
 config.multiple_faces_timeout_ms = HIFACE_FLOW_DEFAULT_MULTIPLE_FACES_TIMEOUT_MS;
-config.final_capture_timeout_ms = 3000;
+config.final_capture_timeout_ms = HIFACE_LIVENESS_FINAL_CAPTURE_TIMEOUT_MS;
 config.frontal_hold_ms = 1000;
 config.min_face_size_pixels = 100.0f;
 config.verification_threshold = 0.80f;
@@ -266,14 +292,56 @@ Start continuous search with `hiface_session_search_start_v1`. Use one monotonic
 | `need_liveness` | 0 or 1; suggested 1 for single-face mode | 1 enables RGB passive liveness; 0 disables it. Multi-face mode requires 0. |
 | `rgb_liveness_threshold` | 0.80–0.99, 0 selects 0.88 | Single-face RGB liveness only. Equality passes. This value does not enable liveness. |
 | `return_frame_jpeg` | Defaults to `0` | Set to `1` to request a terminal JPEG. With images off, search skips scene resizing and encoding and still returns the original frame coordinates. |
+| `quality` | Defaults to `0` | Optional for 1:N only. M:N rejects quality options. |
 | `threshold` | Required; 0.75–0.85 inclusive; suggested 0.80 | Camera-search identity threshold. Similarity must be at least this value; required liveness must also pass. |
 | `max_faces` | 1–5; start with 3 for multi-face search | Limits faces per frame in multi-face mode. Single-face mode selects the largest face. |
-| `interval_ms` | 200–5,000 ms, default 200 ms | Only a successful match delays the next search. Detection continues. Values below 200, including 0, become 200. Values above 5,000 become 5,000. |
-| `timeout_ms` | 1,000–3,000 ms; suggested 3,000 | Per-round time budget from the first selected face. |
+| `interval_ms` | 100–6,000 ms, default 100 ms | Only a successful match delays the next search. Detection continues. Values below 100, including 0, become 100. Values above 6,000 become 6,000. |
+| `timeout_ms` | 1,000–15,000 ms, default 3,000 ms | Time budget per round from the first selected face. Values below 1,000, including 0, become 1,000. Values above 15,000 become 15,000. |
+
+**Single-face search quality**
+
+Only 1:N supports quality measurements. Set `quality` to 0 for M:N. The `HIFACE_SEARCH_QUALITY_*` flags correspond to the five enrollment options above and use the same `has_*` checks. The SDK measures requested values on scored frames and on final frames with a face. It skips detection-only previews and the interval after a match. Quality works without JPEG output and leaves match and liveness thresholds unchanged.
+
+The SDK estimates eye openness from eye geometry. Both eyes and pose share one model run per measured frame. Leave both options off to skip that model.
+
+```cpp
+hiface::SearchOptions options;
+options.quality = HIFACE_SEARCH_QUALITY_DETECTION_CONFIDENCE |
+                  HIFACE_SEARCH_QUALITY_EYE_OPEN_SCORE |
+                  HIFACE_SEARCH_QUALITY_HEAD_POSE |
+                  HIFACE_SEARCH_QUALITY_SHARPNESS |
+                  HIFACE_SEARCH_QUALITY_BRIGHTNESS;
+client.configureSearch(options);
+```
+
+For C, combine the same flags in `HiFaceSearchCameraConfigV1.quality`. Check `face_count` and the individual `has_*` fields, including each eye separately. Load `HIFACE_MODEL_LANDMARKS` before requesting eyes or pose in C.
+
+Read the round result from the `hiface::FrameUpdate update` returned by `client.process(frame)`.
+
+```cpp
+if (update.end_reason != HIFACE_SEARCH_END_NONE && !update.faces.empty()) {
+    const auto& q = update.faces.front().quality;
+    std::optional<float> left, right;
+    if (q.has_left_eye) left = q.left_eye_open_score;
+    if (q.has_right_eye) right = q.right_eye_open_score;
+}
+```
+
+**Which frame is returned on timeout?**
+
+When the gallery has candidates and the session is outside the interval after a match, the timer starts with the first selected face. Waiting for a face does not count. Retrying a match does not restart the timer. A frame with no faces ends the active round.
+
+On timeout, the SDK retains matches completed before the deadline. Otherwise, `HIFACE_SEARCH_END_TIMEOUT` returns the whole frame with the highest valid similarity in this round. Ties favor the newer frame. If no score is available, the timeout frame is returned. Use `frame_id` to associate boxes, scores and the optional JPEG. Multi-face results keep all selected faces from that frame. In C, read the batch before resolve for the live preview.
+
+A valid similarity requires a lookup completed before the deadline and, if enabled, a passing liveness check on that frame. A measured zero counts.
+
+For example, suppose the threshold is 0.80 and the only valid scores are 0.76 and 0.71. On timeout, the SDK returns the 0.76 frame without a face ID. Any requested measurements come from that frame.
 
 **How to recognize a new match**
 
-Only `HIFACE_SEARCH_END_MATCH_FOUND` starts the interval after a match. In multi-face mode, check `threshold_passed` for each face. A match for one person does not identify everyone in the frame.
+Check the end reason first. Only `HIFACE_SEARCH_END_MATCH_FOUND` and `HIFACE_SEARCH_END_TIMEOUT` can contain valid matches. Check `threshold_passed` for each face before using its identity. Only `HIFACE_SEARCH_END_MATCH_FOUND` starts the interval after a match.
+
+In C++ search results, `FrameUpdate::matched` is true only for `HIFACE_SEARCH_END_MATCH_FOUND`. To include matches completed before a timeout, check `update.end_reason` and each face’s `threshold_passed`.
 
 For example, set `interval_ms` to `5000`. Keep submitting frames after a match so detection continues. A frame marked `HIFACE_SEARCH_STAGE_SUCCESS_INTERVAL` has no new lookup result. Do not use it to record another check-in or grant access again. Search resumes on the next eligible frame after the interval.
 
@@ -283,13 +351,19 @@ Continue with resolve, complete and read only after prepare succeeds with a non-
 
 With liveness enabled, search asks the user to move back if the face box exceeds 70% of the oriented frame width or height. Searches without liveness retain their existing size rules. In C++, use `SearchOptions.rgb_liveness_threshold` and `SearchOptions.return_frame_jpeg`.
 
-Check `end_reason` first. Read scores when `has_similarity` or `has_liveness_score` indicates a value. A liveness rejection ends the round before feature extraction and lookup. Only the liveness score and geometry remain. With `return_frame_jpeg=1`, call `hiface_session_search_copy_jpeg_v1` before submitting another frame or destroying the batch. Copy the bytes in the callback.
+Check `end_reason` first. Read scores when `has_similarity` or `has_liveness_score` indicates a value. A liveness rejection ends the round before feature extraction and lookup. The liveness score remains available. There is no similarity or identity. Requested quality and a scene JPEG may still be available. With `return_frame_jpeg=1`, call `hiface_session_search_copy_jpeg_v1` before submitting another frame or destroying the batch. Copy the bytes in the callback.
 
 Store features as returned. When changing to an incompatible model, re-extract and reimport features from the original photos. Your application handles consent, protection and deletion of photos and features.
 
 Read entries in order with `hiface_search_results_get_v1`, starting at index 0. Set `out_entry.struct_size` before each call. `NOT_FOUND` marks the end of the results, including index 0 for an empty result. On any other error, discard the partial results and propagate the status. `hiface_search_results_count_v1` also returns 0 when access is denied, so a count alone cannot distinguish an empty result from an authorization failure.
 
 Entry strings and feature pointers are borrowed until result destruction. Copy anything you need to retain. Only a query's `score` represents similarity. A missing get returns `NOT_FOUND`; a query without matches returns `OK` and an empty result. `contains` and `delete` report existence/removal through their output values.
+
+**Switching after check-in**
+
+A match ends only one search round. With the C API, stop sending frames and call `hiface_session_search_stop_v1(session)` before starting camera enrollment, standalone liveness or 1:1 verification on the same session. Otherwise the new flow returns `HIFACE_STATUS_BUSY`. Call `hiface_session_face_flow_stop_v1(session)` after copying the result or to cancel, then restart search as needed.
+
+In C++, `Client::beginFlow()` and `Client::startCameraCapture()` stop search automatically. When the flow finishes or you call `cancelFlow()`, search resumes if enabled and unpaused.
 
 ## Errors and cleanup
 

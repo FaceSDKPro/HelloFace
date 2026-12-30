@@ -7,6 +7,12 @@
 #include <utility>
 
 namespace hiface_demo {
+// A timeout can select an already processed frame. Keep its scores and JPEG off the live overlay.
+inline int64_t searchOverlayTimestamp(const Update& result, uint64_t previous_frame_id, int64_t captured_ms) {
+    if (result.end_reason == HIFACE_SEARCH_END_TIMEOUT && result.frame_id <= previous_frame_id) return -1;
+    return captured_ms;
+}
+
 // UI-only score retention, matching Android's 1s display and unambiguous <=300ms associations.
 // Always draw current coordinates. These copies never return to SDK decisions or database writes.
 class SearchOverlay {
