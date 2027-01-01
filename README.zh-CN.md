@@ -121,14 +121,14 @@ git clone --depth 1 --single-branch https://github.com/FaceSDKPro/HelloFace.git
 
 ## 部署须知
 
-- 各平台Demo UI仅供演示SDK，你可以自由定制你的UI交互。
-- 请及时更新 SDK。
 - 当前模型不支持12周岁以下儿童人脸识别，不能用于金融相关场景。
-- 人脸搜索识别要求摄像头成像清晰；室外环境下，摄像头宽动态范围须大于 100 dB。
+- **人脸搜索识别要求摄像头成像清晰，摄像头宽动态范围须大于 100 dB。**
+- Demo UI仅供演示SDK，你可以自由定制你的UI交互，相机管理。
+- 请及时更新最新版本 SDK，使用遇到问题请[GitHub提issues](https://github.com/FaceSDKPro/HelloFace/issues)。
 
 ## 联系我们
 
-其他平台在完善支持中，有问题请提 issues。
+其他平台在完善支持中。
 
 邮箱联系：[FaceAISDK.Service@gmail.com](mailto:FaceAISDK.Service@gmail.com) ｜ WeChat:FaceAIService
 

@@ -121,13 +121,15 @@ git clone --depth 1 --single-branch https://github.com/FaceSDKPro/HelloFace.git
 
 ## 導入前の確認事項
 
-- 各プラットフォームのデモ UI は SDK の動作を示すためのものです。UI や操作方法は自由にカスタマイズできます。
-- SDK を最新の状態に保ってください。
 - 現在のモデルは 12 歳未満の子どもの顔認識に対応しておらず、金融関連の用途には使用できません。
-- 顔検索には鮮明なカメラ画像が必要です。屋外で利用する場合は、ワイドダイナミックレンジが 100 dB を超えるカメラが必要です。
+- **顔検索には、鮮明な画像を撮影でき、ダイナミックレンジが 100 dB を超えるカメラが必要です。**
+- デモの UI は SDK の機能を紹介するためのものです。UI や操作方法、カメラの制御は自由にカスタマイズできます。
+- SDK は常に最新版をご利用ください。問題が発生した場合は、[GitHub で Issue を作成してください](https://github.com/FaceSDKPro/HelloFace/issues)。
 
 ## お問い合わせ
 
-他のプラットフォームへの対応も進めています。問題が発生した場合は Issue を作成してください。
+他のプラットフォームへの対応も進めています。
 
 メール: [FaceAISDK.Service@gmail.com](mailto:FaceAISDK.Service@gmail.com) ｜ WeChat:FaceAIService
+
+**HelloFace がお役に立ちましたら、ぜひ GitHub でスター ⭐ をお願いします。ありがとうございます！**

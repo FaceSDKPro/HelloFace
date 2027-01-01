@@ -121,13 +121,15 @@ git clone --depth 1 --single-branch https://github.com/FaceSDKPro/HelloFace.git
 
 ## Avant le déploiement
 
-- L’interface des démos de chaque plateforme sert à présenter le SDK ; vous pouvez personnaliser librement l’interface et les interactions.
-- Utilisez toujours une version à jour du SDK.
 - Le modèle actuel ne prend pas en charge la reconnaissance faciale des enfants de moins de 12 ans et ne doit pas être utilisé dans des applications financières.
-- La recherche faciale exige des images nettes ; les déploiements en extérieur nécessitent une caméra dotée d’une plage dynamique étendue supérieure à 100 dB.
+- **La recherche faciale nécessite des images nettes et une caméra dotée d’une plage dynamique étendue supérieure à 100 dB.**
+- L’interface de démonstration sert uniquement à illustrer le fonctionnement du SDK. Vous pouvez personnaliser librement l’interface, les interactions et la gestion de la caméra.
+- Gardez le SDK à jour. En cas de problème, [ouvrez une issue sur GitHub](https://github.com/FaceSDKPro/HelloFace/issues).
 
 ## Contact
 
-La prise en charge d’autres plateformes est en cours de développement. Si vous rencontrez un problème, ouvrez une issue.
+Nous travaillons à la prise en charge d’autres plateformes.
 
 E-mail: [FaceAISDK.Service@gmail.com](mailto:FaceAISDK.Service@gmail.com) ｜ WeChat:FaceAIService
+
+**Si HelloFace vous est utile, donnez-lui une étoile ⭐ sur GitHub. Merci !**
